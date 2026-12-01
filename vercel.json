@@ -1,0 +1,11 @@
+{
+  "functions": {
+    "api/garmin.py": {
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    { "source": "/api/garmin", "destination": "/api/garmin.py" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Garmin Coach">
+<meta name="theme-color" content="#0B0E14">
+<title>Garmin Coach</title>
+<script>
+(function () {
+  var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0B0E14"/><circle cx="256" cy="256" r="150" fill="none" stroke="#232D3F" stroke-width="28"/><path d="M256 106a150 150 0 0 1 130 75" fill="none" stroke="#007CC3" stroke-width="28" stroke-linecap="round"/><path d="M150 270h60l30-70 46 120 32-70h44" fill="none" stroke="#F3F4F6" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var icon = 'data:image/svg+xml,' + encodeURIComponent(svg);
+  var manifest = {
+    name: 'Garmin Coach', short_name: 'Coach', start_url: '.', scope: '.',
+    display: 'standalone', orientation: 'portrait',
+    background_color: '#0B0E14', theme_color: '#0B0E14',
+    icons: [{ src: icon, sizes: 'any', type: 'image/svg+xml', purpose: 'any' }]
+  };
+  var m = document.createElement('link');
+  m.rel = 'manifest';
+  m.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(manifest));
+  document.head.appendChild(m);
+  var f = document.createElement('link');
+  f.rel = 'icon'; f.href = icon;
+  document.head.appendChild(f);
+  var img = new Image();
+  img.onload = function () {
+    var c = document.createElement('canvas');
+    c.width = c.height = 180;
+    c.getContext('2d').drawImage(img, 0, 0, 180, 180);
+    var a = document.createElement('link');
+    a.rel = 'apple-touch-icon';
+    a.href = c.toDataURL('image/png');
+    document.head.appendChild(a);
+  };
+  img.src = icon;
+})();
+</script>
+<style>
+:root {
+  --bg: #0B0E14; --card: #151B26; --border: #232D3F;
+  --accent: #007CC3; --ok: #00C853; --mid: #FF9100; --bad: #FF3D00;
+  --text: #F3F4F6; --muted: #9CA3AF;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px; line-height: 1.4;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  -webkit-text-size-adjust: 100%; overscroll-behavior-y: none;
+}
+.num { font-variant-numeric: tabular-nums; }
+main { max-width: 640px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 22px; margin: 4px 0 2px; letter-spacing: -.3px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 22px 0 10px; font-weight: 600; }
+.sub { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+.tab { display: none; }
+.tab.active { display: block; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 6px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+input[type=text], input[type=email], input[type=password], select {
+  width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+  border-radius: 10px; padding: 12px; font-size: 16px; font-family: inherit; outline: none; appearance: none; -webkit-appearance: none;
+}
+input:focus, select:focus { border-color: var(--accent); }
+select { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%; background-size: 6px 6px; background-repeat: no-repeat; }
+.btn {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+  border: 0; border-radius: 12px; padding: 14px; font-size: 16px; font-weight: 600; font-family: inherit;
+  background: var(--accent); color: #fff; cursor: pointer; margin-top: 12px;
+}
+.btn:active { opacity: .85; }
+.btn[disabled] { opacity: .55; }
+.btn.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
+.btn.danger { background: transparent; border: 1px solid var(--bad); color: var(--bad); }
+.btn.demo { background: linear-gradient(135deg, #007CC3, #00A3E0); }
+.spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; display: none; }
+.loading .spinner { display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.toast { font-size: 13px; color: var(--ok); margin-top: 10px; min-height: 18px; }
+.toast.err { color: var(--bad); }
+details { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; }
+summary { cursor: pointer; font-weight: 600; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; float: right; color: var(--accent); font-size: 18px; line-height: 1; }
+details[open] summary::after { content: "–"; }
+details ol { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
+details li { margin-bottom: 6px; }
+a { color: var(--accent); }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid .card { margin: 0; }
+.metric-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-weight: 600; }
+.metric-value { font-size: 32px; font-weight: 700; margin: 6px 0 2px; letter-spacing: -1px; }
+.metric-value small { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 3px; letter-spacing: 0; }
+.metric-note { font-size: 12px; color: var(--muted); min-height: 16px; }
+.bar { height: 6px; background: var(--border); border-radius: 3px; margin-top: 10px; overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: 3px; background: var(--accent); width: 0; transition: width .6s ease; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
+.sync-row { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+.act { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.act:last-child { border-bottom: 0; }
+.act-name { font-weight: 600; }
+.act-meta { font-size: 12px; color: var(--muted); }
+.act-stats { text-align: right; font-size: 13px; white-space: nowrap; }
+.act-stats b { font-size: 16px; }
+.empty { color: var(--muted); text-align: center; padding: 18px 8px; font-size: 14px; }
+.range-row { display: flex; align-items: center; gap: 12px; }
+.range-row output { min-width: 64px; text-align: right; font-weight: 700; color: var(--accent); }
+input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.chip { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 7px 12px; font-size: 13px; font-family: inherit; cursor: pointer; }
+.chip:active, .chip.on { border-color: var(--accent); color: var(--accent); }
+.badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
+.routine-title { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+.routine ul { margin: 0; padding-left: 18px; }
+.routine li { margin-bottom: 6px; }
+.ex { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.ex:last-child { border-bottom: 0; padding-bottom: 0; }
+.ex-name { font-weight: 700; }
+.ex-detail { color: var(--muted); font-size: 14px; margin: 2px 0 6px; }
+.zone { display: inline-block; font-size: 12px; font-weight: 600; color: var(--accent); background: rgba(0,124,195,.12); padding: 3px 8px; border-radius: 6px; }
+.coach { border-left: 3px solid var(--accent); }
+nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex;
+  background: rgba(21,27,38,.96); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom);
+}
+nav button {
+  flex: 1; background: none; border: 0; color: var(--muted); padding: 10px 4px 8px; font-family: inherit;
+  font-size: 11px; font-weight: 600; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer;
+}
+nav button svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+nav button.active { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+
+<!-- ENTRENAR -->
+<section id="tab-entrenar" class="tab">
+  <h1>Entrenar</h1>
+  <p class="sub">Rutina de hoy generada por IA según tu recuperación.</p>
+
+  <div class="card">
+    <label for="sport" style="margin-top:0">Deporte</label>
+    <select id="sport">
+      <option>Running</option><option>Ciclismo</option><option>Fuerza</option><option>Natación</option><option>Híbrido</option>
+    </select>
+
+    <label for="goal">Objetivo principal</label>
+    <input type="text" id="goal" placeholder="Ej. 10K, mejorar resistencia..." autocomplete="off">
+    <div class="chips" id="goalChips">
+      <button class="chip" type="button">10K</button>
+      <button class="chip" type="button">Media Maratón</button>
+      <button class="chip" type="button">Resistencia</button>
+      <button class="chip" type="button">Pérdida de grasa</button>
+      <button class="chip" type="button">Recuperación</button>
+    </div>
+
+    <label for="level">Nivel</label>
+    <select id="level">
+      <option>Principiante</option><option selected>Intermedio</option><option>Avanzado</option>
+    </select>
+
+    <label for="time">Tiempo disponible hoy</label>
+    <div class="range-row">
+      <input type="range" id="time" min="20" max="120" step="5" value="60">
+      <output id="timeOut" class="num">60 min</output>
+    </div>
+
+    <button class="btn" id="genBtn" type="button"><span class="spinner"></span><span id="genLabel">Generar Rutina de Hoy</span></button>
+    <div class="toast" id="genToast"></div>
+  </div>
+
+  <div id="routine"></div>
+</section>
+
+<!-- MÉTRICAS -->
+<section id="tab-metricas" class="tab">
+  <h1>Métricas</h1>
+  <p class="sub">Datos de hoy desde Garmin Connect.</p>
+
+  <button class="btn" id="syncBtn" type="button" style="margin-top:0"><span class="spinner"></span><span id="syncLabel">Sincronizar con Garmin Connect</span></button>
+  <div class="sync-row"><span id="lastSync">Sin sincronizar</span><span id="modeTag"></span></div>
+  <div class="toast" id="syncToast"></div>
+
+  <div class="grid" style="margin-top:6px">
+    <div class="card" id="m-sleep">
+      <div class="metric-label">Sueño</div>
+      <div class="metric-value num" data-v>–</div>
+      <div class="metric-note" data-n></div>
+      <div class="bar"><i data-b></i></div>
+    </div>
+    <div class="card" id="m-bb">
+      <div class="metric-label">Body Battery</div>
+      <div class="metric-value num" data-v>–</div>
+      <div class="metric-note" data-n></div>
+      <div class="bar"><i data-b></i></div>
+    </div>
+    <div class="card" id="m-hrv">
+      <div class="metric-label">VFC</div>
+      <div class="metric-value num" data-v>–</div>
+      <div class="metric-note" data-n></div>
+      <div class="bar"><i data-b></i></div>
+    </div>
+    <div class="card" id="m-rhr">
+      <div class="metric-label">Pulso basal</div>
+      <div class="metric-value num" data-v>–</div>
+      <div class="metric-note" data-n></div>
+      <div class="bar"><i data-b></i></div>
+    </div>
+  </div>
+
+  <h2>Últimas actividades</h2>
+  <div class="card" id="activities"><div class="empty">Sincroniza para ver tus actividades.</div></div>
+</section>
+
+<!-- AJUSTES -->
+<section id="tab-ajustes" class="tab">
+  <h1>Ajustes</h1>
+  <p class="sub">Privacidad 100% local: tus claves solo se guardan en este dispositivo.</p>
+
+  <button class="btn demo" id="demoBtn" type="button" style="margin-top:0">Activar Modo Demo (Probar sin claves)</button>
+
+  <div class="card" style="margin-top:14px">
+    <label for="gEmail" style="margin-top:0">Email Garmin</label>
+    <input type="email" id="gEmail" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="tu@email.com">
+    <label for="gPass">Contraseña Garmin</label>
+    <input type="password" id="gPass" autocomplete="off" placeholder="••••••••">
+    <label for="gKey">API Key de Google Gemini</label>
+    <input type="password" id="gKey" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="AIza...">
+    <div class="hint">Si tu cuenta Garmin usa verificación en dos pasos (MFA), la sincronización no funcionará.</div>
+    <button class="btn" id="saveBtn" type="button">Guardar Credenciales en este Dispositivo</button>
+    <div class="toast" id="saveToast"></div>
+  </div>
+
+  <details>
+    <summary>Cómo conseguir tu API Key gratis de Gemini</summary>
+    <ol>
+      <li>Entra en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> con tu cuenta de Google.</li>
+      <li>Pulsa «Create API key» y elige un proyecto (o crea uno nuevo).</li>
+      <li>Copia la clave generada y pégala arriba en «API Key de Google Gemini».</li>
+    </ol>
+  </details>
+
+  <button class="btn danger" id="wipeBtn" type="button">Borrar todos mis datos locales</button>
+</section>
+
+</main>
+
+<nav>
+  <button data-tab="entrenar" type="button">
+    <svg viewBox="0 0 24 24"><path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/></svg>Entrenar
+  </button>
+  <button data-tab="metricas" type="button">
+    <svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Métricas
+  </button>
+  <button data-tab="ajustes" type="button">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes
+  </button>
+</nav>
+
+<script>
+"use strict";
+const KEYS = {
+  email: "gc_email", pass: "gc_pass", gemini: "gc_gemini",
+  data: "gc_data", sync: "gc_lastsync", routine: "gc_routine", demo: "gc_demo", form: "gc_form"
+};
+const C = { ok: "#00C853", mid: "#FF9100", bad: "#FF3D00", accent: "#007CC3", muted: "#9CA3AF" };
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+  json(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
+};
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const list = (v) => Array.isArray(v) ? v : (v ? [v] : []);
+
+function toast(el, msg, err = false) {
+  el.textContent = msg;
+  el.classList.toggle("err", err);
+  clearTimeout(el._t);
+  if (msg) el._t = setTimeout(() => (el.textContent = ""), 5000);
+}
+function setLoading(btn, on, label, text) {
+  btn.classList.toggle("loading", on);
+  btn.disabled = on;
+  if (label && text) label.textContent = text;
+}
+
+/* ---------- Navegación ---------- */
+function showTab(name) {
+  $$(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + name));
+  $$("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  window.scrollTo(0, 0);
+  try { history.replaceState(null, "", "#" + name); } catch {}
+}
+$$("nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+/* ---------- Ajustes ---------- */
+function loadSettings() {
+  $("#gEmail").value = store.get(KEYS.email) || "";
+  $("#gPass").value = store.get(KEYS.pass) || "";
+  $("#gKey").value = store.get(KEYS.gemini) || "";
+}
+$("#saveBtn").addEventListener("click", () => {
+  const ok = store.set(KEYS.email, $("#gEmail").value.trim()) &&
+             store.set(KEYS.pass, $("#gPass").value) &&
+             store.set(KEYS.gemini, $("#gKey").value.trim());
+  if (ok) { store.del(KEYS.demo); updateModeTag(); }
+  toast($("#saveToast"), ok ? "✓ Credenciales guardadas en este dispositivo" : "No se pudo guardar (almacenamiento bloqueado)", !ok);
+});
+$("#wipeBtn").addEventListener("click", () => {
+  if (!confirm("¿Borrar todas las credenciales, métricas y rutinas guardadas en este dispositivo?")) return;
+  Object.values(KEYS).forEach(store.del);
+  loadSettings(); renderMetrics(null); renderRoutine(null); updateLastSync(); updateModeTag();
+  toast($("#saveToast"), "✓ Todos los datos locales han sido borrados");
+});
+$("#demoBtn").addEventListener("click", () => {
+  const now = new Date();
+  const act = (name, tipo, daysAgo, km, min, hr) => {
+    const d = new Date(now.getTime() - daysAgo * 864e5);
+    return { nombre: name, tipo, fecha: d.toISOString(), distancia_km: km, duracion_min: min, pulso_medio: hr };
+  };
+  const demo = {
+    fecha: now.toISOString().slice(0, 10),
+    sueno: { horas: 7, minutos: 42, duracion_texto: "7h 42m", puntuacion: 85 },
+    fc_reposo: 47,
+    vfc: { promedio: 63, estado: "BALANCED" },
+    body_battery: 81,
+    actividades: [
+      act("Rodaje suave matinal", "running", 1, 8.4, 47.5, 142),
+      act("Rodillo base aeróbica", "cycling", 2, 32.1, 75, 134),
+      act("Series 6x800 m", "running", 4, 10.2, 52.3, 158)
+    ]
+  };
+  store.set(KEYS.data, JSON.stringify(demo));
+  store.set(KEYS.sync, new Date().toISOString());
+  store.set(KEYS.demo, "1");
+  renderMetrics(demo); updateLastSync(); updateModeTag();
+  showTab("metricas");
+  toast($("#syncToast"), "✓ Modo Demo activado con datos de ejemplo");
+});
+
+/* ---------- Métricas ---------- */
+function updateLastSync() {
+  const iso = store.get(KEYS.sync);
+  $("#lastSync").textContent = iso
+    ? "Última sincronización: " + new Date(iso).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+    : "Sin sincronizar";
+}
+function updateModeTag() {
+  $("#modeTag").innerHTML = store.get(KEYS.demo) ? '<span class="badge" style="background:rgba(255,145,0,.15);color:#FF9100">Demo</span>' : "";
+}
+
+function setCard(id, value, unit, note, pct, color) {
+  const el = $(id);
+  const v = $("[data-v]", el), n = $("[data-n]", el), b = $("[data-b]", el);
+  if (value == null) {
+    v.innerHTML = "–"; n.textContent = "Sin datos"; b.style.width = "0"; b.style.background = C.muted;
+    return;
+  }
+  v.innerHTML = esc(value) + (unit ? "<small>" + esc(unit) + "</small>" : "");
+  n.innerHTML = note || "";
+  b.style.width = Math.max(0, Math.min(100, pct)) + "%";
+  b.style.background = color;
+}
+const tone = (p, hi = 70, lo = 40) => (p >= hi ? C.ok : p >= lo ? C.mid : C.bad);
+const dot = (c) => '<span class="dot" style="background:' + c + '"></span>';
+
+function renderMetrics(d) {
+  const s = d?.sueno;
+  if (s) {
+    const sc = s.puntuacion;
+    const mins = (s.horas || 0) * 60 + (s.minutos || 0);
+    const col = sc != null ? tone(sc, 80, 60) : tone((mins / 480) * 100, 85, 65);
+    setCard("#m-sleep", s.duracion_texto, "", dot(col) + (sc != null ? "Score " + sc : "Sin score"), sc != null ? sc : (mins / 480) * 100, col);
+  } else setCard("#m-sleep", null);
+
+  const bb = d?.body_battery;
+  if (bb != null) { const col = tone(bb, 60, 30); setCard("#m-bb", bb, "/100", dot(col) + (bb >= 60 ? "Energía alta" : bb >= 30 ? "Energía moderada" : "Energía baja"), bb, col); }
+  else setCard("#m-bb", null);
+
+  const h = d?.vfc;
+  if (h && h.promedio != null) {
+    const st = String(h.estado || "").toUpperCase();
+    const col = st === "BALANCED" ? C.ok : (st === "UNBALANCED" ? C.mid : (st === "LOW" || st === "POOR") ? C.bad : C.accent);
+    const txt = { BALANCED: "Equilibrado", UNBALANCED: "Desequilibrado", LOW: "Baja", POOR: "Pobre" }[st] || (st ? st.toLowerCase() : "Promedio nocturno");
+    setCard("#m-hrv", Math.round(h.promedio), "ms", dot(col) + esc(txt), Math.min(100, (h.promedio / 100) * 100), col);
+  } else setCard("#m-hrv", null);
+
+  const r = d?.fc_reposo;
+  if (r != null) { const col = r <= 55 ? C.ok : r <= 65 ? C.mid : C.bad; setCard("#m-rhr", r, "ppm", dot(col) + (r <= 55 ? "Excelente" : r <= 65 ? "Normal" : "Elevado"), 100 - ((r - 40) / 50) * 100, col); }
+  else setCard("#m-rhr", null);
+
+  const acts = d?.actividades;
+  const box = $("#activities");
+  if (!acts || !acts.length) { box.innerHTML = '<div class="empty">' + (d ? "No hay actividades recientes." : "Sincroniza para ver tus actividades.") + "</div>"; return; }
+  box.innerHTML = acts.map((a) => {
+    const fecha = a.fecha ? new Date(a.fecha.replace(" ", "T")).toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" }) : "";
+    return '<div class="act"><div><div class="act-name">' + esc(a.nombre || "Actividad") + '</div><div class="act-meta">' +
+      esc((a.tipo || "").replace(/_/g, " ")) + (fecha ? " · " + esc(fecha) : "") + '</div></div>' +
+      '<div class="act-stats num"><b>' + (a.distancia_km != null ? esc(a.distancia_km) + " km" : "–") + "</b><br>" +
+      (a.duracion_min != null ? esc(Math.round(a.duracion_min)) + " min" : "–") +
+      (a.pulso_medio != null ? " · " + esc(a.pulso_medio) + " ppm" : "") + "</div></div>";
+  }).join("");
+}
+
+$("#syncBtn").addEventListener("click", async () => {
+  const email = store.get(KEYS.email), pass = store.get(KEYS.pass);
+  const btn = $("#syncBtn"), label = $("#syncLabel"), t = $("#syncToast");
+  if (!email || !pass) { toast(t, "Guarda tu email y contraseña de Garmin en Ajustes (o activa el Modo Demo).", true); return; }
+  setLoading(btn, true, label, "Sincronizando…");
+  try {
+    const res = await fetch("/api/garmin", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password: pass })
+    });
+    let data = null;
+    try { data = await res.json(); } catch {}
+    if (!res.ok) throw new Error(data?.error || "Error " + res.status + " al sincronizar.");
+    store.set(KEYS.data, JSON.stringify(data));
+    store.set(KEYS.sync, new Date().toISOString());
+    store.del(KEYS.demo);
+    renderMetrics(data); updateLastSync(); updateModeTag();
+    toast(t, "✓ Sincronización completada");
+  } catch (e) {
+    toast(t, e.message === "Failed to fetch" ? "Sin conexión con el servidor. Comprueba tu red." : e.message, true);
+  } finally {
+    setLoading(btn, false, label, "Sincronizar con Garmin Connect");
+  }
+});
+
+/* ---------- Entrenar ---------- */
+const timeEl = $("#time");
+timeEl.addEventListener("input", () => { $("#timeOut").textContent = timeEl.value + " min"; saveForm(); });
+$$("#goalChips .chip").forEach((c) => c.addEventListener("click", () => { $("#goal").value = c.textContent; saveForm(); }));
+["sport", "goal", "level"].forEach((id) => $("#" + id).addEventListener("input", saveForm));
+
+function saveForm() {
+  store.set(KEYS.form, JSON.stringify({ sport: $("#sport").value, goal: $("#goal").value, level: $("#level").value, time: timeEl.value }));
+}
+function loadForm() {
+  const f = store.json(KEYS.form);
+  if (!f) return;
+  if (f.sport) $("#sport").value = f.sport;
+  if (f.goal) $("#goal").value = f.goal;
+  if (f.level) $("#level").value = f.level;
+  if (f.time) { timeEl.value = f.time; $("#timeOut").textContent = f.time + " min"; }
+}
+
+function buildPrompt(form, metrics) {
+  const m = metrics
+    ? JSON.stringify({
+        sueno: metrics.sueno, fc_reposo_ppm: metrics.fc_reposo, vfc: metrics.vfc,
+        body_battery: metrics.body_battery, ultimas_actividades: metrics.actividades
+      })
+    : "No hay métricas de Garmin disponibles; asume recuperación normal y indícalo en el diagnóstico.";
+  return "Eres un entrenador deportivo de élite. Diseña la rutina de entrenamiento de HOY para este atleta.\n\n" +
+    "Deporte: " + form.sport + "\nObjetivo principal: " + (form.goal || "Mejorar forma general") +
+    "\nNivel: " + form.level + "\nTiempo disponible: " + form.time + " minutos\n\n" +
+    "Métricas de recuperación (Garmin, hoy): " + m + "\n\n" +
+    "Adapta la intensidad a su recuperación (sueño, Body Battery, VFC, pulso basal) y a la carga de las últimas actividades. " +
+    "La duración total de la sesión no debe superar el tiempo disponible. Responde en español.\n" +
+    "Devuelve SOLO un JSON con exactamente estas claves: " +
+    '"diagnostico_recuperacion" (string), "intensidad_recomendada" (string: Baja, Moderada o Alta), ' +
+    '"calentamiento" (array de strings), "bloque_principal" (array de objetos con "ejercicio", "detalle" y "zona_pulso_ritmo"), ' +
+    '"vuelta_calma" (array de strings), "consejo_coach" (string).';
+}
+
+$("#genBtn").addEventListener("click", async () => {
+  const apiKey = store.get(KEYS.gemini);
+  const btn = $("#genBtn"), label = $("#genLabel"), t = $("#genToast");
+  if (!apiKey) { toast(t, "Añade tu API Key de Gemini en Ajustes para generar rutinas.", true); return; }
+  const form = { sport: $("#sport").value, goal: $("#goal").value.trim(), level: $("#level").value, time: timeEl.value };
+  saveForm();
+  setLoading(btn, true, label, "Generando rutina…");
+  try {
+    const res = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey),
+      {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: buildPrompt(form, store.json(KEYS.data)) }] }],
+          generationConfig: { responseMimeType: "application/json", temperature: 0.7 }
+        })
+      }
+    );
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = body?.error?.message || "Error " + res.status;
+      throw new Error(res.status === 400 || res.status === 403 ? "API Key de Gemini no válida o sin permisos. (" + msg + ")" : msg);
+    }
+    const text = body?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+    let routine;
+    try { routine = JSON.parse(text.replace(/^```json\s*|\s*```$/g, "").trim()); }
+    catch { throw new Error("La IA devolvió una respuesta no válida. Inténtalo de nuevo."); }
+    routine._meta = { sport: form.sport, goal: form.goal, level: form.level, time: form.time, at: new Date().toISOString() };
+    store.set(KEYS.routine, JSON.stringify(routine));
+    renderRoutine(routine);
+    toast(t, "✓ Rutina generada");
+  } catch (e) {
+    toast(t, e.message === "Failed to fetch" ? "Sin conexión. Se muestra la última rutina guardada." : e.message, true);
+  } finally {
+    setLoading(btn, false, label, "Generar Rutina de Hoy");
+  }
+});
+
+function intensityColor(txt) {
+  const s = String(txt || "").toLowerCase();
+  if (s.includes("alta")) return C.bad;
+  if (s.includes("mod") || s.includes("media")) return C.mid;
+  return C.ok;
+}
+
+function renderRoutine(r) {
+  const box = $("#routine");
+  if (!r) { box.innerHTML = ""; return; }
+  const col = intensityColor(r.intensidad_recomendada);
+  const meta = r._meta
+    ? esc(r._meta.sport) + " · " + esc(r._meta.time) + " min · " + new Date(r._meta.at).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+    : "";
+  const lis = (arr) => "<ul>" + list(arr).map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>";
+  const ejercicios = list(r.bloque_principal).map((e) =>
+    '<div class="ex"><div class="ex-name">' + esc(e.ejercicio) + '</div><div class="ex-detail">' + esc(e.detalle) + "</div>" +
+    (e.zona_pulso_ritmo ? '<span class="zone num">' + esc(e.zona_pulso_ritmo) + "</span>" : "") + "</div>").join("");
+  box.innerHTML =
+    '<div class="card"><div class="routine-title"><span>Diagnóstico de recuperación</span>' +
+    '<span class="badge" style="background:' + col + '22;color:' + col + '">' + esc(r.intensidad_recomendada || "—") + "</span></div>" +
+    "<div>" + esc(r.diagnostico_recuperacion) + '</div><div class="hint">' + meta + "</div></div>" +
+    '<div class="card routine"><div class="routine-title">Calentamiento</div>' + lis(r.calentamiento) + "</div>" +
+    '<div class="card"><div class="routine-title">Bloque principal</div>' + ejercicios + "</div>" +
+    '<div class="card routine"><div class="routine-title">Vuelta a la calma</div>' + lis(r.vuelta_calma) + "</div>" +
+    '<div class="card coach"><div class="routine-title">Consejo del coach</div><div>' + esc(r.consejo_coach) + "</div></div>";
+}
+
+/* ---------- Inicio ---------- */
+(function init() {
+  loadSettings(); loadForm();
+  renderMetrics(store.json(KEYS.data));
+  renderRoutine(store.json(KEYS.routine));
+  updateLastSync(); updateModeTag();
+  const hash = location.hash.replace("#", "");
+  const hasAny = store.get(KEYS.gemini) || store.get(KEYS.email) || store.get(KEYS.demo);
+  showTab(["entrenar", "metricas", "ajustes"].includes(hash) ? hash : (hasAny ? "entrenar" : "ajustes"));
+})();
+</script>
+</body>
+</html>
