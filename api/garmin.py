@@ -2,12 +2,7 @@ import datetime
 import json
 from http.server import BaseHTTPRequestHandler
 
-from garminconnect import (
-    Garmin,
-    GarminConnectAuthenticationError,
-    GarminConnectConnectionError,
-    GarminConnectTooManyRequestsError,
-)
+from garminconnect import Garmin
 
 
 def seguro(fn):
@@ -24,15 +19,13 @@ def extraer_sueno(client, hoy):
     segundos = dto.get("sleepTimeSeconds")
     if not segundos:
         return None
-    total_min = int(segundos // 60)
-    horas, minutos = divmod(total_min, 60)
+    horas, minutos = divmod(int(segundos // 60), 60)
     scores = dto.get("sleepScores") or {}
-    puntuacion = (scores.get("overall") or {}).get("value")
     return {
         "horas": horas,
         "minutos": minutos,
         "duracion_texto": f"{horas}h {minutos:02d}m",
-        "puntuacion": puntuacion,
+        "puntuacion": (scores.get("overall") or {}).get("value"),
     }
 
 
@@ -48,19 +41,14 @@ def extraer_rhr(client, hoy):
 def extraer_vfc(client, hoy):
     data = client.get_hrv_data(hoy)
     resumen = (data or {}).get("hrvSummary") or {}
-    promedio = resumen.get("lastNightAvg")
-    if promedio is None:
+    if resumen.get("lastNightAvg") is None:
         return None
-    return {
-        "promedio": promedio,
-        "estado": resumen.get("status"),
-    }
+    return {"promedio": resumen.get("lastNightAvg"), "estado": resumen.get("status")}
 
 
 def extraer_body_battery(client, hoy):
-    data = client.get_body_battery(hoy)
     ultimo = None
-    for dia in data or []:
+    for dia in client.get_body_battery(hoy) or []:
         for par in dia.get("bodyBatteryValuesArray") or []:
             if len(par) >= 2 and par[1] is not None:
                 ultimo = par[1]
@@ -68,9 +56,8 @@ def extraer_body_battery(client, hoy):
 
 
 def extraer_actividades(client):
-    actividades = client.get_activities(0, 5) or []
     resultado = []
-    for a in actividades:
+    for a in client.get_activities(0, 5) or []:
         distancia = a.get("distance")
         duracion = a.get("duration")
         pulso = a.get("averageHR")
@@ -85,6 +72,18 @@ def extraer_actividades(client):
             }
         )
     return resultado
+
+
+def mensaje_login(error):
+    texto = str(error).lower()
+    if any(k in texto for k in ("mfa", "verification", "2fa", "two-factor", "two factor")):
+        return ("Tu cuenta de Garmin tiene la verificación en dos pasos (MFA) activada y esta app "
+                "no puede completarla. Desactívala temporalmente en tu cuenta de Garmin e inténtalo de nuevo.")
+    if any(k in texto for k in ("429", "too many", "rate")):
+        return "Garmin ha limitado temporalmente los inicios de sesión. Espera unos minutos e inténtalo de nuevo."
+    if any(k in texto for k in ("connection", "timeout", "timed out", "502", "503")):
+        return "No se pudo conectar con Garmin Connect para iniciar sesión. Inténtalo de nuevo en unos minutos."
+    return "Email o contraseña de Garmin incorrectos. Revisa tus credenciales en Ajustes."
 
 
 class handler(BaseHTTPRequestHandler):
@@ -124,35 +123,18 @@ class handler(BaseHTTPRequestHandler):
         try:
             client = Garmin(email, password)
             client.login()
-        except GarminConnectAuthenticationError as e:
-            texto = str(e).lower()
-            if "mfa" in texto or "verification" in texto or "2fa" in texto:
-                msg = ("Tu cuenta de Garmin tiene verificación en dos pasos (MFA) activada. "
-                       "Esta app no puede completarla; desactívala temporalmente en tu cuenta de Garmin.")
-            else:
-                msg = "Email o contraseña de Garmin incorrectos. Revisa tus credenciales en Ajustes."
-            return self._json(401, {"error": msg})
-        except GarminConnectTooManyRequestsError:
-            return self._json(429, {"error": "Garmin ha limitado las peticiones. Espera unos minutos e inténtalo de nuevo."})
-        except GarminConnectConnectionError as e:
-            texto = str(e).lower()
-            if "401" in texto or "unauthorized" in texto or "mfa" in texto:
-                return self._json(401, {"error": "Garmin rechazó el inicio de sesión. Revisa tus credenciales o desactiva el MFA."})
-            return self._json(502, {"error": "No se pudo conectar con Garmin Connect. Inténtalo de nuevo más tarde."})
         except Exception as e:
-            texto = str(e).lower()
-            if "mfa" in texto or "verification" in texto or "2fa" in texto:
-                return self._json(401, {"error": "Tu cuenta requiere verificación en dos pasos (MFA), que no está soportada en esta app."})
-            return self._json(500, {"error": "Error inesperado al iniciar sesión en Garmin."})
+            return self._json(401, {"error": mensaje_login(e)})
 
         hoy = datetime.date.today().isoformat()
-
-        respuesta = {
-            "fecha": hoy,
-            "sueno": seguro(lambda: extraer_sueno(client, hoy)),
-            "fc_reposo": seguro(lambda: extraer_rhr(client, hoy)),
-            "vfc": seguro(lambda: extraer_vfc(client, hoy)),
-            "body_battery": seguro(lambda: extraer_body_battery(client, hoy)),
-            "actividades": seguro(lambda: extraer_actividades(client)),
-        }
-        return self._json(200, respuesta)
+        return self._json(
+            200,
+            {
+                "fecha": hoy,
+                "sueno": seguro(lambda: extraer_sueno(client, hoy)),
+                "fc_reposo": seguro(lambda: extraer_rhr(client, hoy)),
+                "vfc": seguro(lambda: extraer_vfc(client, hoy)),
+                "body_battery": seguro(lambda: extraer_body_battery(client, hoy)),
+                "actividades": seguro(lambda: extraer_actividades(client)),
+            },
+        )

@@ -63,12 +63,15 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: va
 .tab.active { display: block; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
 label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 6px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
-input[type=text], input[type=email], input[type=password], select {
+input[type=text], input[type=email], input[type=password], input[type=number], select, textarea {
   width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
   border-radius: 10px; padding: 12px; font-size: 16px; font-family: inherit; outline: none; appearance: none; -webkit-appearance: none;
 }
-input:focus, select:focus { border-color: var(--accent); }
+textarea { resize: vertical; min-height: 66px; }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 select { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%; background-size: 6px 6px; background-repeat: no-repeat; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
 .btn {
   display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
   border: 0; border-radius: 12px; padding: 14px; font-size: 16px; font-weight: 600; font-family: inherit;
@@ -76,7 +79,7 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 
 }
 .btn:active { opacity: .85; }
 .btn[disabled] { opacity: .55; }
-.btn.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
+.btn.ghost { background: transparent; border: 1px solid var(--accent); color: var(--accent); }
 .btn.danger { background: transparent; border: 1px solid var(--bad); color: var(--bad); }
 .btn.demo { background: linear-gradient(135deg, #007CC3, #00A3E0); }
 .spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; display: none; }
@@ -111,21 +114,41 @@ a { color: var(--accent); }
 .act-stats b { font-size: 16px; }
 .empty { color: var(--muted); text-align: center; padding: 18px 8px; font-size: 14px; }
 .range-row { display: flex; align-items: center; gap: 12px; }
-.range-row output { min-width: 64px; text-align: right; font-weight: 700; color: var(--accent); }
+.range-row output { min-width: 72px; text-align: right; font-weight: 700; color: var(--accent); }
 input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .chip { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 7px 12px; font-size: 13px; font-family: inherit; cursor: pointer; }
-.chip:active, .chip.on { border-color: var(--accent); color: var(--accent); }
+.chip:active { border-color: var(--accent); color: var(--accent); }
 .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
-.routine-title { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
-.routine ul { margin: 0; padding-left: 18px; }
-.routine li { margin-bottom: 6px; }
+.ctitle { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ctitle b { color: var(--text); text-transform: none; letter-spacing: 0; font-size: 15px; }
+.card ul { margin: 0; padding-left: 18px; }
+.card li { margin-bottom: 6px; }
 .ex { padding: 10px 0; border-bottom: 1px solid var(--border); }
 .ex:last-child { border-bottom: 0; padding-bottom: 0; }
 .ex-name { font-weight: 700; }
 .ex-detail { color: var(--muted); font-size: 14px; margin: 2px 0 6px; }
 .zone { display: inline-block; font-size: 12px; font-weight: 600; color: var(--accent); background: rgba(0,124,195,.12); padding: 3px 8px; border-radius: 6px; }
+.tag { display: inline-block; font-size: 12px; color: var(--muted); background: var(--bg); border: 1px solid var(--border); padding: 3px 9px; border-radius: 999px; margin: 0 6px 6px 0; }
 .coach { border-left: 3px solid var(--accent); }
+.macros { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; margin-top: 4px; }
+.macros div { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 4px; }
+.macros b { display: block; font-size: 17px; }
+.macros span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.meal { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.meal:last-child { border-bottom: 0; padding-bottom: 0; }
+.meal-h { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--accent); margin-bottom: 3px; }
+.meal-m { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 12px; }
+.day {
+  position: relative; background: var(--card); border: 1px solid var(--border); color: var(--muted); border-radius: 12px;
+  padding: 11px 0; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.day.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
+.day.today { border-color: var(--ok); color: var(--text); }
+.day.today.sel { color: #fff; }
+.day.today::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--ok); }
+.day.rest { opacity: .55; }
 nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex;
   background: rgba(21,27,38,.96); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -142,10 +165,10 @@ nav button.active { color: var(--accent); }
 <body>
 <main>
 
-<!-- ENTRENAR -->
-<section id="tab-entrenar" class="tab">
-  <h1>Entrenar</h1>
-  <p class="sub">Rutina de hoy generada por IA según tu recuperación.</p>
+<!-- PLAN SEMANAL -->
+<section id="tab-plan" class="tab">
+  <h1>Plan Semanal</h1>
+  <p class="sub">Entrenamiento y nutrición personalizados, ajustados a tu recuperación.</p>
 
   <div class="card">
     <label for="sport" style="margin-top:0">Deporte</label>
@@ -153,13 +176,14 @@ nav button.active { color: var(--accent); }
       <option>Running</option><option>Ciclismo</option><option>Fuerza</option><option>Natación</option><option>Híbrido</option>
     </select>
 
-    <label for="goal">Objetivo principal</label>
+    <label for="goal">Objetivo</label>
     <input type="text" id="goal" placeholder="Ej. 10K, mejorar resistencia..." autocomplete="off">
     <div class="chips" id="goalChips">
       <button class="chip" type="button">10K</button>
       <button class="chip" type="button">Media Maratón</button>
       <button class="chip" type="button">Resistencia</button>
       <button class="chip" type="button">Pérdida de grasa</button>
+      <button class="chip" type="button">Ganar masa muscular</button>
       <button class="chip" type="button">Recuperación</button>
     </div>
 
@@ -168,17 +192,23 @@ nav button.active { color: var(--accent); }
       <option>Principiante</option><option selected>Intermedio</option><option>Avanzado</option>
     </select>
 
-    <label for="time">Tiempo disponible hoy</label>
+    <label for="days">Días por semana</label>
     <div class="range-row">
-      <input type="range" id="time" min="20" max="120" step="5" value="60">
+      <input type="range" id="days" min="2" max="7" step="1" value="4">
+      <output id="daysOut" class="num">4 días</output>
+    </div>
+
+    <label for="time">Tiempo por sesión</label>
+    <div class="range-row">
+      <input type="range" id="time" min="30" max="120" step="5" value="60">
       <output id="timeOut" class="num">60 min</output>
     </div>
 
-    <button class="btn" id="genBtn" type="button"><span class="spinner"></span><span id="genLabel">Generar Rutina de Hoy</span></button>
+    <button class="btn" id="genBtn" type="button"><span class="spinner"></span><span id="genLabel">Generar Plan Semanal</span></button>
     <div class="toast" id="genToast"></div>
   </div>
 
-  <div id="routine"></div>
+  <div id="planBox"></div>
 </section>
 
 <!-- MÉTRICAS -->
@@ -224,19 +254,39 @@ nav button.active { color: var(--accent); }
 <!-- AJUSTES -->
 <section id="tab-ajustes" class="tab">
   <h1>Ajustes</h1>
-  <p class="sub">Privacidad 100% local: tus claves solo se guardan en este dispositivo.</p>
+  <p class="sub">Privacidad 100% local: tus datos solo se guardan en este dispositivo.</p>
 
   <button class="btn demo" id="demoBtn" type="button" style="margin-top:0">Activar Modo Demo (Probar sin claves)</button>
 
-  <div class="card" style="margin-top:14px">
+  <h2>Cuentas y claves</h2>
+  <div class="card">
     <label for="gEmail" style="margin-top:0">Email Garmin</label>
     <input type="email" id="gEmail" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="tu@email.com">
-    <label for="gPass">Contraseña Garmin</label>
+    <label for="gPass">Password Garmin</label>
     <input type="password" id="gPass" autocomplete="off" placeholder="••••••••">
     <label for="gKey">API Key de Google Gemini</label>
     <input type="password" id="gKey" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="AIza...">
     <div class="hint">Si tu cuenta Garmin usa verificación en dos pasos (MFA), la sincronización no funcionará.</div>
-    <button class="btn" id="saveBtn" type="button">Guardar Credenciales en este Dispositivo</button>
+  </div>
+
+  <h2>Perfil biométrico y salud</h2>
+  <div class="card">
+    <div class="row2">
+      <div><label for="pAge" style="margin-top:0">Edad</label><input type="number" id="pAge" inputmode="numeric" min="14" max="99" placeholder="años"></div>
+      <div>
+        <label for="pSex" style="margin-top:0">Sexo</label>
+        <select id="pSex"><option value="">Seleccionar</option><option>Hombre</option><option>Mujer</option></select>
+      </div>
+    </div>
+    <div class="row2">
+      <div><label for="pWeight">Peso (kg)</label><input type="number" id="pWeight" inputmode="decimal" min="30" max="250" step="0.1" placeholder="kg"></div>
+      <div><label for="pHeight">Altura (cm)</label><input type="number" id="pHeight" inputmode="numeric" min="120" max="230" placeholder="cm"></div>
+    </div>
+    <label for="pJoints">Molestias articulares o lesiones</label>
+    <textarea id="pJoints" placeholder="Ej. rodilla derecha sensible al impacto, hombro izquierdo..."></textarea>
+    <label for="pAllergies">Alergias o intolerancias alimentarias</label>
+    <textarea id="pAllergies" placeholder="Ej. intolerancia a la lactosa, alergia a frutos secos..."></textarea>
+    <button class="btn" id="saveBtn" type="button">Guardar en este Dispositivo</button>
     <div class="toast" id="saveToast"></div>
   </div>
 
@@ -255,8 +305,8 @@ nav button.active { color: var(--accent); }
 </main>
 
 <nav>
-  <button data-tab="entrenar" type="button">
-    <svg viewBox="0 0 24 24"><path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/></svg>Entrenar
+  <button data-tab="plan" type="button">
+    <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Plan Semanal
   </button>
   <button data-tab="metricas" type="button">
     <svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Métricas
@@ -269,10 +319,14 @@ nav button.active { color: var(--accent); }
 <script>
 "use strict";
 const KEYS = {
-  email: "gc_email", pass: "gc_pass", gemini: "gc_gemini",
-  data: "gc_data", sync: "gc_lastsync", routine: "gc_routine", demo: "gc_demo", form: "gc_form"
+  email: "gc_email", pass: "gc_pass", gemini: "gc_gemini", profile: "gc_profile",
+  data: "gc_data", sync: "gc_lastsync", plan: "gc_plan", adapt: "gc_adapt",
+  demo: "gc_demo", form: "gc_form"
 };
 const C = { ok: "#00C853", mid: "#FF9100", bad: "#FF3D00", accent: "#007CC3", muted: "#9CA3AF" };
+const DAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+const DAY_LETTERS = ["L", "M", "X", "J", "V", "S", "D"];
+const MODEL = "gemini-2.5-flash";
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -282,15 +336,16 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch {} },
   json(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
 };
-
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const list = (v) => Array.isArray(v) ? v : (v ? [v] : []);
+const todayIdx = () => (new Date().getDay() + 6) % 7;
+const todayISO = () => new Date().toISOString().slice(0, 10);
 
 function toast(el, msg, err = false) {
   el.textContent = msg;
   el.classList.toggle("err", err);
   clearTimeout(el._t);
-  if (msg) el._t = setTimeout(() => (el.textContent = ""), 5000);
+  if (msg) el._t = setTimeout(() => (el.textContent = ""), 6000);
 }
 function setLoading(btn, on, label, text) {
   btn.classList.toggle("loading", on);
@@ -308,32 +363,81 @@ function showTab(name) {
 $$("nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
 /* ---------- Ajustes ---------- */
+const PF = { pAge: "edad", pSex: "sexo", pWeight: "peso_kg", pHeight: "altura_cm", pJoints: "molestias_articulares", pAllergies: "alergias_alimentarias" };
+function getProfile() { return store.json(KEYS.profile) || {}; }
 function loadSettings() {
   $("#gEmail").value = store.get(KEYS.email) || "";
   $("#gPass").value = store.get(KEYS.pass) || "";
   $("#gKey").value = store.get(KEYS.gemini) || "";
+  const p = getProfile();
+  Object.entries(PF).forEach(([id, k]) => ($("#" + id).value = p[k] ?? ""));
 }
 $("#saveBtn").addEventListener("click", () => {
+  const profile = {};
+  Object.entries(PF).forEach(([id, k]) => (profile[k] = $("#" + id).value.trim()));
   const ok = store.set(KEYS.email, $("#gEmail").value.trim()) &&
              store.set(KEYS.pass, $("#gPass").value) &&
-             store.set(KEYS.gemini, $("#gKey").value.trim());
+             store.set(KEYS.gemini, $("#gKey").value.trim()) &&
+             store.set(KEYS.profile, JSON.stringify(profile));
   if (ok) { store.del(KEYS.demo); updateModeTag(); }
-  toast($("#saveToast"), ok ? "✓ Credenciales guardadas en este dispositivo" : "No se pudo guardar (almacenamiento bloqueado)", !ok);
+  toast($("#saveToast"), ok ? "✓ Datos guardados en este dispositivo" : "No se pudo guardar (almacenamiento bloqueado)", !ok);
 });
 $("#wipeBtn").addEventListener("click", () => {
-  if (!confirm("¿Borrar todas las credenciales, métricas y rutinas guardadas en este dispositivo?")) return;
+  if (!confirm("¿Borrar todas las credenciales, perfil, métricas y planes guardados en este dispositivo?")) return;
   Object.values(KEYS).forEach(store.del);
-  loadSettings(); renderMetrics(null); renderRoutine(null); updateLastSync(); updateModeTag();
+  loadSettings(); renderMetrics(null); renderPlan(); updateLastSync(); updateModeTag();
   toast($("#saveToast"), "✓ Todos los datos locales han sido borrados");
 });
+
+/* ---------- Demo ---------- */
+function demoPlan() {
+  const mk = (dia, tipo, int, dur, grupos, cal, bloque, calma, pre, post) => ({
+    dia, tipo_sesion: tipo, intensidad: int, duracion_min: dur, grupos_musculares_clave: grupos,
+    calentamiento: cal, bloque_principal: bloque, vuelta_calma: calma, nutricion_peri_entreno: { pre_entreno: pre, post_entreno: post }
+  });
+  const pre = (c, k, p, h, g) => ({ comida: c, kcal: k, proteinas_g: p, carbohidratos_g: h, grasas_g: g });
+  return {
+    resumen_semanal: "Semana de 4 sesiones con progresión de volumen aeróbico: dos rodajes en zona 2, una sesión de calidad y una tirada larga, con fuerza complementaria y 3 días de descanso activo.",
+    estrategia_nutricional_semanal: {
+      kcal_diarias: 2650, proteinas_g: 135, carbohidratos_g: 340, grasas_g: 75,
+      notas: "Carbohidratos periodizados: más altos en días de calidad y tirada larga. Hidratación de 35 ml/kg y sodio extra en sesiones de más de 60 min."
+    },
+    dias: [
+      mk("Lunes", "Rodaje aeróbico + movilidad", "Baja", 50, ["Cuádriceps", "Isquiotibiales", "Glúteo medio"],
+        ["5 min caminata rápida", "Movilidad de cadera y tobillo 4 min", "3 progresivos de 20 s"],
+        [{ ejercicio: "Rodaje continuo", detalle: "40 min a ritmo conversacional", zona_pulso_ritmo: "Z2 · 130-145 ppm · 5:50-6:10 /km" }],
+        ["5 min trote suave", "Estiramiento de gemelo y psoas 3 min"],
+        pre("Tostada con plátano y miel", 280, 8, 56, 3), pre("Yogur griego con fruta y avena", 420, 30, 55, 8)),
+      mk("Martes", "Descanso activo", "Muy baja", 30, ["Core", "Movilidad"],
+        ["Respiración diafragmática 3 min"], [{ ejercicio: "Plancha lateral y puente de glúteo", detalle: "3 series de 30-40 s por lado", zona_pulso_ritmo: "Z1 · <120 ppm" }],
+        ["Estiramientos suaves 5 min"], pre("Fruta y puñado de arroz inflado", 150, 3, 32, 1), pre("Comida completa equilibrada", 600, 35, 70, 18)),
+      mk("Miércoles", "Series de calidad", "Alta", 60, ["Cuádriceps", "Gemelos", "Core"],
+        ["10 min trote suave", "Técnica de carrera 5 min", "4 rectas de 80 m"],
+        [{ ejercicio: "Series 5x1000 m", detalle: "Recuperación de 2 min trotando entre series", zona_pulso_ritmo: "Z4 · 165-175 ppm · 4:35-4:45 /km" }],
+        ["10 min trote muy suave", "Estiramientos 5 min"],
+        pre("Pan con mermelada y café", 320, 9, 66, 3), pre("Arroz con pollo y verduras", 750, 42, 100, 14)),
+      mk("Jueves", "Fuerza complementaria", "Moderada", 45, ["Glúteo", "Isquiotibiales", "Core"],
+        ["Bici estática 5 min", "Activación de glúteo con banda"],
+        [{ ejercicio: "Sentadilla búlgara", detalle: "3x8 por pierna, control excéntrico", zona_pulso_ritmo: "RPE 7" }, { ejercicio: "Peso muerto rumano", detalle: "3x8 con técnica neutra de columna", zona_pulso_ritmo: "RPE 7" }],
+        ["Movilidad de cadera 5 min"], pre("Batido de leche y plátano", 260, 12, 40, 5), pre("Salmón con patata y ensalada", 700, 40, 65, 28)),
+      mk("Viernes", "Descanso", "Descanso", 0, [], [], [], [], pre("—", 0, 0, 0, 0), pre("—", 0, 0, 0, 0)),
+      mk("Sábado", "Tirada larga", "Moderada", 90, ["Cuádriceps", "Gemelos", "Core"],
+        ["10 min trote suave", "Movilidad dinámica 4 min"],
+        [{ ejercicio: "Tirada larga continua", detalle: "75 min, últimos 10 min a ritmo de media maratón", zona_pulso_ritmo: "Z2-Z3 · 135-155 ppm · 5:40-6:00 /km" }],
+        ["10 min trote suave", "Estiramientos 8 min"],
+        pre("Avena con plátano y dátiles", 450, 12, 85, 7), pre("Pasta con atún y tomate", 850, 45, 120, 16)),
+      mk("Domingo", "Descanso", "Descanso", 0, [], [], [], [], pre("—", 0, 0, 0, 0), pre("—", 0, 0, 0, 0))
+    ]
+  };
+}
 $("#demoBtn").addEventListener("click", () => {
   const now = new Date();
-  const act = (name, tipo, daysAgo, km, min, hr) => {
-    const d = new Date(now.getTime() - daysAgo * 864e5);
-    return { nombre: name, tipo, fecha: d.toISOString(), distancia_km: km, duracion_min: min, pulso_medio: hr };
-  };
-  const demo = {
-    fecha: now.toISOString().slice(0, 10),
+  const act = (name, tipo, daysAgo, km, min, hr) => ({
+    nombre: name, tipo, fecha: new Date(now.getTime() - daysAgo * 864e5).toISOString(),
+    distancia_km: km, duracion_min: min, pulso_medio: hr
+  });
+  const data = {
+    fecha: todayISO(),
     sueno: { horas: 7, minutos: 42, duracion_texto: "7h 42m", puntuacion: 85 },
     fc_reposo: 47,
     vfc: { promedio: 63, estado: "BALANCED" },
@@ -344,10 +448,17 @@ $("#demoBtn").addEventListener("click", () => {
       act("Series 6x800 m", "running", 4, 10.2, 52.3, 158)
     ]
   };
-  store.set(KEYS.data, JSON.stringify(demo));
+  if (!Object.values(getProfile()).some(Boolean)) {
+    store.set(KEYS.profile, JSON.stringify({ edad: "32", sexo: "Hombre", peso_kg: "72", altura_cm: "178", molestias_articulares: "Rodilla derecha sensible en bajadas", alergias_alimentarias: "" }));
+    loadSettings();
+  }
+  store.set(KEYS.data, JSON.stringify(data));
   store.set(KEYS.sync, new Date().toISOString());
+  store.set(KEYS.plan, JSON.stringify({ ...demoPlan(), _meta: { sport: "Running", goal: "10K", level: "Intermedio", days: 4, time: 60, at: new Date().toISOString() } }));
+  store.del(KEYS.adapt);
   store.set(KEYS.demo, "1");
-  renderMetrics(demo); updateLastSync(); updateModeTag();
+  selectedDay = todayIdx();
+  renderMetrics(data); renderPlan(); updateLastSync(); updateModeTag();
   showTab("metricas");
   toast($("#syncToast"), "✓ Modo Demo activado con datos de ejemplo");
 });
@@ -362,14 +473,10 @@ function updateLastSync() {
 function updateModeTag() {
   $("#modeTag").innerHTML = store.get(KEYS.demo) ? '<span class="badge" style="background:rgba(255,145,0,.15);color:#FF9100">Demo</span>' : "";
 }
-
 function setCard(id, value, unit, note, pct, color) {
   const el = $(id);
   const v = $("[data-v]", el), n = $("[data-n]", el), b = $("[data-b]", el);
-  if (value == null) {
-    v.innerHTML = "–"; n.textContent = "Sin datos"; b.style.width = "0"; b.style.background = C.muted;
-    return;
-  }
+  if (value == null) { v.innerHTML = "–"; n.textContent = "Sin datos"; b.style.width = "0"; b.style.background = C.muted; return; }
   v.innerHTML = esc(value) + (unit ? "<small>" + esc(unit) + "</small>" : "");
   n.innerHTML = note || "";
   b.style.width = Math.max(0, Math.min(100, pct)) + "%";
@@ -388,15 +495,15 @@ function renderMetrics(d) {
   } else setCard("#m-sleep", null);
 
   const bb = d?.body_battery;
-  if (bb != null) { const col = tone(bb, 60, 30); setCard("#m-bb", bb, "/100", dot(col) + (bb >= 60 ? "Energía alta" : bb >= 30 ? "Energía moderada" : "Energía baja"), bb, col); }
+  if (bb != null) { const col = tone(bb, 60, 30); setCard("#m-bb", bb, "/100", dot(col) + (bb >= 60 ? "Energía alta" : bb >= 30 ? "Energía moderada" : "Fatiga"), bb, col); }
   else setCard("#m-bb", null);
 
   const h = d?.vfc;
   if (h && h.promedio != null) {
     const st = String(h.estado || "").toUpperCase();
-    const col = st === "BALANCED" ? C.ok : (st === "UNBALANCED" ? C.mid : (st === "LOW" || st === "POOR") ? C.bad : C.accent);
+    const col = st === "BALANCED" ? C.ok : st === "UNBALANCED" ? C.mid : (st === "LOW" || st === "POOR") ? C.bad : C.accent;
     const txt = { BALANCED: "Equilibrado", UNBALANCED: "Desequilibrado", LOW: "Baja", POOR: "Pobre" }[st] || (st ? st.toLowerCase() : "Promedio nocturno");
-    setCard("#m-hrv", Math.round(h.promedio), "ms", dot(col) + esc(txt), Math.min(100, (h.promedio / 100) * 100), col);
+    setCard("#m-hrv", Math.round(h.promedio), "ms", dot(col) + esc(txt), h.promedio, col);
   } else setCard("#m-hrv", null);
 
   const r = d?.fc_reposo;
@@ -407,9 +514,9 @@ function renderMetrics(d) {
   const box = $("#activities");
   if (!acts || !acts.length) { box.innerHTML = '<div class="empty">' + (d ? "No hay actividades recientes." : "Sincroniza para ver tus actividades.") + "</div>"; return; }
   box.innerHTML = acts.map((a) => {
-    const fecha = a.fecha ? new Date(a.fecha.replace(" ", "T")).toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" }) : "";
+    const fecha = a.fecha ? new Date(String(a.fecha).replace(" ", "T")).toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" }) : "";
     return '<div class="act"><div><div class="act-name">' + esc(a.nombre || "Actividad") + '</div><div class="act-meta">' +
-      esc((a.tipo || "").replace(/_/g, " ")) + (fecha ? " · " + esc(fecha) : "") + '</div></div>' +
+      esc(String(a.tipo || "").replace(/_/g, " ")) + (fecha ? " · " + esc(fecha) : "") + '</div></div>' +
       '<div class="act-stats num"><b>' + (a.distancia_km != null ? esc(a.distancia_km) + " km" : "–") + "</b><br>" +
       (a.duracion_min != null ? esc(Math.round(a.duracion_min)) + " min" : "–") +
       (a.pulso_medio != null ? " · " + esc(a.pulso_medio) + " ppm" : "") + "</div></div>";
@@ -419,7 +526,7 @@ function renderMetrics(d) {
 $("#syncBtn").addEventListener("click", async () => {
   const email = store.get(KEYS.email), pass = store.get(KEYS.pass);
   const btn = $("#syncBtn"), label = $("#syncLabel"), t = $("#syncToast");
-  if (!email || !pass) { toast(t, "Guarda tu email y contraseña de Garmin en Ajustes (o activa el Modo Demo).", true); return; }
+  if (!email || !pass) { toast(t, "Guarda tu email y password de Garmin en Ajustes (o activa el Modo Demo).", true); return; }
   setLoading(btn, true, label, "Sincronizando…");
   try {
     const res = await fetch("/api/garmin", {
@@ -441,118 +548,258 @@ $("#syncBtn").addEventListener("click", async () => {
   }
 });
 
-/* ---------- Entrenar ---------- */
-const timeEl = $("#time");
+/* ---------- Gemini ---------- */
+const SYSTEM_INSTRUCTION =
+  "Eres un equipo experto multidisciplinar que diseña planes de entrenamiento y nutrición deportiva. Responde siempre en español y devuelve únicamente JSON válido con la estructura pedida.\n\n" +
+  "1) CIENCIAS DE LA ACTIVIDAD FÍSICA Y DEL DEPORTE: aplica periodización (progresión de carga, semanas de asimilación, distribución 80/20 de intensidad cuando proceda), principios de especificidad y sobrecarga progresiva, y prescribe siempre zonas de frecuencia cardíaca (ppm) y/o ritmos concretos adaptados al nivel, la edad y el deporte.\n" +
+  "2) ANATOMÍA Y BIOMECÁNICA: indica los grupos musculares clave de cada sesión, la activación previa necesaria, la técnica postural correcta y estrategias de prevención de lesiones. Si el usuario declara molestias articulares, evita o modifica los ejercicios que las agraven (rango, carga, impacto) y propón alternativas seguras.\n" +
+  "3) FISIOLOGÍA DEL EJERCICIO: gestiona la supercompensación usando VFC, estado de la VFC, calidad y duración del sueño, Body Battery, pulso basal y la carga de las últimas actividades. Con VFC baja o desequilibrada, sueño pobre, Body Battery bajo o pulso basal elevado, reduce intensidad o volumen; con buena recuperación, permite progresar. Incluye días de descanso suficientes.\n" +
+  "4) NUTRICIÓN DEPORTIVA: calcula el gasto energético con la ecuación de Mifflin-St Jeor según peso, altura, edad y sexo, más el gasto estimado de cada sesión, y a partir de ahí las kcal diarias y los gramos de macronutrientes. Proteína 1,4-2,2 g/kg, grasas no inferiores a 0,6 g/kg y carbohidratos ajustados al volumen e intensidad (3-10 g/kg). Respeta límites metabólicos seguros: nunca propongas una ingesta diaria por debajo de la tasa metabólica basal ni déficits superiores al 20 % del gasto total, ni superávits excesivos. Indica comidas pre y post entreno concretas con kcal y gramos de proteínas, carbohidratos y grasas. Respeta de forma estricta las alergias e intolerancias declaradas: nunca incluyas alimentos que las contengan.\n\n" +
+  "Si faltan datos biométricos, usa supuestos prudentes y menciónalos. Esto es orientación deportiva general, no sustituye el consejo médico.";
+
+function profileText() {
+  const p = getProfile();
+  const v = (x, u = "") => (x ? x + u : "no indicado");
+  return "Perfil biométrico: edad " + v(p.edad, " años") + "; sexo " + v(p.sexo) + "; peso " + v(p.peso_kg, " kg") +
+    "; altura " + v(p.altura_cm, " cm") + "; molestias articulares/lesiones: " + v(p.molestias_articulares) +
+    "; alergias/intolerancias alimentarias: " + v(p.alergias_alimentarias) + ".";
+}
+function metricsText() {
+  const d = store.json(KEYS.data);
+  if (!d) return "Métricas Garmin: no disponibles (asume recuperación normal y menciónalo).";
+  return "Métricas Garmin de hoy (" + d.fecha + "): " + JSON.stringify({
+    sueno: d.sueno, pulso_basal_ppm: d.fc_reposo, vfc: d.vfc, body_battery: d.body_battery, ultimas_actividades: d.actividades
+  });
+}
+
+async function gemini(prompt) {
+  const apiKey = store.get(KEYS.gemini);
+  if (!apiKey) throw new Error("Añade tu API Key de Gemini en Ajustes.");
+  const res = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey),
+    {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: "application/json", temperature: 0.6, maxOutputTokens: 16384 }
+      })
+    }
+  );
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = body?.error?.message || "Error " + res.status;
+    throw new Error(res.status === 400 || res.status === 403 ? "API Key de Gemini no válida o sin permisos. (" + msg + ")" : msg);
+  }
+  const text = (body?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+  try { return JSON.parse(text.replace(/^```json\s*|\s*```$/g, "").trim()); }
+  catch { throw new Error("La IA devolvió una respuesta no válida. Inténtalo de nuevo."); }
+}
+const netErr = (e) => (e.message === "Failed to fetch" ? "Sin conexión. Se muestra lo último guardado." : e.message);
+
+/* ---------- Formulario del plan ---------- */
+const daysEl = $("#days"), timeEl = $("#time");
+daysEl.addEventListener("input", () => { $("#daysOut").textContent = daysEl.value + " días"; saveForm(); });
 timeEl.addEventListener("input", () => { $("#timeOut").textContent = timeEl.value + " min"; saveForm(); });
 $$("#goalChips .chip").forEach((c) => c.addEventListener("click", () => { $("#goal").value = c.textContent; saveForm(); }));
 ["sport", "goal", "level"].forEach((id) => $("#" + id).addEventListener("input", saveForm));
-
-function saveForm() {
-  store.set(KEYS.form, JSON.stringify({ sport: $("#sport").value, goal: $("#goal").value, level: $("#level").value, time: timeEl.value }));
-}
+function getForm() { return { sport: $("#sport").value, goal: $("#goal").value.trim(), level: $("#level").value, days: daysEl.value, time: timeEl.value }; }
+function saveForm() { store.set(KEYS.form, JSON.stringify(getForm())); }
 function loadForm() {
   const f = store.json(KEYS.form);
   if (!f) return;
   if (f.sport) $("#sport").value = f.sport;
   if (f.goal) $("#goal").value = f.goal;
   if (f.level) $("#level").value = f.level;
+  if (f.days) { daysEl.value = f.days; $("#daysOut").textContent = f.days + " días"; }
   if (f.time) { timeEl.value = f.time; $("#timeOut").textContent = f.time + " min"; }
 }
 
-function buildPrompt(form, metrics) {
-  const m = metrics
-    ? JSON.stringify({
-        sueno: metrics.sueno, fc_reposo_ppm: metrics.fc_reposo, vfc: metrics.vfc,
-        body_battery: metrics.body_battery, ultimas_actividades: metrics.actividades
-      })
-    : "No hay métricas de Garmin disponibles; asume recuperación normal y indícalo en el diagnóstico.";
-  return "Eres un entrenador deportivo de élite. Diseña la rutina de entrenamiento de HOY para este atleta.\n\n" +
-    "Deporte: " + form.sport + "\nObjetivo principal: " + (form.goal || "Mejorar forma general") +
-    "\nNivel: " + form.level + "\nTiempo disponible: " + form.time + " minutos\n\n" +
-    "Métricas de recuperación (Garmin, hoy): " + m + "\n\n" +
-    "Adapta la intensidad a su recuperación (sueño, Body Battery, VFC, pulso basal) y a la carga de las últimas actividades. " +
-    "La duración total de la sesión no debe superar el tiempo disponible. Responde en español.\n" +
-    "Devuelve SOLO un JSON con exactamente estas claves: " +
-    '"diagnostico_recuperacion" (string), "intensidad_recomendada" (string: Baja, Moderada o Alta), ' +
-    '"calentamiento" (array de strings), "bloque_principal" (array de objetos con "ejercicio", "detalle" y "zona_pulso_ritmo"), ' +
-    '"vuelta_calma" (array de strings), "consejo_coach" (string).';
-}
-
 $("#genBtn").addEventListener("click", async () => {
-  const apiKey = store.get(KEYS.gemini);
   const btn = $("#genBtn"), label = $("#genLabel"), t = $("#genToast");
-  if (!apiKey) { toast(t, "Añade tu API Key de Gemini en Ajustes para generar rutinas.", true); return; }
-  const form = { sport: $("#sport").value, goal: $("#goal").value.trim(), level: $("#level").value, time: timeEl.value };
+  if (!store.get(KEYS.gemini)) { toast(t, "Añade tu API Key de Gemini en Ajustes para generar el plan.", true); return; }
+  const f = getForm();
   saveForm();
-  setLoading(btn, true, label, "Generando rutina…");
+  const prompt =
+    "Genera un PLAN SEMANAL completo de entrenamiento y nutrición.\n" +
+    "Deporte: " + f.sport + "\nObjetivo: " + (f.goal || "Mejorar forma general") + "\nNivel: " + f.level +
+    "\nDías de entrenamiento por semana: " + f.days + " (el resto son descanso o descanso activo)\nTiempo máximo por sesión: " + f.time + " minutos\n\n" +
+    profileText() + "\n" + metricsText() + "\n\n" +
+    "Devuelve SOLO un JSON con exactamente estas claves:\n" +
+    '"resumen_semanal" (string),\n' +
+    '"estrategia_nutricional_semanal" (objeto con "kcal_diarias" número, "proteinas_g" número, "carbohidratos_g" número, "grasas_g" número, "notas" string),\n' +
+    '"dias" (array de exactamente 7 objetos, de Lunes a Domingo, cada uno con: "dia", "tipo_sesion", "intensidad" (Descanso, Muy baja, Baja, Moderada o Alta), "duracion_min" número, ' +
+    '"grupos_musculares_clave" (array de strings), "calentamiento" (array de strings), "bloque_principal" (array de objetos con "ejercicio", "detalle" y "zona_pulso_ritmo"), ' +
+    '"vuelta_calma" (array de strings), "nutricion_peri_entreno" (objeto con "pre_entreno" y "post_entreno", cada uno con "comida" string concreta, "kcal", "proteinas_g", "carbohidratos_g" y "grasas_g" números)).\n' +
+    "Los días de descanso llevan arrays vacíos y duracion_min 0. Respeta los días por semana indicados.";
+  setLoading(btn, true, label, "Generando plan…");
   try {
-    const res = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey),
-      {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: buildPrompt(form, store.json(KEYS.data)) }] }],
-          generationConfig: { responseMimeType: "application/json", temperature: 0.7 }
-        })
-      }
-    );
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const msg = body?.error?.message || "Error " + res.status;
-      throw new Error(res.status === 400 || res.status === 403 ? "API Key de Gemini no válida o sin permisos. (" + msg + ")" : msg);
-    }
-    const text = body?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
-    let routine;
-    try { routine = JSON.parse(text.replace(/^```json\s*|\s*```$/g, "").trim()); }
-    catch { throw new Error("La IA devolvió una respuesta no válida. Inténtalo de nuevo."); }
-    routine._meta = { sport: form.sport, goal: form.goal, level: form.level, time: form.time, at: new Date().toISOString() };
-    store.set(KEYS.routine, JSON.stringify(routine));
-    renderRoutine(routine);
-    toast(t, "✓ Rutina generada");
+    const plan = await gemini(prompt);
+    if (!Array.isArray(plan.dias) || !plan.dias.length) throw new Error("La IA no devolvió los días del plan. Inténtalo de nuevo.");
+    plan._meta = { ...f, at: new Date().toISOString() };
+    store.set(KEYS.plan, JSON.stringify(plan));
+    store.del(KEYS.adapt);
+    store.del(KEYS.demo);
+    updateModeTag();
+    selectedDay = todayIdx();
+    renderPlan();
+    toast(t, "✓ Plan semanal generado");
   } catch (e) {
-    toast(t, e.message === "Failed to fetch" ? "Sin conexión. Se muestra la última rutina guardada." : e.message, true);
+    toast(t, netErr(e), true);
   } finally {
-    setLoading(btn, false, label, "Generar Rutina de Hoy");
+    setLoading(btn, false, label, "Generar Plan Semanal");
   }
 });
+
+/* ---------- Render del plan ---------- */
+let selectedDay = todayIdx();
 
 function intensityColor(txt) {
   const s = String(txt || "").toLowerCase();
   if (s.includes("alta")) return C.bad;
   if (s.includes("mod") || s.includes("media")) return C.mid;
+  if (s.includes("descanso")) return C.muted;
   return C.ok;
 }
+const badge = (txt) => { const c = intensityColor(txt); return '<span class="badge" style="background:' + c + '22;color:' + c + '">' + esc(txt || "—") + "</span>"; };
+const ul = (arr) => list(arr).length ? "<ul>" + list(arr).map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>" : '<div class="hint">—</div>';
+const n = (x) => (x == null || x === "" ? "–" : esc(x));
 
-function renderRoutine(r) {
-  const box = $("#routine");
-  if (!r) { box.innerHTML = ""; return; }
-  const col = intensityColor(r.intensidad_recomendada);
-  const meta = r._meta
-    ? esc(r._meta.sport) + " · " + esc(r._meta.time) + " min · " + new Date(r._meta.at).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
-    : "";
-  const lis = (arr) => "<ul>" + list(arr).map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>";
-  const ejercicios = list(r.bloque_principal).map((e) =>
+function macrosHTML(o) {
+  return '<div class="macros num"><div><b>' + n(o.kcal ?? o.kcal_diarias) + "</b><span>kcal</span></div><div><b>" + n(o.proteinas_g) + " g</b><span>Prot.</span></div><div><b>" +
+    n(o.carbohidratos_g) + " g</b><span>Carb.</span></div><div><b>" + n(o.grasas_g) + " g</b><span>Grasas</span></div></div>";
+}
+function mealHTML(label, m) {
+  if (m == null || m === "") return "";
+  if (typeof m === "string") return '<div class="meal"><div class="meal-h">' + label + "</div>" + esc(m) + "</div>";
+  return '<div class="meal"><div class="meal-h">' + label + "</div>" + esc(m.comida || "") +
+    '<div class="meal-m num">' + n(m.kcal) + " kcal · P " + n(m.proteinas_g) + " g · C " + n(m.carbohidratos_g) + " g · G " + n(m.grasas_g) + " g</div></div>";
+}
+function sessionHTML(s) {
+  if (!s) return "";
+  const rest = !list(s.bloque_principal).length && !list(s.calentamiento).length;
+  if (rest) return '<div class="card"><div class="ctitle"><b>' + esc(s.tipo_sesion || "Descanso") + "</b>" + badge(s.intensidad || "Descanso") + '</div><div class="hint">Día de recuperación: prioriza sueño, hidratación y movilidad suave.</div></div>';
+  const tags = list(s.grupos_musculares_clave).map((g) => '<span class="tag">' + esc(g) + "</span>").join("");
+  const ex = list(s.bloque_principal).map((e) =>
     '<div class="ex"><div class="ex-name">' + esc(e.ejercicio) + '</div><div class="ex-detail">' + esc(e.detalle) + "</div>" +
     (e.zona_pulso_ritmo ? '<span class="zone num">' + esc(e.zona_pulso_ritmo) + "</span>" : "") + "</div>").join("");
-  box.innerHTML =
-    '<div class="card"><div class="routine-title"><span>Diagnóstico de recuperación</span>' +
-    '<span class="badge" style="background:' + col + '22;color:' + col + '">' + esc(r.intensidad_recomendada || "—") + "</span></div>" +
-    "<div>" + esc(r.diagnostico_recuperacion) + '</div><div class="hint">' + meta + "</div></div>" +
-    '<div class="card routine"><div class="routine-title">Calentamiento</div>' + lis(r.calentamiento) + "</div>" +
-    '<div class="card"><div class="routine-title">Bloque principal</div>' + ejercicios + "</div>" +
-    '<div class="card routine"><div class="routine-title">Vuelta a la calma</div>' + lis(r.vuelta_calma) + "</div>" +
-    '<div class="card coach"><div class="routine-title">Consejo del coach</div><div>' + esc(r.consejo_coach) + "</div></div>";
+  return '<div class="card"><div class="ctitle"><b>' + esc(s.tipo_sesion || "Sesión") + "</b>" + badge(s.intensidad) + "</div>" +
+    '<div class="hint num" style="margin:0 0 8px">' + n(s.duracion_min) + " min</div>" + tags + "</div>" +
+    '<div class="card"><div class="ctitle">Calentamiento</div>' + ul(s.calentamiento) + "</div>" +
+    '<div class="card"><div class="ctitle">Bloque principal</div>' + ex + "</div>" +
+    '<div class="card"><div class="ctitle">Vuelta a la calma</div>' + ul(s.vuelta_calma) + "</div>";
+}
+
+function renderPlan() {
+  const box = $("#planBox");
+  const plan = store.json(KEYS.plan);
+  if (!plan || !Array.isArray(plan.dias)) { box.innerHTML = ""; return; }
+  const meta = plan._meta
+    ? esc(plan._meta.sport) + " · " + esc(plan._meta.days) + " días/sem · " + esc(plan._meta.time) + " min · " +
+      new Date(plan._meta.at).toLocaleDateString("es-ES", { day: "2-digit", month: "short" })
+    : "";
+  const ne = plan.estrategia_nutricional_semanal || {};
+  const today = todayIdx();
+  const dayBtns = DAY_LETTERS.map((l, i) => {
+    const d = plan.dias[i];
+    const rest = d && !list(d.bloque_principal).length;
+    return '<button type="button" class="day' + (i === selectedDay ? " sel" : "") + (i === today ? " today" : "") + (rest ? " rest" : "") + '" data-i="' + i + '" aria-label="' + DAYS[i] + '">' + l + "</button>";
+  }).join("");
+  const d = plan.dias[selectedDay] || {};
+  const isToday = selectedDay === today;
+  const nut = d.nutricion_peri_entreno || {};
+
+  let html =
+    '<div class="card"><div class="ctitle"><b>Resumen semanal</b></div><div>' + esc(plan.resumen_semanal) + '</div><div class="hint">' + meta + "</div></div>" +
+    '<div class="card"><div class="ctitle"><b>Estrategia nutricional semanal</b><span class="hint" style="margin:0">media diaria</span></div>' + macrosHTML(ne) +
+    (ne.notas ? '<div class="hint" style="margin-top:10px">' + esc(ne.notas) + "</div>" : "") + "</div>" +
+    '<h2>' + esc(DAYS[selectedDay]) + (isToday ? " · hoy" : "") + "</h2>" +
+    '<div class="days">' + dayBtns + "</div>" +
+    sessionHTML(d);
+  if (nut.pre_entreno || nut.post_entreno) {
+    html += '<div class="card"><div class="ctitle">Nutrición peri-entreno</div>' + mealHTML("Pre entreno", nut.pre_entreno) + mealHTML("Post entreno", nut.post_entreno) + "</div>";
+  }
+  if (isToday) {
+    html += '<button class="btn ghost" id="adaptBtn" type="button"><span class="spinner"></span><span id="adaptLabel">Adaptar sesión de hoy según mis datos Garmin</span></button><div class="toast" id="adaptToast"></div>';
+    const a = store.json(KEYS.adapt);
+    if (a && a.fecha === todayISO()) html += adaptHTML(a.resultado);
+  }
+  box.innerHTML = html;
+  $$(".day", box).forEach((b) => b.addEventListener("click", () => { selectedDay = +b.dataset.i; renderPlan(); }));
+  const ab = $("#adaptBtn");
+  if (ab) ab.addEventListener("click", adaptToday);
+}
+
+function adaptHTML(r) {
+  if (!r) return "";
+  const v = String(r.veredicto_ajuste || "");
+  const col = /reduc|baja|descans|suav|menos/i.test(v) ? C.mid : /aument|progres|sube|más/i.test(v) ? C.ok : C.accent;
+  return '<div class="card coach"><div class="ctitle"><b>Ajuste de hoy</b><span class="badge" style="background:' + col + '22;color:' + col + '">' + esc(v || "—") + "</span></div>" +
+    "<div>" + esc(r.motivo_fisiologico) + "</div></div>" +
+    '<h2>Sesión recalculada</h2>' + sessionHTML(r.sesion_recalculada) +
+    (r.ajuste_nutricional_hoy ? adaptNutritionHTML(r.ajuste_nutricional_hoy) : "");
+}
+function adaptNutritionHTML(a) {
+  if (typeof a === "string") return '<div class="card"><div class="ctitle">Ajuste nutricional de hoy</div>' + esc(a) + "</div>";
+  return '<div class="card"><div class="ctitle">Ajuste nutricional de hoy</div>' +
+    macrosHTML({ kcal: a.kcal_diarias ?? a.kcal, proteinas_g: a.proteinas_g, carbohidratos_g: a.carbohidratos_g, grasas_g: a.grasas_g }) +
+    mealHTML("Pre entreno", a.pre_entreno) + mealHTML("Post entreno", a.post_entreno) +
+    (a.notas ? '<div class="hint" style="margin-top:10px">' + esc(a.notas) + "</div>" : "") + "</div>";
+}
+
+async function adaptToday() {
+  const plan = store.json(KEYS.plan);
+  const btn = $("#adaptBtn"), label = $("#adaptLabel"), t = $("#adaptToast");
+  const hoy = plan?.dias?.[todayIdx()];
+  if (!hoy) { toast(t, "No hay plan para hoy.", true); return; }
+  if (!store.get(KEYS.gemini)) {
+    if (store.get(KEYS.demo)) {
+      const demo = {
+        veredicto_ajuste: "Mantener",
+        motivo_fisiologico: "Sueño de 7h 42m (score 85), Body Battery 81 y VFC de 63 ms equilibrada indican buena supercompensación; puedes ejecutar la sesión prevista sin cambios.",
+        sesion_recalculada: hoy,
+        ajuste_nutricional_hoy: "Mantén las kcal y macros previstas; añade 300-500 ml de agua con electrolitos antes de la sesión."
+      };
+      store.set(KEYS.adapt, JSON.stringify({ fecha: todayISO(), resultado: demo }));
+      renderPlan();
+      return;
+    }
+    toast(t, "Añade tu API Key de Gemini en Ajustes.", true);
+    return;
+  }
+  setLoading(btn, true, label, "Recalculando…");
+  const prompt =
+    "Recalcula ÚNICAMENTE la sesión y la nutrición de HOY (" + DAYS[todayIdx()] + ") teniendo en cuenta cómo se ha recuperado el atleta.\n\n" +
+    "Plan previsto para hoy: " + JSON.stringify(hoy) + "\n" +
+    "Estrategia nutricional semanal: " + JSON.stringify(plan.estrategia_nutricional_semanal || {}) + "\n" +
+    "Objetivo: " + (plan._meta?.goal || "forma general") + "; deporte: " + (plan._meta?.sport || "") + "; nivel: " + (plan._meta?.level || "") +
+    "; tiempo máximo por sesión: " + (plan._meta?.time || 60) + " min.\n" +
+    profileText() + "\n" + metricsText() + "\n\n" +
+    "Devuelve SOLO un JSON con exactamente estas claves:\n" +
+    '"veredicto_ajuste" (string corto: Mantener, Reducir carga, Aumentar carga, Cambiar a recuperación, etc.),\n' +
+    '"motivo_fisiologico" (string que cite los datos de VFC, sueño, Body Battery y pulso basal que justifican el ajuste),\n' +
+    '"sesion_recalculada" (objeto con "tipo_sesion", "intensidad", "duracion_min", "grupos_musculares_clave" (array), "calentamiento" (array de strings), "bloque_principal" (array de objetos con "ejercicio", "detalle", "zona_pulso_ritmo") y "vuelta_calma" (array de strings)),\n' +
+    '"ajuste_nutricional_hoy" (objeto con "kcal_diarias", "proteinas_g", "carbohidratos_g", "grasas_g", "pre_entreno" y "post_entreno" (cada uno con "comida", "kcal", "proteinas_g", "carbohidratos_g", "grasas_g") y "notas").';
+  try {
+    const resultado = await gemini(prompt);
+    store.set(KEYS.adapt, JSON.stringify({ fecha: todayISO(), resultado }));
+    renderPlan();
+    toast($("#adaptToast"), "✓ Sesión de hoy recalculada");
+  } catch (e) {
+    setLoading(btn, false, label, "Adaptar sesión de hoy según mis datos Garmin");
+    toast(t, netErr(e), true);
+  }
 }
 
 /* ---------- Inicio ---------- */
 (function init() {
   loadSettings(); loadForm();
   renderMetrics(store.json(KEYS.data));
-  renderRoutine(store.json(KEYS.routine));
+  renderPlan();
   updateLastSync(); updateModeTag();
   const hash = location.hash.replace("#", "");
   const hasAny = store.get(KEYS.gemini) || store.get(KEYS.email) || store.get(KEYS.demo);
-  showTab(["entrenar", "metricas", "ajustes"].includes(hash) ? hash : (hasAny ? "entrenar" : "ajustes"));
+  showTab(["plan", "metricas", "ajustes"].includes(hash) ? hash : (hasAny ? "plan" : "ajustes"));
 })();
 </script>
 </body>
