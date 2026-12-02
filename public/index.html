@@ -6,420 +6,144 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Garmin Coach">
-<meta name="theme-color" content="#080B11">
-<title>Garmin Coach</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<meta name="apple-mobile-web-app-title" content="Coach IA">
+<meta name="theme-color" content="#0f172a">
+<title>Garmin AI Coach</title>
+<link rel="manifest" href="/manifest.json">
 <script src="https://cdn.tailwindcss.com"></script>
 <script>
-  if (window.tailwind) {
-    tailwind.config = {
-      theme: { extend: {
-        fontFamily: { sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "sans-serif"], mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "monospace"] },
-        colors: { carbon: "#080B11", garmin: "#007CC3" }
-      } }
-    };
-  }
-</script>
-<script src="https://unpkg.com/lucide@latest"></script>
-<script>
 (function () {
-  var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#080B11"/><circle cx="256" cy="256" r="150" fill="none" stroke="#232D3F" stroke-width="28"/><path d="M256 106a150 150 0 0 1 130 75" fill="none" stroke="#007CC3" stroke-width="28" stroke-linecap="round"/><path d="M150 270h60l30-70 46 120 32-70h44" fill="none" stroke="#F3F4F6" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0f172a"/><circle cx="256" cy="256" r="150" fill="none" stroke="#1e293b" stroke-width="28"/><path d="M256 106a150 150 0 0 1 130 75" fill="none" stroke="#38bdf8" stroke-width="28" stroke-linecap="round"/><path d="M150 270h60l30-70 46 120 32-70h44" fill="none" stroke="#f8fafc" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var icon = 'data:image/svg+xml,' + encodeURIComponent(svg);
-  var manifest = {
-    name: 'Garmin Coach', short_name: 'Coach', start_url: '.', scope: '.',
-    display: 'standalone', orientation: 'portrait',
-    background_color: '#080B11', theme_color: '#080B11',
-    icons: [{ src: icon, sizes: 'any', type: 'image/svg+xml', purpose: 'any' }]
-  };
-  var m = document.createElement('link');
-  m.rel = 'manifest';
-  m.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(manifest));
-  document.head.appendChild(m);
-  var f = document.createElement('link');
-  f.rel = 'icon'; f.href = icon;
-  document.head.appendChild(f);
+  var f = document.createElement('link'); f.rel = 'icon'; f.href = icon; document.head.appendChild(f);
   var img = new Image();
   img.onload = function () {
-    var c = document.createElement('canvas');
-    c.width = c.height = 180;
+    var c = document.createElement('canvas'); c.width = c.height = 180;
     c.getContext('2d').drawImage(img, 0, 0, 180, 180);
-    var a = document.createElement('link');
-    a.rel = 'apple-touch-icon';
-    a.href = c.toDataURL('image/png');
-    document.head.appendChild(a);
+    var a = document.createElement('link'); a.rel = 'apple-touch-icon'; a.href = c.toDataURL('image/png'); document.head.appendChild(a);
   };
   img.src = icon;
 })();
 </script>
 <style>
-:root { --nav-h: 68px; --bar-h: 0px; --accent: #007CC3; --ok: #00C853; --mid: #FF9100; --bad: #FF3D00; }
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; background: #080B11; color: #F3F4F6; }
-body {
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 15px; line-height: 1.4;
-  padding-top: env(safe-area-inset-top); padding-bottom: calc(var(--nav-h) + 20px);
-  -webkit-text-size-adjust: 100%; overscroll-behavior-y: none; -webkit-font-smoothing: antialiased;
-  background-image: radial-gradient(90% 40% at 100% 0%, rgba(0,124,195,.12), transparent 60%), radial-gradient(70% 35% at 0% 0%, rgba(0,200,83,.05), transparent 60%);
-  background-attachment: fixed;
-}
-body.coach-on { padding-bottom: calc(var(--nav-h) + var(--bar-h) + 20px); }
-.num { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-svg.lucide { stroke-width: 1.5; flex: none; }
-button { font-family: inherit; transition: transform .15s ease, opacity .15s ease, background-color .2s ease, border-color .2s ease; }
-button:active { transform: scale(.95); }
-.tab { display: none; }
-.tab.active { display: block; animation: fade .35s ease; }
-@keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-h1 { font-size: 28px; font-weight: 800; letter-spacing: -.03em; margin: 0; line-height: 1.1; }
-.eyebrow { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #4FB6F0; margin: 0 0 4px; }
-.sub { color: #8B95A7; font-size: 13px; margin: 6px 0 16px; }
-.bento {
-  border-radius: 24px; padding: 16px; margin-bottom: 12px; border: 1px solid rgba(255,255,255,.1);
-  background: linear-gradient(145deg, #161D2B, #0F141E); box-shadow: 0 14px 34px -16px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.05);
-}
-.hud { background: radial-gradient(120% 130% at 100% 0%, rgba(0,124,195,.30), transparent 55%), linear-gradient(145deg, #161D2B, #0F141E); border-color: rgba(0,124,195,.35); }
-.race { background: radial-gradient(120% 130% at 0% 0%, rgba(0,200,83,.24), transparent 55%), linear-gradient(145deg, #132319, #0F141E); border-color: rgba(0,200,83,.5); }
-.coachcard { background: linear-gradient(145deg, rgba(0,124,195,.16), #0F141E 70%); border-color: rgba(0,124,195,.35); }
-.card-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-.card-h > span.t { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; min-width: 0; }
-.tile { flex: none; width: 34px; height: 34px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: rgba(0,124,195,.16); color: #4FB6F0; border: 1px solid rgba(0,124,195,.3); }
-.tile.ok { background: rgba(0,200,83,.14); color: #00C853; border-color: rgba(0,200,83,.3); }
-.tile.mid { background: rgba(255,145,0,.14); color: #FF9100; border-color: rgba(255,145,0,.3); }
-.tile.sm { width: 28px; height: 28px; border-radius: 9px; }
-.lbl { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #8B95A7; margin: 16px 0 8px; }
-.lbl:first-child { margin-top: 0; }
-.input {
-  width: 100%; min-height: 48px; background: rgba(8,11,17,.7); color: #F3F4F6; border: 1px solid rgba(255,255,255,.1);
-  border-radius: 16px; padding: 12px 14px; font-size: 16px; font-family: inherit; outline: none; appearance: none; -webkit-appearance: none; color-scheme: dark;
-}
-.input:focus { border-color: #007CC3; box-shadow: 0 0 0 3px rgba(0,124,195,.2); }
-textarea.input { resize: vertical; min-height: 72px; }
-select.input { background-image: linear-gradient(45deg, transparent 50%, #8B95A7 50%), linear-gradient(135deg, #8B95A7 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%; background-size: 6px 6px; background-repeat: no-repeat; }
-.btn {
-  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 0; border-radius: 18px; padding: 15px 16px;
-  font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 14px; color: #fff;
-}
-.btn-primary { background: linear-gradient(135deg, #007CC3, #0A9BEA); box-shadow: 0 10px 24px -10px rgba(0,124,195,.9); }
-.btn-ghost { background: rgba(0,124,195,.1); border: 1px solid rgba(0,124,195,.45); color: #4FB6F0; }
-.btn-danger { background: rgba(255,61,0,.08); border: 1px solid rgba(255,61,0,.45); color: #FF6B3D; }
-.btn-ok { background: linear-gradient(135deg, #00A844, #00C853); box-shadow: 0 10px 24px -10px rgba(0,200,83,.8); color: #04140B; }
-.btn-sm { width: auto; flex: 1; margin-top: 0; padding: 11px 12px; font-size: 13px; border-radius: 14px; }
-.btn[disabled] { opacity: .6; pointer-events: none; }
-.spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.3); border-top-color: currentColor; border-radius: 50%; animation: spin .7s linear infinite; display: none; }
-.loading .spinner { display: inline-block; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.hint { font-size: 12px; color: #8B95A7; margin-top: 6px; }
-.toast { font-size: 13px; color: #00C853; margin-top: 10px; min-height: 18px; }
-.toast.err { color: #FF6B3D; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.chip { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); color: #E5E7EB; border-radius: 999px; padding: 7px 13px; font-size: 13px; cursor: pointer; white-space: nowrap; }
-.chip:active { border-color: #007CC3; color: #4FB6F0; }
-.badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
-.info-btn {
-  flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.04); color: #8B95A7;
-  display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; text-transform: none; letter-spacing: 0;
-}
-.info-btn:active { color: #4FB6F0; border-color: #007CC3; }
-.x-btn { flex: none; width: 34px; height: 34px; border-radius: 12px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); color: #9CA3AF; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-/* Segmentados */
-.seg { display: grid; gap: 8px; }
-.seg-btn {
-  display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 6px; padding: 12px 4px; border-radius: 16px; font-size: 12px; font-weight: 600;
-  background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); color: #9CA3AF; cursor: pointer;
-}
-.seg-btn.row { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 12px 14px; font-size: 14px; text-align: left; width: 100%; }
-.seg-btn.on { background: linear-gradient(135deg, rgba(0,124,195,.30), rgba(0,124,195,.12)); border-color: #007CC3; color: #fff; box-shadow: 0 0 22px -8px rgba(0,124,195,.9); }
-.seg-n { flex: none; width: 24px; height: 24px; border-radius: 8px; background: rgba(255,255,255,.06); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
-.seg-btn.on .seg-n { background: #007CC3; }
-input[type=range] { width: 100%; accent-color: #007CC3; height: 28px; }
-.range-row { display: flex; align-items: center; gap: 14px; }
-.range-row output { min-width: 76px; text-align: right; font-weight: 600; color: #4FB6F0; font-size: 15px; }
-details { border-radius: 20px; padding: 14px 16px; margin-bottom: 12px; border: 1px solid rgba(255,255,255,.1); background: linear-gradient(145deg, #161D2B, #0F141E); }
-summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-summary::-webkit-details-marker { display: none; }
-details[open] summary svg.chev { transform: rotate(180deg); }
-.steps { margin: 14px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.steps li { display: flex; gap: 12px; color: #9CA3AF; font-size: 14px; }
-.steps li b { flex: none; width: 24px; height: 24px; border-radius: 8px; background: rgba(0,124,195,.18); color: #4FB6F0; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
-a { color: #4FB6F0; }
-/* Skeleton */
-.skel { border-radius: 12px; background: linear-gradient(90deg, rgba(255,255,255,.04) 25%, rgba(255,255,255,.11) 50%, rgba(255,255,255,.04) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
-@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-/* Anillos */
-.ring { position: relative; width: 104px; height: 104px; margin: 0 auto; }
-.ring.lg { width: 112px; height: 112px; }
-.ring-fg { transition: stroke-dashoffset 1.1s cubic-bezier(.2,.8,.2,1); }
-.ring-c { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.ring-v { font-size: 26px; font-weight: 700; line-height: 1; }
-.ring-cap { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: #8B95A7; margin-top: 4px; font-weight: 600; }
-.mlabel { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #8B95A7; }
-.mnote { margin-top: 12px; font-size: 12px; color: #9CA3AF; text-align: center; min-height: 18px; display: flex; align-items: center; justify-content: center; gap: 6px; }
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.gauge { height: 8px; border-radius: 4px; background: rgba(255,255,255,.07); overflow: hidden; }
-.gauge > i { display: block; height: 100%; border-radius: 4px; transition: width .9s ease; }
-.zbar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin-top: 8px; }
-.zbar i { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); }
-.zrow { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 6px 0; }
-/* Listas */
-.act { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
-.act:last-child { border-bottom: 0; padding-bottom: 0; }
-.act:first-child { padding-top: 0; }
-.empty { color: #8B95A7; text-align: center; padding: 18px 8px; font-size: 14px; }
-.ex { padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
-.ex:last-child { border-bottom: 0; padding-bottom: 0; }
-.ex:first-child { padding-top: 0; }
-.ex-name { font-weight: 700; }
-.ex-detail { color: #9CA3AF; font-size: 14px; margin-top: 2px; }
-.zone { display: inline-flex; font-size: 12px; font-weight: 600; color: #4FB6F0; background: rgba(0,124,195,.14); padding: 3px 9px; border-radius: 8px; margin-top: 8px; }
-.tag { display: inline-block; font-size: 12px; color: #9CA3AF; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); padding: 4px 10px; border-radius: 999px; margin: 0 6px 6px 0; }
-.li { display: flex; gap: 10px; align-items: flex-start; padding: 5px 0; font-size: 14px; }
-.li svg { margin-top: 2px; color: #4FB6F0; }
-.macros { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.macros > div { border-radius: 16px; background: rgba(8,11,17,.55); border: 1px solid rgba(255,255,255,.07); padding: 10px 4px; text-align: center; }
-.macros b { display: block; font-size: 17px; font-weight: 600; }
-.macros span { font-size: 10px; color: #8B95A7; text-transform: uppercase; letter-spacing: .1em; font-weight: 600; }
-.meal { padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
-.meal:last-child { border-bottom: 0; padding-bottom: 0; }
-.meal:first-child { padding-top: 0; }
-.meal-h { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: #4FB6F0; margin-bottom: 4px; }
-.meal-m { font-size: 12px; color: #9CA3AF; margin-top: 6px; }
-.days { display: flex; gap: 6px; margin-bottom: 12px; }
-.day { position: relative; flex: 1; min-width: 0; height: 52px; border-radius: 999px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); color: #9CA3AF; font-size: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-.day.sel { background: linear-gradient(180deg, #0A9BEA, #007CC3); border-color: #007CC3; color: #fff; box-shadow: 0 8px 20px -8px rgba(0,124,195,.9); }
-.day.today:not(.sel) { border-color: rgba(0,200,83,.6); color: #fff; }
-.day.today::after { content: ""; position: absolute; left: 50%; bottom: 7px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: #00C853; box-shadow: 0 0 8px #00C853; }
-.day.rest { opacity: .5; }
-.phases { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 14px; }
-.phases i { height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); }
-.phases i.on { background: #007CC3; box-shadow: 0 0 10px #007CC3; }
-.phase-names { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 6px; font-size: 10px; color: #8B95A7; text-align: center; font-weight: 600; }
-.phase-names span.on { color: #fff; }
-.gloss { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-bottom: 1px solid rgba(255,255,255,.07); font-size: 14px; }
-.gloss:last-child { border-bottom: 0; padding-bottom: 0; }
-.gloss:first-child { padding-top: 0; }
-/* Modal */
-.overlay { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: none; align-items: flex-end; justify-content: center; }
-.overlay.open { display: flex; }
-.modal {
-  width: 100%; max-width: 560px; max-height: 84vh; overflow-y: auto; border-radius: 28px 28px 0 0; padding: 20px 18px calc(20px + env(safe-area-inset-bottom));
-  background: linear-gradient(160deg, rgba(27,36,52,.97), rgba(13,18,27,.98)); border: 1px solid rgba(255,255,255,.12); border-bottom: 0;
-  box-shadow: 0 -20px 60px -20px rgba(0,0,0,.9); animation: sheet .28s ease;
-}
-@keyframes sheet { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
-.mi { display: flex; gap: 12px; margin: 14px 0; }
-.mi-t { font-size: 14px; color: #D1D5DB; }
-.mi-t b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: #8B95A7; margin-bottom: 3px; }
-/* Chat */
-.chat { display: flex; flex-direction: column; gap: 10px; }
-.msg { max-width: 88%; padding: 11px 14px; border-radius: 20px; font-size: 15px; overflow-wrap: anywhere; }
-.msg.user { align-self: flex-end; background: linear-gradient(135deg, #007CC3, #0A9BEA); color: #fff; border-bottom-right-radius: 6px; box-shadow: 0 10px 22px -12px rgba(0,124,195,.9); }
-.msg.bot { align-self: flex-start; background: linear-gradient(145deg, #161D2B, #0F141E); border: 1px solid rgba(255,255,255,.1); border-bottom-left-radius: 6px; }
-.msg p { margin: 0 0 6px; } .msg p:last-child, .msg ul:last-child { margin-bottom: 0; }
-.msg ul { margin: 0 0 6px; padding-left: 18px; } .msg li { margin-bottom: 3px; } .msg li::marker { color: #4FB6F0; }
-.acts { align-self: flex-start; display: flex; flex-direction: column; gap: 6px; max-width: 92%; }
-.act-ok { display: flex; align-items: center; gap: 8px; background: rgba(0,200,83,.12); color: #00C853; border: 1px solid rgba(0,200,83,.4); border-radius: 12px; padding: 7px 11px; font-size: 12px; font-weight: 700; }
-.typing { display: flex; gap: 5px; padding: 15px 16px; }
-.typing span { width: 7px; height: 7px; border-radius: 50%; background: #8B95A7; animation: blink 1.2s infinite both; }
-.typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
-@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
-.chatbar { position: fixed; left: 0; right: 0; bottom: var(--nav-h); z-index: 9; display: none; padding: 10px 12px 12px; }
-body.coach-on .chatbar { display: block; }
-.qchips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
-.qchips::-webkit-scrollbar { display: none; }
-.chatrow { display: flex; gap: 8px; align-items: flex-end; }
-.chatrow textarea { min-height: 46px; max-height: 120px; padding: 12px 16px; border-radius: 24px; resize: none; }
-.send { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 0; background: linear-gradient(135deg, #007CC3, #0A9BEA); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 8px 20px -8px rgba(0,124,195,.9); }
-.send[disabled] { opacity: .5; }
-/* Navegación */
-nav { padding-bottom: env(safe-area-inset-bottom); }
-nav button { flex: 1; background: none; border: 0; color: #6B7280; padding: 10px 2px 8px; font-size: 10.5px; font-weight: 600; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; position: relative; }
-nav button.active { color: #4FB6F0; }
-nav button.active::before { content: ""; position: absolute; top: 0; left: 30%; right: 30%; height: 2px; border-radius: 2px; background: #007CC3; box-shadow: 0 0 12px #007CC3; }
-nav button.active svg { filter: drop-shadow(0 0 6px rgba(0,124,195,.8)); }
+  html, body { background: #020617; overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+  body { padding-top: env(safe-area-inset-top); padding-bottom: calc(76px + env(safe-area-inset-bottom)); -webkit-text-size-adjust: 100%; }
+  .tabbar { padding-bottom: env(safe-area-inset-bottom); }
+  .num { font-variant-numeric: tabular-nums; }
+  input, select, button { font-family: inherit; }
+  .spin { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: sp .7s linear infinite; display: none; }
+  .loading .spin { display: inline-block; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .md h2 { font-size: 15px; font-weight: 700; color: #38bdf8; margin: 18px 0 8px; text-transform: uppercase; letter-spacing: .05em; }
+  .md h2:first-child { margin-top: 0; }
+  .md h3 { font-size: 14px; font-weight: 700; color: #e2e8f0; margin: 12px 0 6px; }
+  .md p { margin: 6px 0; color: #cbd5e1; }
+  .md ul { margin: 6px 0; padding-left: 18px; list-style: disc; color: #cbd5e1; }
+  .md ul ul { margin: 2px 0; }
+  .md li { margin: 3px 0; }
+  .md li::marker { color: #38bdf8; }
+  .md strong { color: #f8fafc; }
+  .md blockquote { margin: 10px 0; padding: 8px 12px; border-left: 3px solid #38bdf8; background: rgba(56,189,248,.08); border-radius: 8px; color: #94a3b8; font-size: 13px; }
+  .md hr { border: 0; border-top: 1px solid #1e293b; margin: 14px 0; }
 </style>
 </head>
-<body class="bg-[#080B11] font-sans text-slate-100 antialiased">
+<body class="bg-slate-950 font-sans text-slate-100 antialiased">
 <main class="mx-auto max-w-xl px-4 pt-5">
 
-<!-- PLAN -->
-<section id="tab-plan" class="tab">
-  <p class="eyebrow"><i data-lucide="calendar-days" class="h-3.5 w-3.5"></i>Planificación</p>
-  <h1>Plan Semanal</h1>
-  <p class="sub">Mesociclos, nutrición y ajuste diario según tu recuperación.</p>
+  <!-- Pestaña 1: Hoy -->
+  <section id="tab-hoy" class="tab">
+    <p class="text-xs font-semibold uppercase tracking-widest text-sky-400">Entrenamiento</p>
+    <h1 class="text-3xl font-extrabold tracking-tight">Hoy</h1>
+    <p class="mb-4 mt-1 text-sm text-slate-400">Tu rutina según cómo has recuperado.</p>
 
-  <div class="bento border-white/10">
-    <div class="card-h"><span class="t"><span class="tile"><i data-lucide="target" class="h-4 w-4"></i></span>Evento objetivo</span></div>
-    <label class="lbl" for="evName">Nombre del evento</label>
-    <input class="input" type="text" id="evName" placeholder="Ej. Maratón de Valencia" autocomplete="off">
-    <label class="lbl" for="evDate">Fecha del objetivo</label>
-    <input class="input" type="date" id="evDate">
-    <button class="btn btn-ghost active:scale-95" data-act="simRace" id="simBtn" type="button"><i data-lucide="flag" class="h-4 w-4"></i><span id="simLbl">Simular Día de Carrera</span></button>
-  </div>
+    <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+      <div class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Deporte</div>
+      <div id="segSport" class="grid grid-cols-4 gap-2"></div>
 
-  <div id="eventBox"></div>
+      <label for="objective" class="mb-2 mt-5 block text-xs font-semibold uppercase tracking-wider text-slate-400">Objetivo</label>
+      <select id="objective" class="min-h-[48px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-base text-slate-100 outline-none focus:border-sky-500">
+        <option>Mejorar resistencia</option>
+        <option>Preparar carrera</option>
+        <option>Perder grasa</option>
+        <option>Recuperación activa</option>
+      </select>
 
-  <div class="bento border-white/10">
-    <div class="card-h"><span class="t"><span class="tile"><i data-lucide="sliders-horizontal" class="h-4 w-4"></i></span>Configura tu semana</span></div>
+      <div class="mb-2 mt-5 text-xs font-semibold uppercase tracking-wider text-slate-400">Nivel</div>
+      <div id="segLevel" class="grid grid-cols-3 gap-2"></div>
 
-    <div class="lbl">Deporte</div>
-    <div class="seg" id="segSport" style="grid-template-columns:repeat(5,1fr)"></div>
+      <div class="mb-1 mt-5 flex items-center justify-between">
+        <label for="minutes" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tiempo disponible</label>
+        <output id="minutesOut" class="num text-sm font-bold text-sky-400">60 min</output>
+      </div>
+      <input id="minutes" type="range" min="15" max="120" step="5" value="60" class="h-8 w-full accent-sky-500">
 
-    <label class="lbl" for="goal">Objetivo</label>
-    <input class="input" type="text" id="goal" placeholder="Ej. 10K, mejorar resistencia..." autocomplete="off">
-    <div class="chips" id="goalChips">
-      <button class="chip active:scale-95" type="button">10K</button>
-      <button class="chip active:scale-95" type="button">Media Maratón</button>
-      <button class="chip active:scale-95" type="button">Resistencia</button>
-      <button class="chip active:scale-95" type="button">Pérdida de grasa</button>
-      <button class="chip active:scale-95" type="button">Ganar masa muscular</button>
-      <button class="chip active:scale-95" type="button">Recuperación</button>
+      <button id="syncBtn" type="button" class="mt-5 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-sky-600 text-base font-semibold text-white shadow-lg shadow-sky-900/40 active:scale-95 disabled:opacity-60">
+        <span class="spin"></span><span id="syncLabel">Sincronizar y Crear Rutina</span>
+      </button>
+      <button id="demoBtn" type="button" class="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 text-base font-semibold text-slate-100 active:scale-95 disabled:opacity-60">
+        <span class="spin"></span><span id="demoLabel">Probar Modo Demo</span>
+      </button>
+      <p id="msg" class="mt-3 min-h-[20px] text-sm"></p>
     </div>
 
-    <div class="lbl">Nivel</div>
-    <div class="seg" id="segLevel" style="grid-template-columns:repeat(3,1fr)"></div>
+    <div id="workoutBox" class="mt-4"></div>
+  </section>
 
-    <label class="lbl" for="days">Días por semana</label>
-    <div class="range-row">
-      <input type="range" id="days" min="2" max="7" step="1" value="4">
-      <output id="daysOut" class="num">4 días</output>
-    </div>
+  <!-- Pestaña 2: Métricas -->
+  <section id="tab-metricas" class="tab">
+    <p class="text-xs font-semibold uppercase tracking-widest text-sky-400">Recuperación</p>
+    <h1 class="text-3xl font-extrabold tracking-tight">Métricas</h1>
+    <p id="lastSync" class="mb-4 mt-1 text-sm text-slate-400">Sin sincronizar</p>
+    <div id="metricsBox"></div>
+    <h2 class="mb-3 mt-6 text-xs font-semibold uppercase tracking-wider text-slate-400">Últimas actividades</h2>
+    <div id="activitiesBox" class="rounded-2xl border border-slate-800 bg-slate-900 p-4"></div>
+  </section>
 
-    <label class="lbl" for="time">Tiempo por sesión</label>
-    <div class="range-row">
-      <input type="range" id="time" min="30" max="120" step="5" value="60">
-      <output id="timeOut" class="num">60 min</output>
-    </div>
+  <!-- Pestaña 3: Ajustes -->
+  <section id="tab-ajustes" class="tab">
+    <p class="text-xs font-semibold uppercase tracking-widest text-sky-400">Privacidad</p>
+    <h1 class="text-3xl font-extrabold tracking-tight">Ajustes</h1>
+    <p class="mb-4 mt-1 text-sm text-slate-400">Tus datos se guardan solo en este móvil.</p>
 
-    <div class="lbl">Fase del mesociclo <button class="info-btn" type="button" data-info="meso" aria-label="Qué es un mesociclo"><i data-lucide="info" class="h-3.5 w-3.5"></i></button></div>
-    <div class="seg" id="segPhase" style="grid-template-columns:1fr"></div>
+    <form id="settingsForm" class="rounded-2xl border border-slate-800 bg-slate-900 p-4" autocomplete="off">
+      <label for="gEmail" class="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-400">Email de Garmin Connect</label>
+      <input id="gEmail" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="tu@email.com" class="min-h-[48px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-base text-slate-100 outline-none focus:border-sky-500">
 
-    <div class="lbl">Semana del bloque</div>
-    <div class="seg" id="segWeek" style="grid-template-columns:repeat(4,1fr)"></div>
+      <label for="gPass" class="mb-2 mt-4 block text-xs font-semibold uppercase tracking-wider text-slate-400">Contraseña de Garmin Connect</label>
+      <input id="gPass" type="password" autocomplete="off" placeholder="••••••••" class="min-h-[48px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-base text-slate-100 outline-none focus:border-sky-500">
+      <p class="mt-2 text-xs text-slate-500">Si tu cuenta usa verificación en dos pasos (MFA), la sincronización no funcionará.</p>
 
-    <button class="btn btn-primary active:scale-95" id="genBtn" type="button"><span class="spinner"></span><i data-lucide="sparkles" class="h-4 w-4"></i><span id="genLabel">Generar Plan Semanal</span></button>
-    <div class="toast" id="genToast"></div>
-  </div>
+      <label for="gKey" class="mb-2 mt-4 block text-xs font-semibold uppercase tracking-wider text-slate-400">API Key de Google AI Studio</label>
+      <input id="gKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="AIza..." class="min-h-[48px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-base text-slate-100 outline-none focus:border-sky-500">
+      <p class="mt-2 text-xs text-slate-500">Es gratis: consíguela en <a class="text-sky-400 underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com</a> pulsando «Create API key».</p>
 
-  <div id="planBox"></div>
+      <button id="saveBtn" type="submit" class="mt-5 min-h-[52px] w-full rounded-xl bg-sky-600 text-base font-semibold text-white shadow-lg shadow-sky-900/40 active:scale-95">Guardar en mi móvil</button>
+      <p id="saveMsg" class="mt-3 min-h-[20px] text-sm"></p>
+    </form>
 
-  <div class="lbl" style="margin-top:22px"><i data-lucide="book-open" class="h-3.5 w-3.5"></i>Glosario rápido</div>
-  <div class="bento border-white/10" id="glossary"></div>
-</section>
-
-<!-- COACH IA -->
-<section id="tab-coach" class="tab">
-  <p class="eyebrow"><i data-lucide="bot" class="h-3.5 w-3.5"></i>Asistente</p>
-  <h1 style="margin-bottom:14px">Coach IA</h1>
-  <div class="flex gap-2" style="margin-bottom:14px">
-    <button class="btn btn-ghost btn-sm active:scale-95" data-act="memory" type="button"><i data-lucide="brain" class="h-4 w-4"></i>Memoria del atleta</button>
-    <button class="btn btn-ghost btn-sm active:scale-95" data-act="newchat" type="button"><i data-lucide="message-square-plus" class="h-4 w-4"></i>Nueva charla</button>
-  </div>
-  <div class="chat" id="chat"></div>
-</section>
-
-<!-- MÉTRICAS -->
-<section id="tab-metricas" class="tab">
-  <p class="eyebrow"><i data-lucide="activity" class="h-3.5 w-3.5"></i>Recuperación</p>
-  <h1>Métricas</h1>
-  <p class="sub">Datos de hoy desde Garmin Connect.</p>
-
-  <button class="btn btn-primary active:scale-95" id="syncBtn" type="button" style="margin-top:0"><span class="spinner"></span><i data-lucide="refresh-cw" class="h-4 w-4"></i><span id="syncLabel">Sincronizar con Garmin Connect</span></button>
-  <div class="mt-2 flex items-center justify-between text-xs text-slate-400"><span id="lastSync">Sin sincronizar</span><span id="modeTag"></span></div>
-  <div class="toast" id="syncToast"></div>
-
-  <div class="mt-3" id="metricsGrid"></div>
-
-  <div class="lbl" style="margin-top:22px"><i data-lucide="list" class="h-3.5 w-3.5"></i>Últimas actividades</div>
-  <div class="bento border-white/10" id="activities"></div>
-</section>
-
-<!-- AJUSTES -->
-<section id="tab-ajustes" class="tab">
-  <p class="eyebrow"><i data-lucide="shield-check" class="h-3.5 w-3.5"></i>Privacidad 100% local</p>
-  <h1>Ajustes</h1>
-  <p class="sub">Tus datos solo se guardan en este dispositivo.</p>
-
-  <button class="btn btn-primary active:scale-95" id="demoBtn" type="button" style="margin-top:0"><i data-lucide="play-circle" class="h-5 w-5"></i>Activar Modo Demo (Probar sin claves)</button>
-
-  <div class="bento border-white/10" style="margin-top:16px">
-    <div class="card-h"><span class="t"><span class="tile"><i data-lucide="watch" class="h-4 w-4"></i></span>Garmin Connect</span></div>
-    <label class="lbl" for="gEmail">Email Garmin</label>
-    <input class="input" type="email" id="gEmail" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="tu@email.com">
-    <label class="lbl" for="gPass">Password Garmin</label>
-    <input class="input" type="password" id="gPass" autocomplete="off" placeholder="••••••••">
-    <div class="hint">Si tu cuenta Garmin usa verificación en dos pasos (MFA), la sincronización no funcionará.</div>
-  </div>
-
-  <div class="bento border-white/10">
-    <div class="card-h"><span class="t"><span class="tile ok"><i data-lucide="heart-pulse" class="h-4 w-4"></i></span>Perfil biométrico y salud</span></div>
-    <div class="grid grid-cols-2 gap-3">
-      <div><label class="lbl" for="pAge">Edad</label><input class="input" type="number" id="pAge" inputmode="numeric" min="14" max="99" placeholder="años"></div>
-      <div><label class="lbl" for="pSex">Sexo</label>
-        <select class="input" id="pSex"><option value="">Seleccionar</option><option>Hombre</option><option>Mujer</option></select></div>
-      <div><label class="lbl" for="pWeight">Peso (kg)</label><input class="input" type="number" id="pWeight" inputmode="decimal" min="30" max="250" step="0.1" placeholder="kg"></div>
-      <div><label class="lbl" for="pHeight">Altura (cm)</label><input class="input" type="number" id="pHeight" inputmode="numeric" min="120" max="230" placeholder="cm"></div>
-    </div>
-    <label class="lbl" for="pJoints">Molestias articulares o lesiones</label>
-    <textarea class="input" id="pJoints" placeholder="Ej. rodilla derecha sensible al impacto, hombro izquierdo..."></textarea>
-    <label class="lbl" for="pAllergies">Alergias o intolerancias alimentarias</label>
-    <textarea class="input" id="pAllergies" placeholder="Ej. intolerancia a la lactosa, alergia a frutos secos..."></textarea>
-    <button class="btn btn-primary active:scale-95" id="saveBtn" type="button"><i data-lucide="save" class="h-4 w-4"></i>Guardar en este Dispositivo</button>
-    <div class="toast" id="saveToast"></div>
-  </div>
-
-  <button class="btn btn-danger active:scale-95" id="wipeBtn" type="button"><i data-lucide="trash-2" class="h-4 w-4"></i>Borrar todos mis datos locales</button>
-</section>
-
+    <button id="wipeBtn" type="button" class="mt-4 min-h-[48px] w-full rounded-xl border border-red-500/50 bg-red-500/10 text-base font-semibold text-red-400 active:scale-95">Borrar datos locales</button>
+  </section>
 </main>
 
-<div class="chatbar border-t border-white/10 bg-[#080B11]/80 backdrop-blur-xl" id="chatbar">
-  <div class="mx-auto max-w-xl">
-    <div class="qchips" id="qchips">
-      <button class="chip active:scale-95" type="button" data-q="¿Cómo estoy hoy?">¿Cómo estoy hoy?</button>
-      <button class="chip active:scale-95" type="button" data-q="Adapta hoy por molestia">Adapta hoy por molestia</button>
-      <button class="chip active:scale-95" type="button" data-q="Cambia entreno de hoy">Cambia entreno de hoy</button>
-      <button class="chip active:scale-95" type="button" data-q="Macros de hoy">Macros de hoy</button>
-    </div>
-    <div class="chatrow">
-      <textarea class="input" id="chatInput" rows="1" placeholder="Escribe a tu coach…" autocomplete="off"></textarea>
-      <button class="send active:scale-95" id="sendBtn" type="button" aria-label="Enviar"><i data-lucide="send-horizontal" class="h-5 w-5"></i></button>
-    </div>
-  </div>
-</div>
-
-<nav id="nav" class="fixed inset-x-0 bottom-0 z-10 flex border-t border-white/10 bg-[#0B0F17]/70 backdrop-blur-xl">
-  <button data-tab="plan" type="button" class="active:scale-95"><i data-lucide="calendar-days" class="h-6 w-6"></i>Plan</button>
-  <button data-tab="coach" type="button" class="active:scale-95"><i data-lucide="message-circle" class="h-6 w-6"></i>Coach IA</button>
-  <button data-tab="metricas" type="button" class="active:scale-95"><i data-lucide="activity" class="h-6 w-6"></i>Métricas</button>
-  <button data-tab="ajustes" type="button" class="active:scale-95"><i data-lucide="settings" class="h-6 w-6"></i>Ajustes</button>
+<nav id="nav" class="tabbar fixed inset-x-0 bottom-0 z-10 flex border-t border-slate-800 bg-slate-900/95 backdrop-blur">
+  <button data-tab="hoy" type="button" class="flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-semibold text-slate-500 active:scale-95">
+    <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/></svg>Hoy
+  </button>
+  <button data-tab="metricas" type="button" class="flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-semibold text-slate-500 active:scale-95">
+    <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Métricas
+  </button>
+  <button data-tab="ajustes" type="button" class="flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-semibold text-slate-500 active:scale-95">
+    <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes
+  </button>
 </nav>
-
-<div class="overlay" id="overlay" role="dialog" aria-modal="true">
-  <div class="modal" id="modal"></div>
-</div>
 
 <script>
 "use strict";
-const KEYS = {
-  email: "gc_email", pass: "gc_pass",
-  profile: "user_profile", data: "garmin_data", plan: "weekly_plan",
-  chat: "coach_chat_history", memory: "coach_athlete_memory",
-  sync: "gc_lastsync", adapt: "gc_adapt", demo: "gc_demo", form: "gc_form", event: "gc_event", race: "gc_race"
-};
-const C = { ok: "#00C853", mid: "#FF9100", bad: "#FF3D00", accent: "#007CC3", sky: "#4FB6F0", muted: "#9CA3AF" };
-const ZC = ["#4FB6F0", "#00C853", "#EAB308", "#FF9100", "#FF3D00"];
-const DAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
-const DAY_LETTERS = ["L", "M", "X", "J", "V", "S", "D"];
-const PHASES = ["Base / Acumulación", "Carga / Intensificación", "Pico / Puesta a punto (Tapering)", "Descarga / Supercompensación"];
-const PHASE_SHORT = ["Base", "Carga", "Pico", "Descarga"];
-const SPORTS = [["Running", "footprints"], ["Ciclismo", "bike"], ["Fuerza", "dumbbell"], ["Natación", "waves"], ["Híbrido", "zap"]];
+const K = { email: "gc_email", pass: "gc_pass", key: "gc_gemini", metrics: "gc_metrics", workout: "gc_workout", goal: "gc_goal", sync: "gc_sync" };
+const SPORTS = ["Running", "Ciclismo", "Fuerza", "Híbrido"];
 const LEVELS = ["Principiante", "Intermedio", "Avanzado"];
-const AI_ENDPOINT = "/api/coach";
-const $ = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -427,956 +151,183 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch {} },
   json(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
 };
-[["gc_profile", KEYS.profile], ["gc_data", KEYS.data], ["gc_plan", KEYS.plan]].forEach(([o, nw]) => {
-  if (store.get(o) && !store.get(nw)) store.set(nw, store.get(o));
-  store.del(o);
-});
-store.del("gc_gemini"); // la clave de IA vive ahora solo en el servidor
-
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const list = (v) => Array.isArray(v) ? v : (v ? [v] : []);
-const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
-const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-const todayISO = () => iso(new Date());
-const todayIdx = () => (new Date().getDay() + 6) % 7;
-const n = (x) => (x == null || x === "" ? "–" : esc(x));
 
-/* ---------- Iconos Lucide ---------- */
-const ic = (name, cls = "h-4 w-4") => '<i data-lucide="' + name + '" class="' + cls + '"></i>';
-function icons() { try { if (window.lucide) window.lucide.createIcons(); } catch {} }
-let iconPending = false;
-new MutationObserver(() => {
-  if (iconPending) return;
-  iconPending = true;
-  requestAnimationFrame(() => { iconPending = false; icons(); });
-}).observe(document.body, { childList: true, subtree: true });
-
-function toast(el, msg, err = false) {
-  if (!el) return;
-  el.textContent = msg;
-  el.classList.toggle("err", err);
-  clearTimeout(el._t);
-  if (msg) el._t = setTimeout(() => (el.textContent = ""), 6000);
-}
-function setLoading(btn, on, label, text) {
-  if (!btn) return;
-  btn.classList.toggle("loading", on);
-  btn.disabled = on;
-  if (label && text) label.textContent = text;
-}
-
-/* ---------- Componentes visuales ---------- */
-const CIRC = 2 * Math.PI * 42;
-function ring(pct, color, center, caption, big) {
-  const p = Math.max(0, Math.min(100, pct)) / 100;
-  return '<div class="ring' + (big ? " lg" : "") + '"><svg viewBox="0 0 100 100" class="h-full w-full -rotate-90">' +
-    '<circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="8"/>' +
-    '<circle class="ring-fg" data-p="' + p + '" cx="50" cy="50" r="42" fill="none" stroke="' + color + '" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + CIRC + '" stroke-dashoffset="' + CIRC + '" style="filter:drop-shadow(0 0 5px ' + color + '99)"/></svg>' +
-    '<div class="ring-c"><div class="num ring-v">' + center + "</div>" + (caption ? '<div class="ring-cap">' + caption + "</div>" : "") + "</div></div>";
-}
-function animateRings() {
-  const els = $$(".ring-fg");
-  els.forEach((e) => (e.style.strokeDashoffset = CIRC));
-  requestAnimationFrame(() => requestAnimationFrame(() => els.forEach((e) => (e.style.strokeDashoffset = CIRC * (1 - parseFloat(e.dataset.p))))));
-}
-const dot = (c) => '<span class="dot" style="background:' + c + ';box-shadow:0 0 8px ' + c + '"></span>';
-const badge = (txt, c) => '<span class="badge" style="background:' + c + '22;color:' + c + '">' + esc(txt || "—") + "</span>";
-const skelLine = (w = "100%", h = 14) => '<div class="skel" style="width:' + w + ";height:" + h + 'px"></div>';
-const skelCards = (k = 3) => Array.from({ length: k }, () =>
-  '<div class="bento border-white/10"><div class="flex items-center gap-3" style="margin-bottom:14px"><div class="skel" style="width:34px;height:34px;border-radius:12px"></div>' + skelLine("45%", 16) + "</div>" +
-  '<div style="display:grid;gap:10px">' + skelLine("100%") + skelLine("86%") + skelLine("64%") + "</div></div>").join("");
-const infoBtn = (k) => '<button class="info-btn" type="button" data-info="' + k + '" aria-label="Información: ' + esc(INFO[k].t) + '">' + ic("info", "h-3.5 w-3.5") + "</button>";
-
-function zonesOf(str) {
-  const s = String(str || "");
-  let m = s.match(/Z\s*([1-5])(?:\s*[-–/]\s*Z?\s*([1-5]))?/i);
-  if (m) { const a = +m[1], b = m[2] ? +m[2] : a; return [Math.min(a, b), Math.max(a, b)]; }
-  m = s.match(/RPE\s*(\d+)/i);
-  if (m) { const z = Math.min(5, Math.max(1, Math.ceil(+m[1] / 2))); return [z, z]; }
-  return null;
-}
-function zoneBar(str) {
-  const z = zonesOf(str);
-  if (!z) return "";
-  return '<div class="zbar" title="Zonas de intensidad">' + [1, 2, 3, 4, 5].map((i) =>
-    "<i" + (i >= z[0] && i <= z[1] ? ' style="background:' + ZC[i - 1] + ";box-shadow:0 0 8px " + ZC[i - 1] + '88"' : "") + "></i>").join("") + "</div>";
-}
-const INTENS = { descanso: 0, "muy baja": 1, baja: 2, moderada: 3, media: 3, alta: 4 };
-function intensityLevel(t) { const k = norm(t); return INTENS[k] ?? (k.includes("alta") ? 4 : k.includes("mod") ? 3 : k.includes("baja") ? 2 : 0); }
-function intensityColor(t) { const l = intensityLevel(t); return l === 0 ? C.muted : l <= 2 ? C.ok : l === 3 ? C.mid : C.bad; }
-function intensityMeter(t) {
-  const l = intensityLevel(t), c = intensityColor(t);
-  return '<div class="flex items-center gap-2">' + badge(t || "—", c) + '<div style="display:flex;gap:3px">' + [1, 2, 3, 4].map((i) =>
-    '<i style="width:14px;height:6px;border-radius:3px;background:' + (i <= l ? c : "rgba(255,255,255,.1)") + (i <= l ? ";box-shadow:0 0 6px " + c + "88" : "") + '"></i>').join("") + "</div></div>";
-}
-function actIcon(t) {
-  const s = String(t || "").toLowerCase();
-  if (s.includes("run") || s.includes("walk") || s.includes("hik")) return "footprints";
-  if (s.includes("cycl") || s.includes("bik")) return "bike";
-  if (s.includes("strength") || s.includes("gym") || s.includes("weight")) return "dumbbell";
-  if (s.includes("swim")) return "waves";
-  return "activity";
-}
-
-/* ---------- Ayuda contextual ---------- */
-const INFO = {
-  hrv: { t: "VFC / HRV", what: "Variación en milisegundos entre latidos consecutivos. Refleja el equilibrio de tu sistema nervioso autónomo y tu capacidad de recuperación.", tip: "Compara tu promedio nocturno con tu rango de las últimas semanas. VFC estable o al alza: listo para cargar. Caída sostenida: fatiga, estrés o enfermedad; baja la intensidad." },
-  bb: { t: "Body Battery", what: "Índice de 0 a 100 de Garmin que estima tu energía disponible combinando VFC, estrés, sueño y actividad.", tip: "Al despertar: más de 60, entrena según plan; 30-60, sesión moderada; menos de 30, descanso o trabajo suave." },
-  rhr: { t: "Pulso basal", what: "Pulsaciones por minuto en reposo absoluto. Baja con la buena forma aeróbica.", tip: "Una subida sostenida de 5 o más ppm sobre tu media apunta a fatiga acumulada, mal sueño, calor o inicio de enfermedad." },
-  sleep: { t: "Sueño", what: "Duración y puntuación (0-100) del sueño de la última noche, según las fases que registra tu reloj.", tip: "Apunta a 7-9 h. Con menos de 6 h o score bajo 60, reduce volumen o intensidad ese día." },
-  meso: { t: "Mesociclos", what: "Bloques de entrenamiento de unas 4 semanas con un objetivo concreto: Base/Acumulación, Carga/Intensificación, Pico/Tapering y Descarga/Supercompensación.", tip: "Patrón típico: 3 semanas de carga creciente + 1 de descarga (-30/40% de volumen) para asimilar y mejorar." },
-  taper: { t: "Tapering", what: "Reducción progresiva del volumen (40-60%) en los 7-14 días previos al objetivo, manteniendo algo de intensidad.", tip: "Llegas más fresco y rápido. No metas cargas nuevas ni pruebas de forma en esta fase." },
-  polar: { t: "Entrenamiento polarizado 80/20", what: "El 80% del tiempo en intensidad baja (zonas 1-2, bajo el umbral VT1) y el 20% en intensidad alta (zonas 4-5).", tip: "Evita la «zona gris» (z3) en los días suaves: ve realmente fácil para poder ir fuerte cuando toca." },
-  acwr: { t: "Carga aguda/crónica", what: "Relación entre la carga de los últimos 7 días (aguda) y la media de las últimas semanas (crónica).", tip: "Entre 0,8 y 1,3 es la zona segura de progreso. Por encima de 1,5 aumenta el riesgo de lesión; por debajo de 0,8 estás perdiendo forma o en descarga." },
-  dprog: { t: "Doble progresión", what: "Fijas un rango de repeticiones (por ejemplo 8-12). Cuando llegas al máximo en todas las series con buena técnica, subes el peso y vuelves al mínimo del rango.", tip: "Progresa primero en repeticiones y después en carga. Si la técnica se rompe, no subas." },
-  peri: { t: "Nutrición peri-entreno", what: "La comida y los líquidos antes y después de entrenar para rendir y recuperar.", tip: "Pre (1-3 h antes): 1-2 g/kg de carbohidratos, poca grasa y fibra. Post (primeras 2 h): 0,3 g/kg de proteína + 1 g/kg de carbohidratos tras sesiones duras." }
-};
-function openModal(html) { $("#modal").innerHTML = html; $("#overlay").classList.add("open"); }
-function closeModal() { $("#overlay").classList.remove("open"); }
-function modalHead(icon, title) {
-  return '<div class="flex items-center justify-between gap-3" style="margin-bottom:6px"><div class="flex min-w-0 items-center gap-3"><span class="tile">' + ic(icon, "h-5 w-5") + '</span><h3 style="margin:0;font-size:18px;font-weight:700">' + esc(title) + '</h3></div><button class="x-btn" data-act="close" aria-label="Cerrar">' + ic("x", "h-5 w-5") + "</button></div>";
-}
-function openInfo(k) {
-  const i = INFO[k];
-  if (!i) return;
-  openModal(modalHead("info", i.t) +
-    '<div class="mi"><span class="tile sm">' + ic("help-circle") + '</span><div class="mi-t"><b>Qué es</b>' + esc(i.what) + "</div></div>" +
-    '<div class="mi"><span class="tile sm ok">' + ic("lightbulb") + '</span><div class="mi-t"><b>Cómo usarlo</b>' + esc(i.tip) + "</div></div>");
-}
-$("#overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") closeModal(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
-$("#glossary").innerHTML = ["meso", "taper", "polar", "acwr", "dprog", "peri"].map((k) => '<div class="gloss"><span>' + esc(INFO[k].t) + "</span>" + infoBtn(k) + "</div>").join("");
+let goal = { sport: "Running", objective: "Mejorar resistencia", level: "Intermedio", minutes: 60, ...(store.json(K.goal) || {}) };
 
 /* ---------- Navegación ---------- */
-function layout() {
-  const root = document.documentElement.style;
-  root.setProperty("--nav-h", $("#nav").offsetHeight + "px");
-  root.setProperty("--bar-h", $("#chatbar").offsetHeight + "px");
-}
 function showTab(name) {
-  $$(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + name));
-  $$("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
-  document.body.classList.toggle("coach-on", name === "coach");
-  layout();
-  if (name === "coach") { renderChat(); scrollChat(); } else window.scrollTo(0, 0);
-  if (name === "metricas" || name === "plan") animateRings();
+  $$(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== "tab-" + name));
+  $$("#nav button").forEach((b) => {
+    const on = b.dataset.tab === name;
+    b.classList.toggle("text-sky-400", on);
+    b.classList.toggle("text-slate-500", !on);
+  });
+  window.scrollTo(0, 0);
   try { history.replaceState(null, "", "#" + name); } catch {}
 }
-$$("nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
-window.addEventListener("resize", layout);
+$$("#nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
-/* ---------- Estado ---------- */
-const getProfile = () => store.json(KEYS.profile) || {};
-const getForm = () => ({ sport: "Running", goal: "", level: "Intermedio", days: "4", time: "60", fase: "1", semana: "1", ...(store.json(KEYS.form) || {}) });
-const getEvent = () => store.json(KEYS.event) || {};
-let F = getForm();
-
-function countdown() {
-  const e = getEvent();
-  if (!e.fecha || !/^\d{4}-\d{2}-\d{2}$/.test(e.fecha)) return null;
-  const [y, m, d] = e.fecha.split("-").map(Number);
-  const t = new Date(y, m - 1, d), now = new Date();
-  const days = Math.round((t - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
-  return { nombre: e.nombre || "Tu evento", fecha: e.fecha, days, weeks: Math.floor(Math.max(days, 0) / 7), rem: Math.max(days, 0) % 7 };
+/* ---------- Formulario ---------- */
+function segHTML(items, current, attr, cols) {
+  return items.map((v) => '<button type="button" data-' + attr + '="' + esc(v) + '" class="min-h-[46px] rounded-xl border px-1 text-sm font-semibold active:scale-95 ' +
+    (v === current ? "border-sky-500 bg-sky-500/20 text-sky-300" : "border-slate-700 bg-slate-950 text-slate-400") + '">' + esc(v) + "</button>").join("");
 }
-function idealPhase(c) { if (!c) return null; if (c.days < 0) return 4; if (c.days <= 14) return 3; if (c.days <= 84) return 2; return 1; }
-function countdownText() {
-  const c = countdown();
-  if (!c) return "Sin evento objetivo definido.";
-  if (c.days < 0) return "El evento «" + c.nombre + "» fue hace " + (-c.days) + " días.";
-  if (c.days === 0) return "Hoy es el día del evento «" + c.nombre + "».";
-  return "Faltan " + c.weeks + " semanas y " + c.rem + " días para «" + c.nombre + "» (" + c.fecha + "). Fase ideal del macrociclo: " + PHASES[idealPhase(c) - 1] + ".";
+function renderForm() {
+  $("#segSport").innerHTML = segHTML(SPORTS, goal.sport, "sport");
+  $("#segLevel").innerHTML = segHTML(LEVELS, goal.level, "level");
+  $("#objective").value = goal.objective;
+  $("#minutes").value = goal.minutes;
+  $("#minutesOut").textContent = goal.minutes + " min";
 }
+function saveGoal() { store.set(K.goal, JSON.stringify(goal)); }
+$("#segSport").addEventListener("click", (e) => { const b = e.target.closest("[data-sport]"); if (b) { goal.sport = b.dataset.sport; saveGoal(); renderForm(); } });
+$("#segLevel").addEventListener("click", (e) => { const b = e.target.closest("[data-level]"); if (b) { goal.level = b.dataset.level; saveGoal(); renderForm(); } });
+$("#objective").addEventListener("change", (e) => { goal.objective = e.target.value; saveGoal(); });
+$("#minutes").addEventListener("input", (e) => { goal.minutes = +e.target.value; $("#minutesOut").textContent = goal.minutes + " min"; saveGoal(); });
 
-/* ---------- Ajustes ---------- */
-const PF = { pAge: "edad", pSex: "sexo", pWeight: "peso_kg", pHeight: "altura_cm", pJoints: "molestias_articulares", pAllergies: "alergias_alimentarias" };
-function loadSettings() {
-  $("#gEmail").value = store.get(KEYS.email) || "";
-  $("#gPass").value = store.get(KEYS.pass) || "";
-  const p = getProfile();
-  Object.entries(PF).forEach(([id, k]) => ($("#" + id).value = p[k] ?? ""));
-}
-$("#saveBtn").addEventListener("click", () => {
-  const profile = {};
-  Object.entries(PF).forEach(([id, k]) => (profile[k] = $("#" + id).value.trim()));
-  const ok = store.set(KEYS.email, $("#gEmail").value.trim()) && store.set(KEYS.pass, $("#gPass").value) &&
-             store.set(KEYS.profile, JSON.stringify(profile));
-  if (ok) { store.del(KEYS.demo); updateModeTag(); renderMetrics(); }
-  toast($("#saveToast"), ok ? "Datos guardados en este dispositivo" : "No se pudo guardar (almacenamiento bloqueado)", !ok);
-});
-$("#wipeBtn").addEventListener("click", () => {
-  if (!confirm("¿Borrar todas las credenciales, perfil, memoria, chat, métricas y planes guardados en este dispositivo?")) return;
-  Object.values(KEYS).forEach(store.del);
-  raceSim = false; F = getForm();
-  refreshAll(); updateLastSync(); updateModeTag();
-  toast($("#saveToast"), "Todos los datos locales han sido borrados");
-});
-
-/* ---------- Demo ---------- */
-function demoPlan() {
-  const m = (c, k, p, h, g) => ({ comida: c, kcal: k, proteinas_g: p, carbohidratos_g: h, grasas_g: g });
-  const none = m("—", 0, 0, 0, 0);
-  const mk = (dia, tipo, int, dur, grupos, cal, bloque, calma, pre, post) => ({
-    dia, tipo_sesion: tipo, intensidad: int, duracion_min: dur, grupos_musculares_clave: grupos,
-    calentamiento: cal, bloque_principal: bloque, vuelta_calma: calma, nutricion_peri_entreno: { pre_entreno: pre, post_entreno: post }
+/* ---------- Render: rutina (Markdown) ---------- */
+function mdToHTML(md) {
+  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  const out = [], stack = [];
+  const closeTo = (indent) => { while (stack.length && stack[stack.length - 1] >= indent) { out.push("</ul>"); stack.pop(); } };
+  String(md || "").split("\n").forEach((raw) => {
+    const line = raw.replace(/\s+$/, "");
+    let m;
+    if (!line.trim()) { closeTo(0); return; }
+    if ((m = line.match(/^#{1,2}\s+(.*)$/))) { closeTo(0); out.push("<h2>" + inline(m[1]) + "</h2>"); return; }
+    if ((m = line.match(/^#{3,6}\s+(.*)$/))) { closeTo(0); out.push("<h3>" + inline(m[1]) + "</h3>"); return; }
+    if (/^\s*([-*_])\1{2,}\s*$/.test(line)) { closeTo(0); out.push("<hr>"); return; }
+    if ((m = line.match(/^>\s?(.*)$/))) { closeTo(0); out.push("<blockquote>" + inline(m[1]) + "</blockquote>"); return; }
+    if ((m = line.match(/^(\s*)([-*•]|\d+[.)])\s+(.*)$/))) {
+      const indent = m[1].length;
+      if (!stack.length || indent > stack[stack.length - 1]) { out.push("<ul>"); stack.push(indent); }
+      else closeTo(indent + 1);
+      out.push("<li>" + inline(m[3]) + "</li>");
+      return;
+    }
+    closeTo(0); out.push("<p>" + inline(line.trim()) + "</p>");
   });
-  return {
-    resumen_semanal: "Semana 2 del bloque de Carga: 4 sesiones con distribución 80/20, una de calidad (umbral), una de fuerza con doble progresión y una tirada larga progresiva.",
-    estrategia_nutricional_semanal: { kcal_diarias: 2650, proteinas_g: 135, carbohidratos_g: 340, grasas_g: 75, notas: "Carbohidratos periodizados: más altos en calidad y tirada larga. Hidratación de 35 ml/kg y sodio extra en sesiones de más de 60 min." },
-    dias: [
-      mk("Lunes", "Rodaje aeróbico", "Baja", 50, ["Cuádriceps", "Isquiotibiales", "Glúteo medio"], ["5 min caminata rápida", "Movilidad de cadera y tobillo 4 min", "3 progresivos de 20 s"],
-        [{ ejercicio: "Rodaje continuo", detalle: "40 min a ritmo conversacional", zona_pulso_ritmo: "Z2 · 130-145 ppm · 5:50-6:10 /km" }], ["5 min trote suave", "Estiramiento de gemelo y psoas 3 min"],
-        m("Tostada con plátano y miel", 280, 8, 56, 3), m("Yogur griego con fruta y avena", 420, 30, 55, 8)),
-      mk("Martes", "Descanso activo", "Muy baja", 30, ["Core", "Movilidad"], ["Respiración diafragmática 3 min"],
-        [{ ejercicio: "Plancha lateral y puente de glúteo", detalle: "3 series de 30-40 s por lado", zona_pulso_ritmo: "Z1 · <120 ppm" }], ["Estiramientos suaves 5 min"],
-        m("Fruta y arroz inflado", 150, 3, 32, 1), m("Comida completa equilibrada", 600, 35, 70, 18)),
-      mk("Miércoles", "Series a umbral", "Alta", 60, ["Cuádriceps", "Gemelos", "Core"], ["10 min trote suave", "Técnica de carrera 5 min", "4 rectas de 80 m"],
-        [{ ejercicio: "Series 5x1000 m", detalle: "Recuperación de 2 min trotando entre series", zona_pulso_ritmo: "Z4 · 165-175 ppm · 4:35-4:45 /km" }], ["10 min trote muy suave", "Estiramientos 5 min"],
-        m("Pan con mermelada y café", 320, 9, 66, 3), m("Arroz con pollo y verduras", 750, 42, 100, 14)),
-      mk("Jueves", "Fuerza complementaria", "Moderada", 45, ["Glúteo", "Isquiotibiales", "Core"], ["Bici estática 5 min", "Activación de glúteo con banda"],
-        [{ ejercicio: "Sentadilla búlgara", detalle: "3 series de 8-10 por pierna, doble progresión", zona_pulso_ritmo: "RPE 7" }, { ejercicio: "Peso muerto rumano", detalle: "3 series de 8-10, columna neutra", zona_pulso_ritmo: "RPE 7" }], ["Movilidad de cadera 5 min"],
-        m("Batido de leche y plátano", 260, 12, 40, 5), m("Salmón con patata y ensalada", 700, 40, 65, 28)),
-      mk("Viernes", "Descanso", "Descanso", 0, [], [], [], [], none, none),
-      mk("Sábado", "Tirada larga", "Moderada", 90, ["Cuádriceps", "Gemelos", "Core"], ["10 min trote suave", "Movilidad dinámica 4 min"],
-        [{ ejercicio: "Tirada larga continua", detalle: "75 min, últimos 10 min a ritmo de 10K", zona_pulso_ritmo: "Z2-Z3 · 135-155 ppm · 5:40-6:00 /km" }], ["10 min trote suave", "Estiramientos 8 min"],
-        m("Avena con plátano y dátiles", 450, 12, 85, 7), m("Pasta con atún y tomate", 850, 45, 120, 16)),
-      mk("Domingo", "Descanso", "Descanso", 0, [], [], [], [], none, none)
-    ]
-  };
+  closeTo(0);
+  return out.join("");
 }
-function demoRace() {
-  return {
-    diagnostico_forma: { semaforo: "Óptimo", veredicto: "Listo para competir", vfc: "63 ms · equilibrada", sueno: "7h 42m · score 85", body_battery: "81/100", resumen: "Todos los indicadores apuntan a una supercompensación completa. Puedes ejecutar la estrategia sin recortes." },
-    estrategia_ritmos: {
-      duracion_estimada: "≈ 46 min",
-      salida: { tramo: "Km 0-3", ritmo: "4:40 /km", esfuerzo: "Z3 · 165 ppm", indicacion: "Contén la adrenalina: sal 5-8 s/km más lento que tu ritmo objetivo." },
-      medio: { tramo: "Km 3-7", ritmo: "4:33 /km", esfuerzo: "Z4 · 170 ppm", indicacion: "Ritmo constante, hombros relajados y cadencia estable." },
-      cierre: { tramo: "Km 7-10", ritmo: "4:25 /km o más rápido", esfuerzo: "Z5 · 175+ ppm", indicacion: "Desde el km 7 vacía el depósito; sprint en los últimos 400 m." }
-    },
-    nutricion_hidratacion: {
-      pre_salida: { carbohidratos_g: 108, sodio_mg: 500, agua_ml: 500, detalle: "3 h antes: desayuno de 1,5 g/kg de carbohidratos (arroz o pan + plátano). 15 min antes: 1 gel de 25 g y 150 ml de agua." },
-      en_carrera: { carbohidratos_g_por_hora: 0, sodio_mg_por_hora: 0, agua_ml_por_hora: 200, detalle: "Con menos de 60 min no hace falta carbohidrato en carrera; sorbos de agua en el avituallamiento." },
-      total_carrera: { carbohidratos_g: 108, sodio_mg: 500, agua_ml: 700 }
-    },
-    calentamiento: ["10 min trote suave", "Movilidad de cadera y tobillo 4 min", "4 progresivos de 100 m", "2 min a ritmo de carrera"],
-    clave_mental: "Corre los primeros 3 km con cabeza y los últimos 3 con corazón."
-  };
+function renderWorkout() {
+  const w = store.json(K.workout);
+  const box = $("#workoutBox");
+  if (!w || !w.text) { box.innerHTML = ""; return; }
+  const when = w.at ? new Date(w.at).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  box.innerHTML = '<div class="rounded-2xl border border-slate-800 bg-slate-900 p-4"><div class="mb-3 flex items-center justify-between gap-2"><span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Rutina de hoy</span>' +
+    '<span class="num text-xs text-slate-500">' + esc(w.label || "") + (when ? " · " + esc(when) : "") + '</span></div><div class="md text-[15px] leading-relaxed">' + mdToHTML(w.text) + "</div></div>";
 }
-$("#demoBtn").addEventListener("click", () => {
-  const now = new Date();
-  const act = (name, tipo, daysAgo, km, min, hr) => ({
-    nombre: name, tipo, fecha: new Date(now.getTime() - daysAgo * 864e5).toISOString(), distancia_km: km, duracion_min: min, pulso_medio: hr
-  });
-  const data = {
-    fecha: todayISO(),
-    sueno: { horas: 7, minutos: 42, duracion_texto: "7h 42m", puntuacion: 85 },
-    fc_reposo: 47, vfc: { promedio: 63, estado: "BALANCED" }, body_battery: 81,
-    actividades: [
-      act("Rodaje suave matinal", "running", 1, 8.4, 47.5, 142),
-      act("Rodillo base aeróbica", "cycling", 3, 32.1, 75, 134),
-      act("Series 6x800 m", "running", 5, 10.2, 52.3, 158),
-      act("Tirada larga", "running", 9, 16.5, 98, 148),
-      act("Fuerza de piernas", "strength_training", 13, 0, 50, 118)
-    ]
-  };
-  if (!Object.values(getProfile()).some(Boolean)) {
-    store.set(KEYS.profile, JSON.stringify({ edad: "32", sexo: "Hombre", peso_kg: "72", altura_cm: "178", molestias_articulares: "Rodilla derecha sensible en bajadas", alergias_alimentarias: "" }));
-  }
-  store.set(KEYS.event, JSON.stringify({ nombre: "10K de Valencia", fecha: iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 70)) }));
-  store.set(KEYS.form, JSON.stringify({ sport: "Running", goal: "10K", level: "Intermedio", days: "4", time: "60", fase: "2", semana: "2" }));
-  if (!store.get(KEYS.memory)) store.set(KEYS.memory, "- Objetivo: bajar de 46 min en 10K\n- Rodilla derecha sensible en bajadas\n- Prefiere entrenar por la mañana");
-  store.set(KEYS.data, JSON.stringify(data));
-  store.set(KEYS.sync, new Date().toISOString());
-  store.set(KEYS.plan, JSON.stringify({ ...demoPlan(), _meta: { sport: "Running", goal: "10K", level: "Intermedio", days: 4, time: 60, fase: 2, semana: 2, at: new Date().toISOString() } }));
-  store.del(KEYS.adapt); store.del(KEYS.race);
-  store.set(KEYS.demo, "1");
-  selectedDay = todayIdx();
-  refreshAll(); updateLastSync(); updateModeTag();
-  showTab("metricas");
-  toast($("#syncToast"), "Modo Demo activado con datos de ejemplo");
-});
 
-/* ---------- Métricas ---------- */
-function updateLastSync() {
-  const t = store.get(KEYS.sync);
-  $("#lastSync").textContent = t
-    ? "Última sincronización: " + new Date(t).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
-    : "Sin sincronizar";
+/* ---------- Render: métricas ---------- */
+function bar(pct, color) {
+  return '<div class="mt-3 h-2 overflow-hidden rounded-full bg-slate-800"><div class="h-full rounded-full ' + color + '" style="width:' + Math.max(2, Math.min(100, pct)) + '%"></div></div>';
 }
-function updateModeTag() {
-  $("#modeTag").innerHTML = store.get(KEYS.demo) ? '<span class="badge" style="background:rgba(255,145,0,.15);color:#FF9100">Demo</span>' : "";
+function card(label, value, unit, sub, pct, color) {
+  return '<div class="rounded-2xl border border-slate-800 bg-slate-900 p-4"><div class="text-xs font-semibold uppercase tracking-wider text-slate-400">' + label + "</div>" +
+    '<div class="num mt-2 text-3xl font-bold">' + (value == null ? '<span class="text-slate-600">–</span>' : esc(value) + '<span class="ml-1 text-sm font-medium text-slate-500">' + unit + "</span>") + "</div>" +
+    '<div class="mt-1 min-h-[16px] text-xs text-slate-400">' + (value == null ? "Sin datos" : sub) + "</div>" + (value == null ? bar(0, "bg-slate-700") : bar(pct, color)) + "</div>";
 }
-const tone = (p, hi = 70, lo = 40) => (p >= hi ? C.ok : p >= lo ? C.mid : C.bad);
-
-function loadRatio(acts) {
-  const rows = list(acts).filter((a) => a.fecha && a.duracion_min != null).map((a) => ({ t: new Date(String(a.fecha).replace(" ", "T")).getTime(), m: a.duracion_min }));
-  if (rows.length < 2) return null;
-  const now = Date.now(), spanDays = (now - Math.min(...rows.map((r) => r.t))) / 864e5;
-  if (spanDays < 8) return null;
-  const acute = rows.filter((r) => now - r.t <= 7 * 864e5).reduce((s, r) => s + r.m, 0);
-  const chronic = rows.reduce((s, r) => s + r.m, 0) / (spanDays / 7);
-  return chronic > 0 ? acute / chronic : null;
-}
-function fcMax() { const a = +getProfile().edad; return a >= 14 && a < 100 ? Math.round(208 - 0.7 * a) : 190; }
-function hrZones() {
-  const mx = fcMax(), rest = store.json(KEYS.data)?.fc_reposo || 60, res = mx - rest;
-  return [0, 1, 2, 3, 4].map((i) => ({ z: i + 1, lo: Math.round(rest + res * (0.5 + 0.1 * i)), hi: Math.round(rest + res * (0.6 + 0.1 * i)) }));
-}
-function zoneOfHr(hr) { const zs = hrZones(); for (const z of zs) if (hr < z.hi) return z.z; return 5; }
-
-function mcard(icon, label, key, body, note) {
-  return '<div class="bento border-white/10" style="margin:0;padding:14px"><div class="flex items-center justify-between" style="margin-bottom:12px"><span class="mlabel">' + ic(icon, "h-4 w-4") + label + "</span>" + infoBtn(key) + "</div>" +
-    body + '<div class="mnote">' + note + "</div></div>";
-}
-let syncing = false;
+const tone = (p, hi, lo) => (p >= hi ? "bg-emerald-500" : p >= lo ? "bg-amber-500" : "bg-red-500");
 function renderMetrics() {
-  const box = $("#metricsGrid"), actsEl = $("#activities");
-  if (syncing) {
-    box.innerHTML = '<div class="grid grid-cols-2 gap-3">' + Array.from({ length: 4 }, () =>
-      '<div class="bento border-white/10" style="margin:0;padding:14px"><div style="margin-bottom:14px">' + skelLine("55%", 12) + '</div><div class="skel" style="width:104px;height:104px;border-radius:50%;margin:0 auto"></div><div style="margin-top:14px">' + skelLine("70%", 12) + "</div></div>").join("") +
-      '</div><div class="bento border-white/10" style="margin-top:12px">' + skelLine("40%", 12) + '<div style="margin-top:12px">' + skelLine("100%", 10) + "</div></div>";
-    actsEl.innerHTML = Array.from({ length: 3 }, () => '<div class="act"><div class="skel" style="width:40px;height:40px;border-radius:14px"></div><div style="flex:1;display:grid;gap:8px">' + skelLine("60%") + skelLine("35%", 10) + "</div></div>").join("");
+  const m = store.json(K.metrics);
+  const sync = store.get(K.sync);
+  $("#lastSync").textContent = sync ? "Última sincronización: " + new Date(sync).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "Sin sincronizar";
+  if (!m) {
+    $("#metricsBox").innerHTML = '<div class="rounded-2xl border border-dashed border-slate-700 p-6 text-center text-sm text-slate-400">Aún no hay datos. Pulsa «Sincronizar y Crear Rutina» o prueba el Modo Demo en la pestaña Hoy.</div>';
+    $("#activitiesBox").innerHTML = '<div class="py-3 text-center text-sm text-slate-500">Sin actividades.</div>';
     return;
   }
-  const d = store.json(KEYS.data);
-  const s = d?.sueno;
-  let sleep;
-  if (s) {
-    const sc = s.puntuacion, mins = (s.horas || 0) * 60 + (s.minutos || 0);
-    const col = sc != null ? tone(sc, 80, 60) : tone((mins / 480) * 100, 85, 65);
-    sleep = mcard("moon", "Sueño", "sleep", ring(sc != null ? sc : (mins / 480) * 100, col, sc != null ? esc(sc) : esc(s.horas) + "h", sc != null ? "score" : ""), dot(col) + "<span>" + esc(s.duracion_texto) + "</span>");
-  } else sleep = mcard("moon", "Sueño", "sleep", ring(0, C.muted, "–", ""), "Sin datos");
-
-  const bb = d?.body_battery;
-  let bat;
-  if (bb != null) { const col = tone(bb, 60, 30); bat = mcard("battery-charging", "Body Battery", "bb", ring(bb, col, esc(bb), "/ 100"), dot(col) + "<span>" + (bb >= 60 ? "Energía alta" : bb >= 30 ? "Energía moderada" : "Fatiga") + "</span>"); }
-  else bat = mcard("battery-charging", "Body Battery", "bb", ring(0, C.muted, "–", ""), "Sin datos");
-
-  const h = d?.vfc;
-  let hrv;
-  if (h && h.promedio != null) {
-    const st = String(h.estado || "").toUpperCase();
-    const col = st === "BALANCED" ? C.ok : st === "UNBALANCED" ? C.mid : (st === "LOW" || st === "POOR") ? C.bad : C.accent;
-    const txt = { BALANCED: "Equilibrado", UNBALANCED: "Desequilibrado", LOW: "Baja", POOR: "Pobre" }[st] || (st ? st.toLowerCase() : "Promedio nocturno");
-    hrv = mcard("activity", "VFC", "hrv", ring(Math.min(100, h.promedio), col, Math.round(h.promedio), "ms"), dot(col) + "<span>" + esc(txt) + "</span>");
-  } else hrv = mcard("activity", "VFC", "hrv", ring(0, C.muted, "–", ""), "Sin datos");
-
-  const r = d?.fc_reposo;
-  let rhr;
-  if (r != null) {
-    const col = r <= 55 ? C.ok : r <= 65 ? C.mid : C.bad;
-    const pct = Math.max(4, Math.min(100, 100 - ((r - 40) / 50) * 100));
-    rhr = mcard("heart-pulse", "Pulso basal", "rhr",
-      '<div style="height:104px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="num" style="font-size:40px;font-weight:700;line-height:1;text-shadow:0 0 18px ' + col + '66">' + esc(r) + '</div><div class="ring-cap" style="margin-bottom:12px">ppm</div><div class="gauge" style="width:100%"><i style="width:' + pct + "%;background:" + col + ";box-shadow:0 0 10px " + col + '88"></i></div></div>',
-      dot(col) + "<span>" + (r <= 55 ? "Excelente" : r <= 65 ? "Normal" : "Elevado") + "</span>");
-  } else rhr = mcard("heart-pulse", "Pulso basal", "rhr", '<div style="height:104px;display:flex;align-items:center;justify-content:center" class="num text-3xl text-slate-500">–</div>', "Sin datos");
-
-  const ratio = d ? loadRatio(d.actividades) : null;
-  let load;
-  if (ratio != null) {
-    const col = ratio >= 0.8 && ratio <= 1.3 ? C.ok : ratio > 1.5 || ratio < 0.5 ? C.bad : C.mid;
-    const txt = ratio > 1.5 ? "Riesgo de sobrecarga" : ratio > 1.3 ? "Carga alta" : ratio >= 0.8 ? "Zona segura" : "Carga baja";
-    load = '<div class="bento border-white/10" style="margin:12px 0 0"><div class="flex items-center justify-between"><span class="mlabel">' + ic("gauge", "h-4 w-4") + "Carga aguda/crónica</span>" + infoBtn("acwr") + "</div>" +
-      '<div class="flex items-end justify-between" style="margin:12px 0 10px"><div class="num" style="font-size:34px;font-weight:700;line-height:1">' + ratio.toFixed(2) + "</div>" + badge(txt, col) + "</div>" +
-      '<div style="position:relative;height:8px;border-radius:4px;background:rgba(255,255,255,.07)"><div style="position:absolute;left:40%;width:25%;top:0;bottom:0;background:rgba(0,200,83,.3);border-radius:4px"></div><div style="position:absolute;top:-3px;width:4px;height:14px;border-radius:2px;background:' + col + ";box-shadow:0 0 10px " + col + ";left:calc(" + Math.min(100, (ratio / 2) * 100) + '% - 2px)"></div></div>' +
-      '<div class="hint">Aproximada con tus últimas 5 actividades. Zona segura: 0,8 a 1,3.</div></div>';
-  } else {
-    load = '<div class="bento border-white/10" style="margin:12px 0 0"><div class="flex items-center justify-between"><span class="mlabel">' + ic("gauge", "h-4 w-4") + "Carga aguda/crónica</span>" + infoBtn("acwr") + '</div><div class="hint">Necesita más de 7 días de historial en las últimas actividades.</div></div>';
-  }
-
-  const zs = hrZones();
-  const lastHr = d?.actividades?.[0]?.pulso_medio;
-  const curZ = lastHr != null ? zoneOfHr(lastHr) : null;
-  const zones = '<div class="bento border-white/10" style="margin:12px 0 0"><div class="flex items-center justify-between" style="margin-bottom:8px"><span class="mlabel">' + ic("heart", "h-4 w-4") + "Zonas de frecuencia cardíaca</span>" +
-    '<span class="num text-xs text-slate-400">máx. ' + fcMax() + " ppm</span></div>" +
-    zs.map((z) => '<div class="zrow"><span class="num" style="font-weight:700;color:' + ZC[z.z - 1] + '">Z' + z.z + '</span><div class="gauge" style="height:10px"><i style="width:' + z.z * 20 + "%;background:" + ZC[z.z - 1] + (curZ === z.z ? ";box-shadow:0 0 12px " + ZC[z.z - 1] : ";opacity:.55") + '"></i></div><span class="num text-xs text-slate-300">' + z.lo + "-" + z.hi + "</span></div>").join("") +
-    '<div class="hint">' + (curZ ? "Tu última actividad: pulso medio en zona " + curZ + ". " : "") + "Reserva cardíaca (Karvonen)" + (getProfile().edad ? "" : " con edad estimada; añade tu edad en Ajustes") + ".</div></div>";
-
-  box.innerHTML = '<div class="grid grid-cols-2 gap-3">' + sleep + bat + hrv + rhr + "</div>" + load + zones;
-
-  const acts = d?.actividades;
-  if (!acts || !acts.length) { actsEl.innerHTML = '<div class="empty">' + (d ? "No hay actividades recientes." : "Sincroniza para ver tus actividades.") + "</div>"; animateRings(); return; }
-  actsEl.innerHTML = acts.map((a) => {
-    const fecha = a.fecha ? new Date(String(a.fecha).replace(" ", "T")).toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" }) : "";
-    const z = a.pulso_medio != null ? zoneOfHr(a.pulso_medio) : null;
-    return '<div class="act"><span class="tile" style="width:40px;height:40px;border-radius:14px">' + ic(actIcon(a.tipo), "h-5 w-5") + '</span>' +
-      '<div class="min-w-0 flex-1"><div style="font-weight:600" class="truncate">' + esc(a.nombre || "Actividad") + '</div><div class="text-xs text-slate-400">' + esc(String(a.tipo || "").replace(/_/g, " ")) + (fecha ? " · " + esc(fecha) : "") + "</div></div>" +
-      '<div style="text-align:right;white-space:nowrap"><div class="num" style="font-size:16px;font-weight:600">' + (a.distancia_km ? esc(a.distancia_km) + " km" : (a.duracion_min != null ? esc(Math.round(a.duracion_min)) + " min" : "–")) + "</div>" +
-      '<div class="num text-xs text-slate-400">' + (a.distancia_km && a.duracion_min != null ? esc(Math.round(a.duracion_min)) + " min" : "") + (a.pulso_medio != null ? (a.distancia_km && a.duracion_min != null ? " · " : "") + esc(a.pulso_medio) + " ppm" : "") +
-      (z ? ' <span style="color:' + ZC[z - 1] + ';font-weight:700">Z' + z + "</span>" : "") + "</div></div></div>";
-  }).join("");
-  animateRings();
+  const sh = m.sleep_hours, sc = m.sleep_score;
+  const sleepPct = sc != null ? sc : (sh != null ? (sh / 8) * 100 : 0);
+  const bb = m.body_battery, hv = m.hrv, rh = m.resting_hr;
+  const hrvTxt = { BALANCED: "Equilibrada", UNBALANCED: "Desequilibrada", LOW: "Baja", POOR: "Pobre" }[String(m.hrv_status || "").toUpperCase()] || "Promedio nocturno";
+  $("#metricsBox").innerHTML = '<div class="grid grid-cols-2 gap-3">' +
+    card("Sueño", sh, "h", sc != null ? "Puntuación " + esc(sc) + "/100" : "Sin puntuación", sleepPct, tone(sleepPct, 80, 60)) +
+    card("Body Battery", bb, "/100", bb >= 60 ? "Energía alta" : bb >= 30 ? "Energía moderada" : "Fatiga", bb ?? 0, tone(bb ?? 0, 60, 30)) +
+    card("VFC", hv != null ? Math.round(hv) : null, "ms", hrvTxt, hv ?? 0, /LOW|POOR/i.test(m.hrv_status || "") ? "bg-red-500" : /UNBAL/i.test(m.hrv_status || "") ? "bg-amber-500" : "bg-emerald-500") +
+    card("Pulso en reposo", rh, "ppm", rh <= 55 ? "Excelente" : rh <= 65 ? "Normal" : "Elevado", rh != null ? 100 - ((rh - 40) / 50) * 100 : 0, rh <= 55 ? "bg-emerald-500" : rh <= 65 ? "bg-amber-500" : "bg-red-500") + "</div>";
+  const acts = m.activities || [];
+  $("#activitiesBox").innerHTML = acts.length ? acts.map((a, i) => {
+    const d = a.date ? new Date(String(a.date).replace(" ", "T")).toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" }) : "";
+    return '<div class="flex items-center justify-between gap-3 py-3 ' + (i ? "border-t border-slate-800" : "pt-0") + '"><div class="min-w-0"><div class="truncate font-semibold">' + esc(a.name || "Actividad") + '</div><div class="text-xs text-slate-400">' + esc(String(a.type || "").replace(/_/g, " ")) + (d ? " · " + esc(d) : "") + "</div></div>" +
+      '<div class="num whitespace-nowrap text-right"><div class="font-semibold">' + (a.distance_km ? esc(a.distance_km) + " km" : "–") + '</div><div class="text-xs text-slate-400">' + (a.duration_min != null ? esc(Math.round(a.duration_min)) + " min" : "") + (a.avg_hr != null ? " · " + esc(a.avg_hr) + " ppm" : "") + "</div></div></div>";
+  }).join("") : '<div class="py-3 text-center text-sm text-slate-500">Sin actividades recientes.</div>';
 }
 
-$("#syncBtn").addEventListener("click", async () => {
-  const email = store.get(KEYS.email), pass = store.get(KEYS.pass);
-  const btn = $("#syncBtn"), label = $("#syncLabel"), t = $("#syncToast");
-  if (!email || !pass) { toast(t, "Guarda tu email y password de Garmin en Ajustes (o activa el Modo Demo).", true); return; }
-  setLoading(btn, true, label, "Sincronizando…");
-  syncing = true; renderMetrics();
+/* ---------- Llamadas al backend ---------- */
+function say(text, kind) {
+  const el = $("#msg");
+  el.textContent = text || "";
+  el.className = "mt-3 min-h-[20px] text-sm " + (kind === "err" ? "text-red-400" : "text-emerald-400");
+}
+function busy(btn, label, on, text) {
+  btn.classList.toggle("loading", on);
+  btn.disabled = on;
+  $("#syncBtn").disabled = on; $("#demoBtn").disabled = on;
+  label.textContent = text;
+}
+async function run(action) {
+  const isDemo = action === "demo";
+  const btn = isDemo ? $("#demoBtn") : $("#syncBtn"), label = isDemo ? $("#demoLabel") : $("#syncLabel");
+  const idle = isDemo ? "Probar Modo Demo" : "Sincronizar y Crear Rutina";
+  const payload = { action, garmin_email: store.get(K.email) || "", garmin_password: store.get(K.pass) || "", gemini_key: store.get(K.key) || "", goal: { sport: goal.sport, objective: goal.objective, level: goal.level, minutes: goal.minutes } };
+  if (!isDemo && (!payload.garmin_email || !payload.garmin_password || !payload.gemini_key)) {
+    say("Guarda tu email y contraseña de Garmin y tu API Key de Google en Ajustes (o prueba el Modo Demo).", "err");
+    return;
+  }
+  say("");
+  busy(btn, label, true, isDemo ? "Cargando demo…" : "Sincronizando con Garmin…");
   try {
-    const res = await fetch("/api/garmin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: pass }) });
+    const res = await fetch("/api/coach", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     let data = null;
     try { data = await res.json(); } catch {}
-    if (!res.ok) throw new Error(data?.error || "Error " + res.status + " al sincronizar.");
-    store.set(KEYS.data, JSON.stringify(data));
-    store.set(KEYS.sync, new Date().toISOString());
-    store.del(KEYS.demo);
-    updateLastSync(); updateModeTag();
-    toast(t, "Sincronización completada");
+    if (!data) throw new Error("El servidor no respondió correctamente (código " + res.status + ").");
+    if (data.metrics) {
+      store.set(K.metrics, JSON.stringify(data.metrics));
+      store.set(K.sync, new Date().toISOString());
+    }
+    if (data.workout) store.set(K.workout, JSON.stringify({ text: data.workout, at: new Date().toISOString(), label: goal.sport + " · " + goal.minutes + " min" + (isDemo ? " · demo" : "") }));
+    renderMetrics(); renderWorkout();
+    if (data.error) say(data.error, "err");
+    else say(isDemo ? "Modo demo cargado." : "Rutina creada con tus métricas de hoy.");
+    if (data.workout) $("#workoutBox").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) {
-    toast(t, e.message === "Failed to fetch" ? "Sin conexión con el servidor. Comprueba tu red." : e.message, true);
+    say(e.message === "Failed to fetch" ? "Sin conexión con el servidor. Se muestran tus últimos datos guardados." : e.message, "err");
   } finally {
-    syncing = false; renderMetrics();
-    setLoading(btn, false, label, "Sincronizar con Garmin Connect");
+    busy(btn, label, false, idle);
   }
+}
+$("#syncBtn").addEventListener("click", () => run("sync_and_plan"));
+$("#demoBtn").addEventListener("click", () => run("demo"));
+
+/* ---------- Ajustes ---------- */
+$("#settingsForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const ok = store.set(K.email, $("#gEmail").value.trim()) && store.set(K.pass, $("#gPass").value) && store.set(K.key, $("#gKey").value.trim());
+  const el = $("#saveMsg");
+  el.textContent = ok ? "Guardado en este móvil. No tendrás que volver a introducirlo." : "No se pudo guardar (almacenamiento bloqueado).";
+  el.className = "mt-3 min-h-[20px] text-sm " + (ok ? "text-emerald-400" : "text-red-400");
+});
+$("#wipeBtn").addEventListener("click", () => {
+  if (!confirm("¿Borrar credenciales, métricas y rutina guardadas en este móvil?")) return;
+  Object.values(K).forEach(store.del);
+  goal = { sport: "Running", objective: "Mejorar resistencia", level: "Intermedio", minutes: 60 };
+  loadAll();
+  const el = $("#saveMsg"); el.textContent = "Datos locales borrados."; el.className = "mt-3 min-h-[20px] text-sm text-emerald-400";
 });
 
-/* ---------- Gemini ---------- */
-const SYSTEM_EXPERT =
-  "Eres un equipo experto multidisciplinar de entrenamiento y nutrición deportiva. Respondes siempre en español.\n" +
-  "1) CIENCIAS DEL DEPORTE: periodización por mesociclos (Base/Acumulación, Carga/Intensificación, Pico/Tapering, Descarga/Supercompensación; semana 4 de cada bloque o fase de descarga = -30/40% de volumen), distribución polarizada 80/20, umbrales VT1/VT2, zonas de FC (ppm) y ritmos concretos (indica siempre la zona como Z1 a Z5), control de carga aguda/crónica, doble progresión en fuerza, y análisis de VFC, sueño, Body Battery y pulso basal para decidir la carga del día.\n" +
-  "2) ANATOMÍA Y BIOMECÁNICA: cadenas cinéticas, rangos de movimiento (ROM), activación previa, técnica postural y readaptación de lesiones. Ante molestias articulares declaradas, evita o modifica los ejercicios que las agraven y ofrece alternativas seguras.\n" +
-  "3) FISIOLOGÍA: gestiona la supercompensación; con VFC baja o desequilibrada, sueño pobre, Body Battery bajo o pulso basal elevado, reduce intensidad o volumen; con buena recuperación, permite progresar.\n" +
-  "4) NUTRICIÓN DEPORTIVA PERIODIZADA: calcula el gasto con Mifflin-St Jeor según peso, altura, edad y sexo más el gasto de cada sesión; proteína 1,4-2,2 g/kg, grasas ≥ 0,6 g/kg y carbohidratos 3-10 g/kg según carga. Respeta límites metabólicos seguros: nunca por debajo de la tasa metabólica basal ni déficits superiores al 20%. Indica comidas pre y post entreno concretas con kcal y gramos de macros. Respeta estrictamente alergias e intolerancias.\n" +
-  "Si faltan datos biométricos, usa supuestos prudentes y menciónalos. Es orientación deportiva general y no sustituye el consejo médico.";
-
-function profileText() {
-  const p = getProfile();
-  const v = (x, u = "") => (x ? x + u : "no indicado");
-  return "Perfil biométrico: edad " + v(p.edad, " años") + "; sexo " + v(p.sexo) + "; peso " + v(p.peso_kg, " kg") + "; altura " + v(p.altura_cm, " cm") +
-    "; molestias articulares/lesiones: " + v(p.molestias_articulares) + "; alergias/intolerancias: " + v(p.alergias_alimentarias) + ".";
+/* ---------- Inicio: carga automática desde localStorage ---------- */
+function loadAll() {
+  $("#gEmail").value = store.get(K.email) || "";
+  $("#gPass").value = store.get(K.pass) || "";
+  $("#gKey").value = store.get(K.key) || "";
+  renderForm(); renderMetrics(); renderWorkout();
 }
-function metricsText() {
-  const d = store.json(KEYS.data);
-  if (!d) return "Métricas Garmin: no disponibles (asume recuperación normal y menciónalo).";
-  return "Métricas Garmin de hoy (" + d.fecha + "): " + JSON.stringify({ sueno: d.sueno, pulso_basal_ppm: d.fc_reposo, vfc: d.vfc, body_battery: d.body_battery, ultimas_actividades: d.actividades });
-}
-async function callGemini({ system, contents, json = true, maxTokens = 16384, temperature = 0.6 }) {
-  const generationConfig = { temperature, maxOutputTokens: maxTokens, thinkingConfig: { thinkingBudget: 0 } };
-  if (json) generationConfig.responseMimeType = "application/json";
-  const res = await fetch(AI_ENDPOINT, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig })
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body?.error?.message || "Error " + res.status + " al contactar con la IA.");
-  const text = (body?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
-  if (!text) throw new Error("La IA no devolvió respuesta. Inténtalo de nuevo.");
-  if (!json) return text;
-  try { return JSON.parse(text.replace(/^```json\s*|\s*```$/g, "").trim()); }
-  catch { throw new Error("La IA devolvió una respuesta no válida. Inténtalo de nuevo."); }
-}
-const askJSON = (prompt) => callGemini({ system: SYSTEM_EXPERT, contents: [{ role: "user", parts: [{ text: prompt }] }], maxTokens: 24000 });
-const netErr = (e) => (e.message === "Failed to fetch" ? "Sin conexión. Se muestra lo último guardado." : e.message);
-
-/* ---------- Formulario del plan y evento ---------- */
-const daysEl = $("#days"), timeEl = $("#time");
-function saveForm() { F.goal = $("#goal").value.trim(); store.set(KEYS.form, JSON.stringify(F)); }
-function renderForm() {
-  $("#segSport").innerHTML = SPORTS.map(([s, i]) => '<button type="button" class="seg-btn' + (F.sport === s ? " on" : "") + '" data-seg="sport" data-val="' + s + '">' + ic(i, "h-5 w-5") + "<span>" + s + "</span></button>").join("");
-  $("#segLevel").innerHTML = LEVELS.map((l) => '<button type="button" class="seg-btn' + (F.level === l ? " on" : "") + '" data-seg="level" data-val="' + l + '"><span>' + l + "</span></button>").join("");
-  $("#segPhase").innerHTML = PHASES.map((p, i) => '<div role="button" tabindex="0" class="seg-btn row' + (F.fase === String(i + 1) ? " on" : "") + '" data-seg="fase" data-val="' + (i + 1) + '" style="cursor:pointer"><span class="seg-n num">' + (i + 1) + '</span><span style="flex:1">' + esc(p) + "</span>" + (i === 2 ? infoBtn("taper") : "") + "</div>").join("");
-  $("#segWeek").innerHTML = [1, 2, 3, 4].map((w) => '<button type="button" class="seg-btn' + (F.semana === String(w) ? " on" : "") + '" data-seg="semana" data-val="' + w + '"><span class="num" style="font-size:15px">S' + w + "</span></button>").join("");
-}
-function loadForm() {
-  F = getForm();
-  $("#goal").value = F.goal;
-  daysEl.value = F.days; $("#daysOut").textContent = F.days + " días";
-  timeEl.value = F.time; $("#timeOut").textContent = F.time + " min";
-  const e = getEvent();
-  $("#evName").value = e.nombre || ""; $("#evDate").value = e.fecha || "";
-  renderForm();
-}
-daysEl.addEventListener("input", () => { F.days = daysEl.value; $("#daysOut").textContent = F.days + " días"; saveForm(); });
-timeEl.addEventListener("input", () => { F.time = timeEl.value; $("#timeOut").textContent = F.time + " min"; saveForm(); });
-$$("#goalChips .chip").forEach((c) => c.addEventListener("click", () => { $("#goal").value = c.textContent; saveForm(); }));
-$("#goal").addEventListener("input", saveForm);
-function saveEvent() { store.set(KEYS.event, JSON.stringify({ nombre: $("#evName").value.trim(), fecha: $("#evDate").value })); renderEvent(); }
-$("#evName").addEventListener("input", saveEvent);
-$("#evDate").addEventListener("input", saveEvent);
-
-/* ---------- HUD cuenta atrás y Día D ---------- */
-let raceSim = false, raceLoading = false, raceErr = "";
-function isRaceDay() { const c = countdown(); return raceSim || (c && c.days === 0); }
-function renderEvent() {
-  const box = $("#eventBox");
-  const c = countdown();
-  $("#simLbl").textContent = raceSim ? "Salir del simulacro" : "Simular Día de Carrera";
-  let html = "";
-  if (c) {
-    const ideal = idealPhase(c), cur = +F.fase;
-    const pct = c.days < 0 ? 100 : (1 - Math.min(c.days, 168) / 168) * 100;
-    const center = c.days < 0 ? "+" + (-c.days) : c.days === 0 ? "D" : c.weeks;
-    const cap = c.days < 0 ? "días" : c.days === 0 ? "hoy" : "sem";
-    const big = c.days < 0
-      ? '<div class="num" style="font-size:30px;font-weight:700;line-height:1">' + (-c.days) + '<span class="text-xs text-slate-400" style="font-weight:500"> días desde el evento</span></div>'
-      : c.days === 0 ? '<div style="font-size:24px;font-weight:800;line-height:1.1">Es el día</div>'
-      : '<div class="flex items-end gap-4"><div class="num" style="font-size:34px;font-weight:700;line-height:1">' + c.weeks + '<span class="text-xs text-slate-400" style="font-weight:500"> semanas</span></div><div class="num" style="font-size:34px;font-weight:700;line-height:1">' + c.rem + '<span class="text-xs text-slate-400" style="font-weight:500"> días</span></div></div>';
-    html += '<div class="bento hud border-white/10"><div class="flex items-center gap-4"><div style="flex:none">' + ring(pct, "#007CC3", center, cap, true) + "</div>" +
-      '<div class="min-w-0 flex-1"><p class="eyebrow">' + ic("timer", "h-3.5 w-3.5") + "Cuenta atrás</p>" +
-      '<div class="truncate" style="font-size:17px;font-weight:700;margin-bottom:8px">' + esc(c.nombre) + "</div>" + big +
-      '<div class="num text-xs text-slate-400" style="margin-top:8px">' + esc(c.fecha) + "</div></div></div>" +
-      '<div class="flex items-center justify-between" style="margin-top:16px"><span class="mlabel">' + ic("route", "h-4 w-4") + "Fase ideal del macrociclo</span>" + badge(PHASE_SHORT[ideal - 1], "#4FB6F0") + "</div>" +
-      '<div class="phases">' + PHASE_SHORT.map((_, i) => '<i class="' + (i + 1 === ideal ? "on" : "") + '"></i>').join("") + "</div>" +
-      '<div class="phase-names">' + PHASE_SHORT.map((p, i) => '<span class="' + (i + 1 === ideal ? "on" : "") + '">' + p + "</span>").join("") + "</div>" +
-      '<div class="hint">' + esc(PHASES[ideal - 1]) + (cur !== ideal ? " · tu fase actual: " + esc(PHASE_SHORT[cur - 1]) : " · coincide con tu fase actual") + "</div>" +
-      (cur !== ideal ? '<button class="btn btn-ghost active:scale-95" data-act="applyPhase" type="button" style="margin-top:12px">' + ic("check-check") + "Aplicar fase recomendada</button>" : "") + "</div>";
-  }
-  if (isRaceDay()) {
-    const name = c ? c.nombre : (getEvent().nombre || "tu carrera");
-    const r = store.json(KEYS.race);
-    html += '<div class="bento race"><div class="card-h"><span class="t"><span class="tile ok">' + ic("flag", "h-4 w-4") + '</span>Día D · ' + esc(name) + "</span>" + badge(raceSim ? "Simulacro" : "Hoy", C.ok) + "</div>" +
-      '<div class="hint" style="margin:0">Estrategia personalizada con tus métricas Garmin, perfil y plan seguido.</div>' +
-      '<button class="btn btn-ok active:scale-95' + (raceLoading ? " loading" : "") + '" data-act="genRace" type="button"' + (raceLoading ? " disabled" : "") + '><span class="spinner"></span>' + ic("trophy", "h-4 w-4") + "<span>" + (raceLoading ? "Generando estrategia…" : "Generar Estrategia de Carrera") + "</span></button>" +
-      '<div class="toast err">' + esc(raceErr) + "</div></div>" + (raceLoading ? skelCards(3) : r ? raceHTML(r) : "");
-  }
-  box.innerHTML = html;
-  animateRings();
-}
-
-const stepHead = (nn, icon, title, right) => '<div class="card-h"><span class="t"><span class="tile">' + ic(icon, "h-4 w-4") + '</span><span><span class="num text-xs text-slate-500">0' + nn + "</span> " + esc(title) + "</span></span>" + (right || "") + "</div>";
-function g3(a, b, c, la, lb, lc) {
-  return '<div class="macros" style="grid-template-columns:repeat(3,1fr)"><div><b class="num">' + n(a) + "</b><span>" + la + '</span></div><div><b class="num">' + n(b) + "</b><span>" + lb + '</span></div><div><b class="num">' + n(c) + "</b><span>" + lc + "</span></div></div>";
-}
-function raceHTML(r) {
-  const d = r.diagnostico_forma || {}, e = r.estrategia_ritmos || {}, nu = r.nutricion_hidratacion || {};
-  const col = d.semaforo === "Óptimo" ? C.ok : d.semaforo === "Moderado" ? C.mid : d.semaforo ? C.bad : C.muted;
-  const tramo = (lbl, ico, t) => !t ? "" : '<div class="ex"><div class="flex items-center gap-2"><span class="tile sm">' + ic(ico, "h-4 w-4") + '</span><div class="ex-name">' + lbl + ' <span class="text-xs text-slate-400" style="font-weight:500">' + esc(t.tramo) + "</span></div></div>" +
-    '<div class="ex-detail">' + esc(t.indicacion) + '</div><div class="flex flex-wrap gap-2"><span class="zone num">' + esc(t.ritmo) + '</span><span class="zone num">' + esc(t.esfuerzo) + "</span></div>" + zoneBar(t.esfuerzo) + "</div>";
-  const pre = nu.pre_salida || {}, car = nu.en_carrera || {}, tot = nu.total_carrera || {};
-  const U = (v, u) => (v != null && v !== "" ? v + " " + u : null);
-  return '<div class="bento border-white/10">' + stepHead(1, "stethoscope", "Diagnóstico de forma hoy", badge(d.semaforo, col)) +
-    '<div style="font-weight:700;font-size:16px;margin-bottom:10px">' + esc(d.veredicto) + "</div>" +
-    g3(d.vfc, d.sueno, d.body_battery, "VFC", "Sueño", "Body Battery").replace(/<b class="num">/g, '<b class="num" style="font-size:12px">') +
-    '<div class="hint" style="margin-top:12px">' + esc(d.resumen) + "</div></div>" +
-    '<div class="bento border-white/10">' + stepHead(2, "gauge", "Ritmos y esfuerzo por tramos", e.duracion_estimada ? badge(e.duracion_estimada, "#4FB6F0") : "") +
-    tramo("Salida", "play", e.salida) + tramo("Medio", "route", e.medio) + tramo("Cierre", "flag", e.cierre) + "</div>" +
-    '<div class="bento border-white/10">' + stepHead(3, "droplets", "Nutrición e hidratación", infoBtn("peri")) +
-    '<div class="meal"><div class="meal-h">' + ic("clock", "h-3.5 w-3.5") + "Pre-salida</div>" + g3(U(pre.carbohidratos_g, "g"), U(pre.sodio_mg, "mg"), U(pre.agua_ml, "ml"), "Carbohidratos", "Sodio", "Agua") + '<div class="meal-m">' + esc(pre.detalle) + "</div></div>" +
-    '<div class="meal"><div class="meal-h">' + ic("zap", "h-3.5 w-3.5") + "En carrera (por hora)</div>" + g3(U(car.carbohidratos_g_por_hora, "g"), U(car.sodio_mg_por_hora, "mg"), U(car.agua_ml_por_hora, "ml"), "Carbohidratos", "Sodio", "Agua") + '<div class="meal-m">' + esc(car.detalle) + "</div></div>" +
-    (tot.carbohidratos_g != null ? '<div class="meal"><div class="meal-h">' + ic("sigma", "h-3.5 w-3.5") + "Total de la carrera</div>" + g3(U(tot.carbohidratos_g, "g"), U(tot.sodio_mg, "mg"), U(tot.agua_ml, "ml"), "Carbohidratos", "Sodio", "Agua") + "</div>" : "") + "</div>" +
-    '<div class="bento border-white/10">' + stepHead(4, "flame", "Calentamiento y clave mental") + ul(r.calentamiento) +
-    '<div class="bento coachcard" style="margin:14px 0 0;padding:14px"><div class="mlabel" style="margin-bottom:6px">' + ic("brain", "h-4 w-4") + "Clave mental</div>" + esc(r.clave_mental) + "</div></div>";
-}
-async function genRace() {
-  const c = countdown(), plan = store.json(KEYS.plan), f = F;
-  raceErr = "";
-  if (store.get(KEYS.demo)) { store.set(KEYS.race, JSON.stringify(demoRace())); renderEvent(); return; }
-  raceLoading = true; renderEvent();
-  const prompt =
-    "Diseña la ESTRATEGIA DE CARRERA para hoy.\nEvento: " + (c ? c.nombre : (getEvent().nombre || "competición")) + "\nDeporte: " + f.sport + "\nObjetivo: " + (f.goal || "completar con buen ritmo") + "\nNivel: " + f.level + "\n" +
-    profileText() + "\n" + metricsText() + "\n" +
-    "Plan seguido: " + (plan ? JSON.stringify({ meta: plan._meta, resumen: plan.resumen_semanal, estrategia_nutricional: plan.estrategia_nutricional_semanal }) : "no disponible") + "\n" +
-    "Estima la duración de la prueba a partir del objetivo y el nivel, y calcula los gramos EXACTOS de carbohidratos, sodio (mg) y agua (ml) según el peso corporal y la duración (carbohidratos pre-salida 1-4 g/kg en la comida previa; en carrera 30-90 g/h según duración, 0 si dura menos de 60 min; sodio 300-700 mg/h; agua 400-800 ml/h según duración y calor). Respeta alergias e intolerancias. Indica el esfuerzo de cada tramo con zona Z1-Z5 y pulso.\n" +
-    "Devuelve SOLO un JSON con exactamente estas claves:\n" +
-    '"diagnostico_forma" (objeto: "semaforo" Óptimo|Moderado|Fatiga, "veredicto", "vfc", "sueno", "body_battery" (strings), "resumen"),\n' +
-    '"estrategia_ritmos" (objeto: "duracion_estimada" string, y "salida", "medio", "cierre" cada uno con "tramo", "ritmo", "esfuerzo", "indicacion"),\n' +
-    '"nutricion_hidratacion" (objeto: "pre_salida" {carbohidratos_g, sodio_mg, agua_ml (números), detalle}, "en_carrera" {carbohidratos_g_por_hora, sodio_mg_por_hora, agua_ml_por_hora (números), detalle}, "total_carrera" {carbohidratos_g, sodio_mg, agua_ml}),\n' +
-    '"calentamiento" (array de strings), "clave_mental" (string).';
-  try {
-    const r = await askJSON(prompt);
-    if (!r.diagnostico_forma || !r.estrategia_ritmos) throw new Error("Respuesta incompleta de la IA. Inténtalo de nuevo.");
-    store.set(KEYS.race, JSON.stringify(r));
-  } catch (e) { raceErr = netErr(e); }
-  raceLoading = false; renderEvent();
-}
-
-/* ---------- Plan semanal ---------- */
-let selectedDay = todayIdx(), planLoading = false, adaptLoading = false, adaptErr = "";
-const ul = (arr) => list(arr).length ? list(arr).map((x) => '<div class="li">' + ic("chevron-right", "h-4 w-4") + "<span>" + esc(x) + "</span></div>").join("") : '<div class="hint">—</div>';
-
-function macrosHTML(o) {
-  return '<div class="macros"><div><b class="num">' + n(o.kcal ?? o.kcal_diarias) + "</b><span>kcal</span></div><div><b class=\"num\">" + n(o.proteinas_g) + ' g</b><span>Prot.</span></div><div><b class="num">' +
-    n(o.carbohidratos_g) + ' g</b><span>Carb.</span></div><div><b class="num">' + n(o.grasas_g) + " g</b><span>Grasas</span></div></div>";
-}
-function mealHTML(label, ico, m) {
-  if (m == null || m === "") return "";
-  const head = '<div class="meal-h">' + ic(ico, "h-3.5 w-3.5") + label + "</div>";
-  if (typeof m === "string") return '<div class="meal">' + head + esc(m) + "</div>";
-  return '<div class="meal">' + head + "<div>" + esc(m.comida || "") + '</div><div class="meal-m num">' + n(m.kcal) + " kcal · P " + n(m.proteinas_g) + " g · C " + n(m.carbohidratos_g) + " g · G " + n(m.grasas_g) + " g</div></div>";
-}
-function sessionHTML(s) {
-  if (!s) return "";
-  if (!list(s.bloque_principal).length && !list(s.calentamiento).length)
-    return '<div class="bento border-white/10"><div class="card-h"><span class="t"><span class="tile">' + ic("bed-double", "h-4 w-4") + "</span>" + esc(s.tipo_sesion || "Descanso") + "</span>" + badge(s.intensidad || "Descanso", C.muted) + '</div><div class="hint" style="margin:0">Día de recuperación: prioriza sueño, hidratación y movilidad suave.</div></div>';
-  const tags = list(s.grupos_musculares_clave).map((g) => '<span class="tag">' + esc(g) + "</span>").join("");
-  const ex = list(s.bloque_principal).map((e) =>
-    '<div class="ex"><div class="ex-name">' + esc(e.ejercicio) + '</div><div class="ex-detail">' + esc(e.detalle) + "</div>" +
-    (e.zona_pulso_ritmo ? '<span class="zone num">' + esc(e.zona_pulso_ritmo) + "</span>" : "") + zoneBar(e.zona_pulso_ritmo) + "</div>").join("");
-  return '<div class="bento border-white/10"><div class="card-h"><span class="t"><span class="tile">' + ic("dumbbell", "h-4 w-4") + "</span>" + esc(s.tipo_sesion || "Sesión") + "</span></div>" +
-    '<div class="flex flex-wrap items-center justify-between gap-2" style="margin-bottom:12px">' + intensityMeter(s.intensidad) + '<span class="num text-sm text-slate-300 flex items-center gap-1">' + ic("clock", "h-4 w-4") + n(s.duracion_min) + " min</span></div>" + tags + "</div>" +
-    '<div class="bento border-white/10"><div class="card-h"><span class="t"><span class="tile sm mid">' + ic("flame", "h-4 w-4") + "</span>Calentamiento</span></div>" + ul(s.calentamiento) + "</div>" +
-    '<div class="bento border-white/10"><div class="card-h"><span class="t"><span class="tile sm">' + ic("zap", "h-4 w-4") + "</span>Bloque principal</span>" + infoBtn("dprog") + "</div>" + ex + "</div>" +
-    '<div class="bento border-white/10"><div class="card-h"><span class="t"><span class="tile sm ok">' + ic("wind", "h-4 w-4") + "</span>Vuelta a la calma</span></div>" + ul(s.vuelta_calma) + "</div>";
-}
-
-function renderPlan() {
-  const box = $("#planBox");
-  if (planLoading) { box.innerHTML = skelCards(3); return; }
-  const plan = store.json(KEYS.plan);
-  if (!plan || !Array.isArray(plan.dias)) { box.innerHTML = ""; return; }
-  const mt = plan._meta || {};
-  const meta = mt.sport ? esc(mt.sport) + " · " + esc(mt.days) + " d/sem · " + esc(mt.time) + " min" + (mt.fase ? " · " + esc(PHASE_SHORT[mt.fase - 1] || "") + " S" + esc(mt.semana) : "") : "";
-  const ne = plan.estrategia_nutricional_semanal || {};
-  const today = todayIdx();
-  const dayBtns = DAY_LETTERS.map((l, i) => {
-    const d = plan.dias[i];
-    const rest = d && !list(d.bloque_principal).length;
-    return '<button type="button" class="day' + (i === selectedDay ? " sel" : "") + (i === today ? " today" : "") + (rest ? " rest" : "") + '" data-day="' + i + '" aria-label="' + DAYS[i] + '">' + l + "</button>";
-  }).join("");
-  const d = plan.dias[selectedDay] || {};
-  const isToday = selectedDay === today;
-  const nut = d.nutricion_peri_entreno || {};
-
-  let html =
-    '<div class="bento border-white/10"><div class="card-h"><span class="t"><span class="tile">' + ic("layout-list", "h-4 w-4") + "</span>Resumen semanal</span>" + infoBtn("polar") + "</div><div style=\"font-size:14px;color:#D1D5DB\">" + esc(plan.resumen_semanal) + '</div><div class="hint num">' + meta + "</div></div>" +
-    '<div class="bento border-white/10"><div class="card-h"><span class="t"><span class="tile mid">' + ic("flame", "h-4 w-4") + "</span>Estrategia nutricional semanal</span><span class=\"hint\" style=\"margin:0\">media diaria</span></div>" + macrosHTML(ne) +
-    (ne.notas ? '<div class="hint" style="margin-top:12px">' + esc(ne.notas) + "</div>" : "") + "</div>" +
-    '<div class="lbl" style="margin-top:20px">' + ic("calendar-days", "h-3.5 w-3.5") + esc(DAYS[selectedDay]) + (isToday ? " · hoy" : "") + "</div>" +
-    '<div class="days">' + dayBtns + "</div>" + sessionHTML(d);
-  if (nut.pre_entreno || nut.post_entreno) {
-    html += '<div class="bento border-white/10"><div class="card-h"><span class="t"><span class="tile ok">' + ic("utensils", "h-4 w-4") + "</span>Nutrición peri-entreno</span>" + infoBtn("peri") + "</div>" + mealHTML("Pre entreno", "clock", nut.pre_entreno) + mealHTML("Post entreno", "refresh-cw", nut.post_entreno) + "</div>";
-  }
-  if (isToday) {
-    html += '<button class="btn btn-ghost active:scale-95' + (adaptLoading ? " loading" : "") + '" data-act="adapt" type="button"' + (adaptLoading ? " disabled" : "") + '><span class="spinner"></span>' + ic("wand-sparkles") + "<span>" + (adaptLoading ? "Recalculando…" : "Adaptar sesión de hoy según mis datos Garmin") + '</span></button><div class="toast err">' + esc(adaptErr) + "</div>";
-    if (adaptLoading) html += skelCards(2);
-    else { const a = store.json(KEYS.adapt); if (a && a.fecha === todayISO()) html += adaptHTML(a.resultado); }
-  }
-  box.innerHTML = html;
-}
-function adaptHTML(r) {
-  if (!r) return "";
-  const v = String(r.veredicto_ajuste || "");
-  const col = /reduc|baja|descans|suav|recuper|menos/i.test(v) ? C.mid : /aument|progres|sube|más/i.test(v) ? C.ok : C.accent;
-  return '<div class="bento coachcard"><div class="card-h"><span class="t"><span class="tile">' + ic("wand-sparkles", "h-4 w-4") + "</span>Ajuste de hoy</span>" + badge(v, col) + "</div>" +
-    '<div style="font-size:14px;color:#D1D5DB">' + esc(r.motivo_fisiologico) + "</div></div>" +
-    '<div class="lbl">' + ic("rotate-cw", "h-3.5 w-3.5") + "Sesión recalculada</div>" + sessionHTML(r.sesion_recalculada) +
-    (r.ajuste_nutricional_hoy ? adaptNutritionHTML(r.ajuste_nutricional_hoy) : "");
-}
-function adaptNutritionHTML(a) {
-  const head = '<div class="card-h"><span class="t"><span class="tile ok">' + ic("utensils", "h-4 w-4") + "</span>Ajuste nutricional de hoy</span>" + infoBtn("peri") + "</div>";
-  if (typeof a === "string") return '<div class="bento border-white/10">' + head + esc(a) + "</div>";
-  return '<div class="bento border-white/10">' + head +
-    macrosHTML({ kcal: a.kcal_diarias ?? a.kcal, proteinas_g: a.proteinas_g, carbohidratos_g: a.carbohidratos_g, grasas_g: a.grasas_g }) +
-    '<div style="height:12px"></div>' + mealHTML("Pre entreno", "clock", a.pre_entreno) + mealHTML("Post entreno", "refresh-cw", a.post_entreno) +
-    (a.notas ? '<div class="hint" style="margin-top:12px">' + esc(a.notas) + "</div>" : "") + "</div>";
-}
-
-$("#genBtn").addEventListener("click", async () => {
-  const btn = $("#genBtn"), label = $("#genLabel"), t = $("#genToast");
-  saveForm();
-  const f = F;
-  const prompt =
-    "Genera un PLAN SEMANAL completo de entrenamiento y nutrición.\n" +
-    "Deporte: " + f.sport + "\nObjetivo: " + (f.goal || "Mejorar forma general") + "\nNivel: " + f.level +
-    "\nDías de entrenamiento por semana: " + f.days + " (el resto, descanso o descanso activo)\nTiempo máximo por sesión: " + f.time + " minutos" +
-    "\nFase del mesociclo: " + PHASES[f.fase - 1] + " · Semana " + f.semana + " de 4 del bloque" +
-    "\nEvento objetivo: " + countdownText() + "\n\n" +
-    profileText() + "\n" + metricsText() + "\n" +
-    "Memoria permanente del atleta: " + (store.get(KEYS.memory) || "vacía") + "\n\n" +
-    "Aplica la fase y la semana del mesociclo a volumen e intensidad (distribución 80/20; la fase 4 o la semana 4 reduce el volumen un 30-40%; en Tapering baja el volumen manteniendo algo de intensidad). En \"zona_pulso_ritmo\" indica siempre la zona (Z1 a Z5) seguida de pulso y/o ritmo, o RPE en fuerza.\n" +
-    "Devuelve SOLO un JSON con exactamente estas claves:\n" +
-    '"resumen_semanal" (string),\n' +
-    '"estrategia_nutricional_semanal" (objeto con "kcal_diarias", "proteinas_g", "carbohidratos_g", "grasas_g" números y "notas" string),\n' +
-    '"dias" (array de exactamente 7 objetos, de Lunes a Domingo, cada uno con: "dia", "tipo_sesion", "intensidad" (Descanso, Muy baja, Baja, Moderada o Alta), "duracion_min" número, ' +
-    '"grupos_musculares_clave" (array de strings), "calentamiento" (array de strings), "bloque_principal" (array de objetos con "ejercicio", "detalle" y "zona_pulso_ritmo"), ' +
-    '"vuelta_calma" (array de strings), "nutricion_peri_entreno" (objeto con "pre_entreno" y "post_entreno", cada uno con "comida" string concreta, "kcal", "proteinas_g", "carbohidratos_g" y "grasas_g" números)).\n' +
-    "Los días de descanso llevan arrays vacíos y duracion_min 0. Respeta los días por semana indicados.";
-  setLoading(btn, true, label, "Generando plan…");
-  planLoading = true; renderPlan();
-  try {
-    const plan = await askJSON(prompt);
-    if (!Array.isArray(plan.dias) || !plan.dias.length) throw new Error("La IA no devolvió los días del plan. Inténtalo de nuevo.");
-    plan._meta = { sport: f.sport, goal: f.goal, level: f.level, days: f.days, time: f.time, fase: +f.fase, semana: +f.semana, at: new Date().toISOString() };
-    store.set(KEYS.plan, JSON.stringify(plan));
-    store.del(KEYS.adapt); store.del(KEYS.demo);
-    updateModeTag();
-    selectedDay = todayIdx();
-    toast(t, "Plan semanal generado");
-  } catch (e) {
-    toast(t, netErr(e), true);
-  } finally {
-    planLoading = false; renderPlan();
-    setLoading(btn, false, label, "Generar Plan Semanal");
-  }
-});
-
-async function adaptToday() {
-  const plan = store.json(KEYS.plan);
-  const hoy = plan?.dias?.[todayIdx()];
-  adaptErr = "";
-  if (!hoy) { adaptErr = "No hay plan para hoy."; renderPlan(); return; }
-  if (store.get(KEYS.demo)) {
-    store.set(KEYS.adapt, JSON.stringify({ fecha: todayISO(), resultado: {
-      veredicto_ajuste: "Mantener",
-      motivo_fisiologico: "Sueño de 7h 42m (score 85), Body Battery 81 y VFC de 63 ms equilibrada indican buena supercompensación; ejecuta la sesión prevista sin cambios.",
-      sesion_recalculada: hoy,
-      ajuste_nutricional_hoy: "Mantén las kcal y macros previstas; añade 300-500 ml de agua con electrolitos antes de la sesión."
-    } }));
-    renderPlan(); return;
-  }
-  adaptLoading = true; renderPlan();
-  const f = F;
-  const prompt =
-    "Recalcula ÚNICAMENTE la sesión y la nutrición de HOY (" + DAYS[todayIdx()] + ") según la recuperación real del atleta (sueño, Body Battery y VFC).\n\n" +
-    "Plan previsto para hoy: " + JSON.stringify(hoy) + "\nEstrategia nutricional semanal: " + JSON.stringify(plan.estrategia_nutricional_semanal || {}) + "\n" +
-    "Objetivo: " + (plan._meta?.goal || f.goal || "forma general") + "; deporte: " + (plan._meta?.sport || f.sport) + "; nivel: " + (plan._meta?.level || f.level) +
-    "; tiempo máximo: " + (plan._meta?.time || f.time) + " min; fase: " + PHASES[f.fase - 1] + ", semana " + f.semana + ".\n" +
-    profileText() + "\n" + metricsText() + "\n\n" +
-    "Devuelve SOLO un JSON con exactamente estas claves:\n" +
-    '"veredicto_ajuste" (string corto: Mantener, Reducir carga, Aumentar carga, Cambiar a recuperación...),\n' +
-    '"motivo_fisiologico" (string que cite VFC, sueño, Body Battery y pulso basal),\n' +
-    '"sesion_recalculada" (objeto con "tipo_sesion", "intensidad", "duracion_min", "grupos_musculares_clave" (array), "calentamiento" (array), "bloque_principal" (array de {"ejercicio","detalle","zona_pulso_ritmo"}) y "vuelta_calma" (array)),\n' +
-    '"ajuste_nutricional_hoy" (objeto con "kcal_diarias", "proteinas_g", "carbohidratos_g", "grasas_g", "pre_entreno" y "post_entreno" (cada uno con "comida", "kcal", "proteinas_g", "carbohidratos_g", "grasas_g") y "notas").';
-  try {
-    const resultado = await askJSON(prompt);
-    store.set(KEYS.adapt, JSON.stringify({ fecha: todayISO(), resultado }));
-  } catch (e) { adaptErr = netErr(e); }
-  adaptLoading = false; renderPlan();
-}
-
-/* ---------- Coach IA ---------- */
-let chatBusy = false, chatError = "";
-const getChat = () => { const h = store.json(KEYS.chat); return Array.isArray(h) ? h : []; };
-const saveChat = (h) => store.set(KEYS.chat, JSON.stringify(h.slice(-100)));
-
-function chatSystem() {
-  const plan = store.json(KEYS.plan);
-  const f = getForm();
-  return SYSTEM_EXPERT + "\n\n" +
-    "ERES EL COACH IA PERSONAL del atleta, en un chat móvil. Reglas de formato: responde SIEMPRE esquematizado en viñetas breves (empieza cada viñeta con «- », máximo 8 viñetas de menos de 20 palabras), con una primera línea en **negrita** como titular. Sin párrafos largos. Ve directo a la acción. No uses emojis.\n" +
-    "Especialidades: mesociclos, umbrales VT1/VT2, zonas FC/ritmo, VFC, Body Battery; cadenas cinéticas, ROM y readaptación de lesiones; nutrición periodizada. Si hay dolor agudo, mareos u otros síntomas preocupantes, recomienda consultar a un profesional sanitario.\n\n" +
-    "CONTROL DE LA APP: cuando el usuario te pida un cambio (o confirme uno que propones), añade AL FINAL de tu respuesta uno o varios bloques ocultos, cada uno en su línea, con este formato exacto y JSON válido en una sola línea:\n" +
-    '[ACCION: {"tipo":"actualizar_perfil","peso_kg":72,"edad":33,"altura_cm":178,"sexo":"Hombre","molestias_articulares":"texto","alergias_alimentarias":"texto"}]  (incluye solo los campos que cambian)\n' +
-    '[ACCION: {"tipo":"cambiar_mesociclo","fase":2,"semana":3}]  (fase 1=Base/Acumulación, 2=Carga/Intensificación, 3=Pico/Tapering, 4=Descarga/Supercompensación; semana 1-4)\n' +
-    '[ACCION: {"tipo":"cambiar_objetivo_fecha","fecha":"AAAA-MM-DD","nombre_evento":"texto"}]\n' +
-    '[ACCION: {"tipo":"modificar_dia_plan","dia":"Lunes","sesion":{"tipo_sesion":"","intensidad":"","duracion_min":0,"grupos_musculares_clave":[],"calentamiento":[],"bloque_principal":[{"ejercicio":"","detalle":"","zona_pulso_ritmo":""}],"vuelta_calma":[],"nutricion_peri_entreno":{"pre_entreno":{"comida":"","kcal":0,"proteinas_g":0,"carbohidratos_g":0,"grasas_g":0},"post_entreno":{"comida":"","kcal":0,"proteinas_g":0,"carbohidratos_g":0,"grasas_g":0}}}}]  (dia de Lunes a Domingo; sesion con la sesión completa nueva del día)\n' +
-    '[ACCION: {"tipo":"guardar_memoria","memoria":"texto completo y actualizado en viñetas"}]  (memoria permanente: incluye lo ya guardado más lo nuevo; úsalo cuando el usuario comparta datos duraderos como objetivos, lesiones, preferencias o restricciones, o te pida recordar algo)\n' +
-    "Los bloques son invisibles para el usuario: nunca los menciones ni los expliques, y no afirmes haber cambiado algo en la app si no incluyes su bloque. No uses bloques si no hay un cambio real que aplicar.\n\n" +
-    "CONTEXTO ACTUAL (hoy es " + DAYS[todayIdx()] + " " + todayISO() + "):\n" +
-    "- MEMORIA PERMANENTE (coach_athlete_memory): " + (store.get(KEYS.memory) || "vacía") + "\n" +
-    "- PERFIL (user_profile): " + JSON.stringify(getProfile()) + "\n" +
-    "- GARMIN (garmin_data): " + JSON.stringify(store.json(KEYS.data) || "no disponible") + "\n" +
-    "- PLAN SEMANAL (weekly_plan): " + JSON.stringify(plan || "sin plan generado") + "\n" +
-    "- MESOCICLO: " + PHASES[f.fase - 1] + ", semana " + f.semana + " de 4. Deporte: " + f.sport + "; objetivo: " + (f.goal || "no indicado") + "; nivel: " + f.level + "; " + f.days + " días/semana; " + f.time + " min/sesión.\n" +
-    "- CUENTA ATRÁS: " + countdownText();
-}
-
-function parseActions(text) {
-  const acts = [];
-  let out = "", i = 0;
-  while (i < text.length) {
-    const s = text.indexOf("[ACCION", i);
-    if (s < 0) { out += text.slice(i); break; }
-    out += text.slice(i, s);
-    const b = text.indexOf("{", s);
-    if (b < 0) { i = text.length; break; }
-    let depth = 0, inStr = false, esc2 = false, e = -1;
-    for (let k = b; k < text.length; k++) {
-      const ch = text[k];
-      if (inStr) { if (esc2) esc2 = false; else if (ch === "\\") esc2 = true; else if (ch === '"') inStr = false; }
-      else if (ch === '"') inStr = true;
-      else if (ch === "{") depth++;
-      else if (ch === "}") { depth--; if (depth === 0) { e = k; break; } }
-    }
-    if (e < 0) { i = text.length; break; }
-    try { acts.push(JSON.parse(text.slice(b, e + 1))); } catch {}
-    const close = text.indexOf("]", e);
-    i = close >= 0 ? close + 1 : e + 1;
-  }
-  return { clean: out.replace(/\n{3,}/g, "\n\n").trim(), acts };
-}
-function parsePhase(v) {
-  if (v == null) return null;
-  if (/^\s*[1-4]\b/.test(String(v))) return parseInt(v, 10);
-  const s = norm(v);
-  if (s.includes("base") || s.includes("acumul")) return 1;
-  if (s.includes("carga") || s.includes("intensif")) return 2;
-  if (s.includes("pico") || s.includes("taper") || s.includes("puesta")) return 3;
-  if (s.includes("descarga") || s.includes("supercomp")) return 4;
-  return null;
-}
-const dayIndex = (name) => ["lun", "mar", "mie", "jue", "vie", "sab", "dom"].indexOf(norm(name).slice(0, 3));
-
-function runAction(a) {
-  if (!a || typeof a !== "object") return null;
-  switch (a.tipo) {
-    case "actualizar_perfil": {
-      const p = getProfile(), ch = [];
-      const map = { peso_kg: ["peso_kg", "peso"], edad: ["edad"], altura_cm: ["altura_cm", "altura"], sexo: ["sexo"], molestias_articulares: ["molestias_articulares", "molestias"], alergias_alimentarias: ["alergias_alimentarias", "alergias"] };
-      Object.entries(map).forEach(([k, alts]) => {
-        const src = alts.find((x) => a[x] != null && a[x] !== "");
-        if (src) { p[k] = String(a[src]); ch.push(k.replace(/_/g, " ").replace(" kg", "").replace(" cm", "") + ": " + a[src]); }
-      });
-      if (!ch.length) return null;
-      store.set(KEYS.profile, JSON.stringify(p));
-      return "Perfil actualizado · " + ch.join(" · ");
-    }
-    case "cambiar_mesociclo": {
-      const f = getForm(), ch = [];
-      const fase = parsePhase(a.fase), sem = parseInt(a.semana, 10);
-      if (fase) { f.fase = String(fase); ch.push(PHASE_SHORT[fase - 1]); }
-      if (sem >= 1 && sem <= 4) { f.semana = String(sem); ch.push("Semana " + sem); }
-      if (!ch.length) return null;
-      store.set(KEYS.form, JSON.stringify(f));
-      return "Mesociclo actualizado · " + ch.join(" · ");
-    }
-    case "cambiar_objetivo_fecha": {
-      const e = getEvent(), ch = [];
-      if (typeof a.fecha === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha)) { e.fecha = a.fecha; ch.push(a.fecha); }
-      const nm = a.nombre_evento || a.nombre;
-      if (nm) { e.nombre = String(nm); ch.push(nm); }
-      if (!ch.length) return null;
-      store.set(KEYS.event, JSON.stringify(e));
-      store.del(KEYS.race);
-      return "Objetivo actualizado · " + ch.join(" · ");
-    }
-    case "modificar_dia_plan": {
-      const plan = store.json(KEYS.plan), i = dayIndex(a.dia);
-      if (!plan || !Array.isArray(plan.dias) || i < 0) return null;
-      let ses = a.sesion && typeof a.sesion === "object" ? a.sesion : null;
-      if (!ses) { ses = { ...a }; delete ses.tipo; delete ses.dia; }
-      if (!Object.keys(ses).length) return null;
-      plan.dias[i] = { ...(plan.dias[i] || {}), ...ses, dia: DAYS[i] };
-      store.set(KEYS.plan, JSON.stringify(plan));
-      if (i === todayIdx()) store.del(KEYS.adapt);
-      selectedDay = i;
-      return DAYS[i] + " modificado en tu plan";
-    }
-    case "guardar_memoria": {
-      const cur = store.get(KEYS.memory) || "";
-      let next = cur;
-      if (typeof a.memoria === "string" && a.memoria.trim()) next = a.memoria.trim();
-      else if (typeof a["añadir"] === "string" && a["añadir"].trim()) next = (cur ? cur + "\n" : "") + a["añadir"].trim();
-      if (next === cur) return null;
-      store.set(KEYS.memory, next.slice(0, 6000));
-      return "Memoria del atleta actualizada";
-    }
-  }
-  return null;
-}
-
-function formatChat(text) {
-  let html = "", open = false;
-  const inline = (s) => s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-  esc(text).split("\n").forEach((raw) => {
-    const l = raw.trim();
-    const m = l.match(/^([-•*])\s+(.*)$/);
-    if (m) { if (!open) { html += "<ul>"; open = true; } html += "<li>" + inline(m[2]) + "</li>"; }
-    else { if (open) { html += "</ul>"; open = false; } if (l) html += "<p>" + inline(l) + "</p>"; }
-  });
-  return html + (open ? "</ul>" : "");
-}
-const WELCOME = "**Soy tu Coach IA**\n- Analizo tu VFC, sueño y Body Battery\n- Adapto entrenos, macros y molestias\n- Puedo cambiar tu plan, perfil y objetivo\n- Recuerdo lo importante de ti";
-function renderChat() {
-  const h = getChat();
-  let html = h.length ? "" : '<div class="msg bot">' + formatChat(WELCOME) + "</div>";
-  h.forEach((m) => {
-    html += '<div class="msg ' + (m.role === "user" ? "user" : "bot") + '">' + (m.role === "user" ? "<p>" + esc(m.text).replace(/\n/g, "<br>") + "</p>" : formatChat(m.text)) + "</div>";
-    if (m.acts && m.acts.length) html += '<div class="acts">' + m.acts.map((x) => '<div class="act-ok">' + ic("check-circle-2", "h-4 w-4") + "<span>" + esc(x) + "</span></div>").join("") + "</div>";
-  });
-  if (chatBusy) html += '<div class="msg bot typing"><span></span><span></span><span></span></div>';
-  if (chatError) html += '<div class="msg bot" style="border-color:rgba(255,61,0,.5);color:#FF6B3D"><p>' + esc(chatError) + "</p></div>";
-  $("#chat").innerHTML = html;
-}
-function scrollChat() { requestAnimationFrame(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" })); }
-function demoReply() {
-  const d = store.json(KEYS.data) || {};
-  return "**Estado de hoy: listo para entrenar**\n- Sueño: " + (d.sueno?.duracion_texto || "–") + " (score " + (d.sueno?.puntuacion ?? "–") + ")\n- Body Battery: " + (d.body_battery ?? "–") + "/100\n- VFC: " + (d.vfc?.promedio ?? "–") + " ms, equilibrada\n- Puedes hacer la sesión prevista sin recortes\n- Sal del Modo Demo para conversar con tu coach de verdad";
-}
-async function sendChat(text) {
-  text = String(text || "").trim();
-  if (!text || chatBusy) return;
-  chatError = "";
-  const hist = getChat();
-  hist.push({ role: "user", text, t: Date.now() });
-  saveChat(hist);
-  $("#chatInput").value = ""; autoGrow();
-  if (store.get(KEYS.demo)) { hist.push({ role: "model", text: demoReply(), t: Date.now() }); saveChat(hist); renderChat(); scrollChat(); return; }
-  chatBusy = true; $("#sendBtn").disabled = true;
-  renderChat(); scrollChat();
-  try {
-    const recent = hist.slice(-20);
-    while (recent.length && recent[0].role !== "user") recent.shift();
-    const raw = await callGemini({
-      system: chatSystem(), json: false, temperature: 0.7, maxTokens: 8192,
-      contents: recent.map((m) => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: m.text }] }))
-    });
-    const { clean, acts } = parseActions(raw);
-    const done = acts.map(runAction).filter(Boolean);
-    const h2 = getChat();
-    h2.push({ role: "model", text: clean || (done.length ? "Hecho." : "…"), acts: done, t: Date.now() });
-    saveChat(h2);
-    if (done.length) refreshAll();
-  } catch (e) {
-    const h2 = getChat();
-    if (h2.length && h2[h2.length - 1].role === "user") { h2.pop(); saveChat(h2); }
-    chatError = netErr(e);
-    $("#chatInput").value = text;
-  } finally {
-    chatBusy = false; $("#sendBtn").disabled = false;
-    renderChat(); scrollChat();
-  }
-}
-function autoGrow() {
-  const el = $("#chatInput");
-  el.style.height = "auto";
-  el.style.height = Math.min(el.scrollHeight, 120) + "px";
-  layout();
-}
-$("#chatInput").addEventListener("input", autoGrow);
-$("#chatInput").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) { e.preventDefault(); sendChat($("#chatInput").value); }
-});
-$("#sendBtn").addEventListener("click", () => sendChat($("#chatInput").value));
-$$("#qchips .chip").forEach((c) => c.addEventListener("click", () => sendChat(c.dataset.q)));
-
-function openMemory() {
-  openModal(modalHead("brain", "Memoria del atleta") +
-    '<div class="hint" style="margin:0 0 12px">Lo que el coach recuerda siempre de ti. Puedes editarlo; se guarda solo en este dispositivo.</div>' +
-    '<textarea class="input" id="memText" style="min-height:190px" placeholder="Aún no hay nada guardado. El coach añadirá aquí lo importante, o escríbelo tú.">' + esc(store.get(KEYS.memory) || "") + "</textarea>" +
-    '<button class="btn btn-primary active:scale-95" data-act="saveMemory" type="button">' + ic("save") + "Guardar memoria</button>" +
-    '<button class="btn btn-danger active:scale-95" data-act="clearMemory" type="button">' + ic("trash-2") + "Borrar memoria</button>");
-}
-
-/* ---------- Acciones delegadas ---------- */
-document.addEventListener("click", (e) => {
-  const info = e.target.closest("[data-info]");
-  if (info) { e.preventDefault(); e.stopPropagation(); openInfo(info.dataset.info); return; }
-  const day = e.target.closest("[data-day]");
-  if (day) { selectedDay = +day.dataset.day; renderPlan(); return; }
-  const sg = e.target.closest("[data-seg]");
-  if (sg) { F[sg.dataset.seg] = sg.dataset.val; saveForm(); renderForm(); renderEvent(); return; }
-  const a = e.target.closest("[data-act]");
-  if (!a) return;
-  switch (a.dataset.act) {
-    case "close": closeModal(); break;
-    case "simRace": raceSim = !raceSim; renderEvent(); break;
-    case "applyPhase": F.fase = String(idealPhase(countdown())); saveForm(); renderForm(); renderEvent(); break;
-    case "genRace": genRace(); break;
-    case "adapt": adaptToday(); break;
-    case "memory": openMemory(); break;
-    case "saveMemory": store.set(KEYS.memory, $("#memText").value.trim()); closeModal(); break;
-    case "clearMemory": if (confirm("¿Borrar toda la memoria del atleta?")) { store.del(KEYS.memory); closeModal(); } break;
-    case "newchat":
-      if (confirm("¿Empezar una charla nueva? La memoria del atleta se conserva.")) { store.del(KEYS.chat); chatError = ""; renderChat(); window.scrollTo(0, 0); }
-      break;
-  }
-});
-
-/* ---------- Inicio ---------- */
-function refreshAll() {
-  loadSettings(); loadForm();
-  renderMetrics(); renderEvent(); renderPlan(); renderChat();
-}
-(function init() {
-  refreshAll(); updateLastSync(); updateModeTag(); icons(); layout();
-  const hash = location.hash.replace("#", "");
-  const hasAny = store.get(KEYS.email) || store.get(KEYS.demo);
-  showTab(["plan", "coach", "metricas", "ajustes"].includes(hash) ? hash : (hasAny ? "plan" : "ajustes"));
-  window.addEventListener("load", () => { icons(); layout(); animateRings(); });
-})();
+loadAll();
+const hash = location.hash.replace("#", "");
+showTab(["hoy", "metricas", "ajustes"].includes(hash) ? hash : "hoy");
 </script>
 </body>
 </html>
