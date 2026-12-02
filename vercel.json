@@ -2,10 +2,14 @@
   "functions": {
     "api/garmin.py": {
       "maxDuration": 30
+    },
+    "api/coach.py": {
+      "maxDuration": 30
     }
   },
   "rewrites": [
     { "source": "/api/garmin", "destination": "/api/garmin.py" },
+    { "source": "/api/coach", "destination": "/api/coach.py" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
