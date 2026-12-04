@@ -64,6 +64,15 @@ select.field option{background:#0B132B;color:#EAF0FF}
 .tb.on{color:#fff;background:linear-gradient(135deg,rgba(56,189,248,.35),rgba(129,140,248,.35))}
 .fb.sel{border-color:var(--ok);color:#6ee7b7;background:rgba(52,211,153,.12)}
 @media(prefers-reduced-motion:reduce){.ring,.spin{transition:none;animation:none}}
+.tut-pill{flex:1;min-width:0;border-radius:999px;padding:.4rem .2rem;font-size:.65rem;font-weight:700;color:var(--dim);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);transition:all .2s}
+.tut-pill.on{color:#06101f;background:linear-gradient(90deg,#38BDF8,#818CF8);border-color:transparent}
+.tut-pill.done{color:#fff;background:rgba(56,189,248,.2)}
+.tut-bar{height:3px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.tut-bar i{display:block;height:100%;background:linear-gradient(90deg,#38BDF8,#818CF8);transition:width .35s}
+.tut-ico{width:64px;height:64px;border-radius:20px;display:grid;place-items:center;background:linear-gradient(135deg,rgba(56,189,248,.3),rgba(129,140,248,.3));border:1px solid rgba(255,255,255,.18);box-shadow:0 0 30px -6px rgba(56,189,248,.55)}
+.tut-card{animation:tutin .3s ease both}
+@keyframes tutin{from{opacity:0;transform:translateX(12px)}}
+@media(prefers-reduced-motion:reduce){.tut-card{animation:none}}
 </style>
 </head>
 <body class="antialiased">
@@ -180,6 +189,7 @@ select.field option{background:#0B132B;color:#EAF0FF}
 <p class="lbl">Preferencias guardadas por el Coach IA</p>
 <p id="prefs" class="text-sm mt-2 leading-relaxed text-slate-200">Aún no hay preferencias. Cuéntale a tu coach tus lesiones, horarios o material.</p>
 </div>
+<button id="btnHelp" class="btn btn-ghost mt-3">Ver guía de la app</button>
 <button id="btnOut" class="btn btn-ghost mt-3 !text-slate-300">Cerrar sesión</button>
 </section>
 </main>
@@ -193,6 +203,20 @@ select.field option{background:#0B132B;color:#EAF0FF}
 </div>
 </nav>
 
+<button id="helpFab" class="hidden fixed z-30 grid place-items-center h-9 w-9 rounded-full bg-white/10 border border-white/15 backdrop-blur-md text-sm font-bold text-slate-200 hover:bg-white/20 active:scale-90 transition" style="top:calc(env(safe-area-inset-top) + 12px);right:16px" aria-label="Ayuda / Guía">?</button>
+<div id="tut" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" role="dialog" aria-modal="true" aria-label="Guía de la app">
+<div class="w-full max-w-md rounded-[28px] border border-white/15 bg-slate-900/90 backdrop-blur-xl p-5 shadow-2xl" style="max-height:calc(100dvh - 32px);overflow-y:auto">
+<div class="flex items-center justify-between mb-3"><p class="lbl">Guía rápida · <span id="tutN">1</span>/5</p><button id="tutX" class="text-xs font-semibold text-slate-400 hover:text-white">Cerrar</button></div>
+<div class="tut-bar mb-3"><i id="tutBar" style="width:20%"></i></div>
+<div id="tutPills" class="flex gap-1.5 mb-5"></div>
+<div id="tutCard" class="tut-card min-h-[250px]"></div>
+<div class="grid grid-cols-3 gap-2 mt-5">
+<button id="tutSkip" class="btn btn-ghost !px-2 !py-2.5 text-sm">Omitir</button>
+<button id="tutPrev" class="btn btn-ghost !px-2 !py-2.5 text-sm">Anterior</button>
+<button id="tutNext" class="btn btn-grad !px-2 !py-2.5 text-sm">Siguiente</button>
+</div>
+</div>
+</div>
 <script>
 const $=id=>document.getElementById(id);
 const TABS=["hoy","met","chat","set"];
@@ -245,7 +269,8 @@ $("boot").classList.add("hidden");
 $("auth").classList.toggle("hidden",on);
 $("app").classList.toggle("hidden",!on);
 $("nav").classList.toggle("hidden",!on);
-if(on){let t="hoy";try{t=sessionStorage.getItem("gc_tab")||"hoy"}catch(e){}show(TABS.includes(t)?t:"hoy")}}
+$("helpFab").classList.toggle("hidden",!on);
+if(on){let t="hoy";try{t=sessionStorage.getItem("gc_tab")||"hoy"}catch(e){}show(TABS.includes(t)?t:"hoy");maybeTutorial()}}
 function say(el,msg,ok){el.textContent=msg;el.style.color=ok?"#6ee7b7":"#fca5a5"}
 async function auth(kind){
 const email=$("aEmail").value.trim(),password=$("aPass").value;
@@ -420,6 +445,46 @@ $("chatForm").onsubmit=e=>{e.preventDefault();ask($("chatIn").value)};
 document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>ask(b.textContent));
 document.querySelectorAll(".fb").forEach(b=>b.onclick=()=>sendFb(b.dataset.fb));
 document.querySelectorAll(".tb").forEach(b=>b.onclick=()=>show(b.dataset.tab));
+const IC=p=>'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+p+'</svg>';
+const STEPS=[
+{pill:"Garmin",title:"Conectar Garmin",tab:"set",icon:IC('<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'),
+b:["En Ajustes escribe tu email y contraseña de Garmin Connect y pulsa Guardar y Conectar.","Tu reloj aporta sueño, VFC, Body Battery, pulso en reposo y tus últimas 5 actividades."]},
+{pill:"Rutina",title:"Tu Rutina Hoy",tab:"hoy",icon:IC('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'),
+b:["Elige deporte, objetivo, nivel y minutos.","Pulsa Sincronizar y Crear Rutina: usamos tu sueño y VFC de hoy.","Sin reloj a mano: prueba el Modo Demo."]},
+{pill:"Métricas",title:"Métricas y Evolución",tab:"met",icon:IC('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),
+b:["Los anillos muestran tu recuperación: sueño, Body Battery, VFC y pulso.","El gráfico de 14 días enseña tu tendencia.","Marca Fácil, Normal o Duro y tus próximas rutinas se ajustan."]},
+{pill:"Coach IA",title:"Coach IA Activo",tab:"chat",icon:IC('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>'),
+b:["Pídele cambios por chat: baja la intensidad hoy, hazlo más corto.","Responde con botones tipo test cuando te pregunta.","Recuerda tus lesiones, horarios y material automáticamente."]},
+{pill:"Instalar",title:"Instalar App",tab:"hoy",icon:IC('<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M12 8v6m-3-3 3 3 3-3"/>'),
+b:["Android (Chrome): menú ⋮ y Instalar aplicación.","iPhone (Safari): Compartir y Añadir a pantalla de inicio.","Se abrirá a pantalla completa, como una app nativa."]}];
+let tutI=0;
+function tutRender(){
+const s=STEPS[tutI];
+$("tutN").textContent=tutI+1;
+$("tutBar").style.width=((tutI+1)/STEPS.length*100)+"%";
+$("tutPills").innerHTML=STEPS.map((x,i)=>'<button class="tut-pill '+(i===tutI?"on":i<tutI?"done":"")+'" data-i="'+i+'">'+esc(x.pill)+"</button>").join("");
+const c=$("tutCard");
+c.style.animation="none";void c.offsetWidth;c.style.animation="";
+c.innerHTML='<div class="tut-ico">'+s.icon+'</div><h3 class="text-xl font-bold mt-4">'+esc(s.title)+'</h3><ul class="mt-3 space-y-2 text-sm text-slate-200">'+s.b.map(x=>'<li class="flex gap-2"><span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400"></span><span>'+esc(x)+"</span></li>").join("")+'</ul><button id="tutGo" class="btn btn-ghost mt-4 !py-2.5 text-sm">Ver esta pantalla</button>';
+$("tutGo").onclick=()=>{tutClose();show(s.tab)};
+$("tutPrev").disabled=tutI===0;
+$("tutNext").textContent=tutI===STEPS.length-1?"Empezar":"Siguiente"}
+function tutOpen(i){tutI=i||0;tutRender();$("tut").classList.remove("hidden");document.body.style.overflow="hidden"}
+function tutClose(){
+try{localStorage.setItem("tutorial_seen","true")}catch(e){}
+$("tut").classList.add("hidden");document.body.style.overflow=""}
+function maybeTutorial(){
+let seen=null;try{seen=localStorage.getItem("tutorial_seen")}catch(e){}
+if(!seen)tutOpen(0)}
+$("helpFab").onclick=()=>tutOpen(0);
+$("btnHelp").onclick=()=>tutOpen(0);
+$("tutSkip").onclick=tutClose;
+$("tutX").onclick=tutClose;
+$("tutPrev").onclick=()=>{if(tutI>0){tutI--;tutRender()}};
+$("tutNext").onclick=()=>{if(tutI<STEPS.length-1){tutI++;tutRender()}else tutClose()};
+$("tutPills").onclick=e=>{const b=e.target.closest("[data-i]");if(b){tutI=+b.dataset.i;tutRender()}};
+$("tut").addEventListener("click",e=>{if(e.target===$("tut"))tutClose()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("tut").classList.contains("hidden"))tutClose()});
 init();
 </script>
 </body>
