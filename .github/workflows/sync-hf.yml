@@ -1,19 +1,14 @@
-name: Sync to Hugging Face Space
+name: Sync HF
 on:
   push:
-    branches: [main]
+    branches: [hf-space]
   workflow_dispatch:
-
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: hf-space
           fetch-depth: 0
-          lfs: true
-      - name: Push to Hugging Face
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          git push --force https://Bja1234:$HF_TOKEN@huggingface.co/spaces/Bja1234/garmin-coach main
+      - run: git push --force https://Bja1234:${{ secrets.HF_TOKEN }}@huggingface.co/spaces/Bja1234/garmin-coach hf-space:main
