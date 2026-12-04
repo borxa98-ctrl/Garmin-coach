@@ -4,181 +4,200 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Garmin AI Coach</title>
-<meta name="theme-color" content="#0b111a">
+<meta name="theme-color" content="#0B132B">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="AI Coach">
+<meta name="apple-mobile-web-app-title" content="Coach IA">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&display=swap">
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <style>
-:root{--bg:#0b111a;--card:#151f2e;--line:#22304a;--blue:#007cc3;--green:#10b981}
+:root{--bg:#0B132B;--sky:#38BDF8;--ind:#818CF8;--dim:#93A1C4;--ok:#34d399}
 html,body{background:var(--bg);-webkit-tap-highlight-color:transparent}
-body{padding-top:env(safe-area-inset-top);padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+body{font-family:Manrope,system-ui,sans-serif;color:#EAF0FF;padding-top:env(safe-area-inset-top);padding-bottom:calc(76px + env(safe-area-inset-bottom));min-height:100vh}
+body::before,body::after{content:"";position:fixed;border-radius:50%;filter:blur(80px);pointer-events:none;z-index:0}
+body::before{width:340px;height:340px;top:-110px;right:-120px;background:rgba(129,140,248,.34)}
+body::after{width:320px;height:320px;bottom:60px;left:-140px;background:rgba(56,189,248,.2)}
+#app,#auth{position:relative;z-index:1}
 nav{padding-bottom:env(safe-area-inset-bottom)}
-input,select,button,textarea{font-size:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:1rem}
-.field{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:.75rem;padding:.75rem 1rem;color:#e2e8f0;outline:none}
-.field:focus{border-color:var(--blue)}
-.btn{border-radius:.75rem;font-weight:600;padding:.8rem 1rem;transition:transform .1s}
+input,select,button,textarea{font-size:16px;font-family:inherit}
+.glass{background:rgba(255,255,255,.05);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.1);border-radius:1.5rem;box-shadow:0 18px 40px -26px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.07)}
+.field{width:100%;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:1rem;padding:.8rem 1rem;color:#EAF0FF;outline:none;transition:border-color .2s,background .2s}
+.field:focus{border-color:var(--sky);background:rgba(255,255,255,.08)}
+select.field option{background:#0B132B;color:#EAF0FF}
+.btn{border-radius:999px;font-weight:700;padding:.85rem 1.1rem;transition:transform .12s,opacity .2s,background .2s;cursor:pointer}
 .btn:active{transform:scale(.96)}
-.btn-blue{background:var(--blue);color:#fff;width:100%}
-.btn-ghost{background:var(--card);border:1px solid var(--line);color:#e2e8f0;width:100%}
 .btn:disabled{opacity:.5}
-.lbl{font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;color:#7b8ba5}
-.md h2{font-size:1rem;font-weight:700;color:var(--green);margin:1.1rem 0 .4rem}
+.btn-grad{background:linear-gradient(90deg,#38BDF8,#818CF8);color:#06101f;width:100%;box-shadow:0 12px 28px -12px rgba(56,189,248,.7)}
+.btn-ghost{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:#EAF0FF;width:100%}
+.btn-ghost:hover{background:rgba(255,255,255,.1)}
+.lbl{font-size:.72rem;font-weight:600;letter-spacing:.06em;color:var(--dim)}
+.num{font-variant-numeric:tabular-nums}
+.big{font-weight:200;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.grad-text{background:linear-gradient(90deg,#38BDF8,#818CF8);-webkit-background-clip:text;background-clip:text;color:transparent}
+.md h2{font-size:1rem;font-weight:700;margin:1.1rem 0 .4rem;background:linear-gradient(90deg,#38BDF8,#818CF8);-webkit-background-clip:text;background-clip:text;color:transparent;display:inline-block}
 .md h2:first-child{margin-top:0}
 .md ul{list-style:disc;padding-left:1.2rem;margin:.3rem 0}
 .md ul ul{list-style:circle}
 .md p{margin:.4rem 0}
-.md blockquote{border-left:3px solid var(--blue);padding-left:.7rem;color:#94a3b8;margin:.6rem 0}
-.md strong{color:#f1f5f9}
-.ring{transform:rotate(-90deg);transition:stroke-dashoffset .8s ease}
+.md blockquote{border-left:3px solid var(--ind);padding-left:.7rem;color:var(--dim);margin:.6rem 0}
+.md strong{color:#fff}
+.ring{transform:rotate(-90deg);transform-origin:50% 50%;transition:stroke-dashoffset .9s cubic-bezier(.2,.7,.2,1)}
+.glow{filter:drop-shadow(0 0 6px rgba(56,189,248,.5))}
 .spin{animation:sp 1s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
-.eye{position:absolute;right:.35rem;top:50%;transform:translateY(-50%);padding:.55rem;color:#7b8ba5}
-.bubble-u{background:var(--blue);color:#fff;border-radius:1rem 1rem .25rem 1rem}
-.bubble-a{background:var(--card);border:1px solid var(--line);border-radius:1rem 1rem 1rem .25rem}
-.tb{color:#7b8ba5}
-.tb.on{color:var(--blue)}
-.tb.on .dot{background:var(--blue)}
-.dot{width:1.5rem;height:3px;border-radius:2px;background:transparent;margin:0 auto .35rem}
+.eye{position:absolute;right:.35rem;top:50%;transform:translateY(-50%);padding:.55rem;color:var(--dim)}
+.eye:hover{color:#fff}
+.bubble-u{background:linear-gradient(135deg,#38BDF8,#818CF8);color:#06101f;font-weight:600;border-radius:1.25rem 1.25rem .35rem 1.25rem}
+.bubble-a{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:1.25rem 1.25rem 1.25rem .35rem}
+.badge-ok{display:inline-flex;align-items:center;gap:.35rem;background:rgba(52,211,153,.16);color:#6ee7b7;border:1px solid rgba(52,211,153,.4);border-radius:999px;padding:.2rem .65rem;font-size:.72rem;font-weight:700}
+.badge-soft{display:inline-flex;align-items:center;gap:.35rem;color:var(--dim);font-size:.72rem;font-weight:600}
+.tb{color:var(--dim);transition:color .2s,background .2s,transform .12s;border-radius:999px}
+.tb:active{transform:scale(.93)}
+.tb.on{color:#fff;background:linear-gradient(135deg,rgba(56,189,248,.35),rgba(129,140,248,.35))}
+.fb.sel{border-color:var(--ok);color:#6ee7b7;background:rgba(52,211,153,.12)}
+@media(prefers-reduced-motion:reduce){.ring,.spin{transition:none;animation:none}}
 </style>
 </head>
-<body class="text-slate-100 font-sans antialiased min-h-screen">
-<div id="boot" class="flex items-center justify-center h-screen text-slate-400">Cargando...</div>
+<body class="antialiased">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="ng" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38BDF8"/><stop offset="1" stop-color="#818CF8"/></linearGradient></defs></svg>
+<div id="boot" class="relative z-[1] flex items-center justify-center h-screen text-slate-400">Cargando...</div>
 
-<section id="auth" class="hidden max-w-md mx-auto px-5 pt-16">
-<h1 class="text-3xl font-bold"><span class="text-[#007cc3]">Garmin</span> AI Coach</h1>
-<p class="text-slate-400 mt-1 mb-8">Tu entrenador personal con IA.</p>
-<div class="space-y-3">
+<section id="auth" class="hidden max-w-md mx-auto px-5 pt-20">
+<h1 class="text-4xl font-light">Garmin <span class="font-bold grad-text">AI Coach</span></h1>
+<p class="mt-2 mb-8" style="color:var(--dim)">Tu entrenador personal con IA.</p>
+<div class="glass p-5 space-y-3">
 <input id="aEmail" type="email" autocomplete="email" placeholder="Email" class="field">
 <input id="aPass" type="password" data-eye autocomplete="current-password" placeholder="Contraseña (mín. 6)" class="field">
-<button id="aLogin" class="btn btn-blue">Entrar</button>
+<button id="aLogin" class="btn btn-grad">Entrar</button>
 <button id="aSignup" class="btn btn-ghost">Registro</button>
 <p id="aMsg" class="text-sm text-center min-h-[1.25rem]"></p>
 </div>
 </section>
 
-<main id="app" class="hidden max-w-md mx-auto px-4 pt-5">
+<main id="app" class="hidden max-w-md mx-auto px-4 pt-6">
 <section id="tab-hoy">
-<h2 class="text-xl font-bold mb-3">Hoy</h2>
+<p class="lbl" id="today"></p>
+<h2 class="text-[28px] font-light mt-1 mb-4">Hoy</h2>
+<div class="glass p-4">
 <div class="grid grid-cols-2 gap-3">
 <label class="lbl">Deporte
-<select id="sport" class="field mt-1 normal-case tracking-normal">
-<option>Running</option><option>Ciclismo</option><option>Natación</option><option>Fuerza</option><option>Triatlón</option><option>Senderismo</option>
-</select></label>
+<select id="sport" class="field mt-1 text-sm font-medium"><option>Running</option><option>Ciclismo</option><option>Natación</option><option>Fuerza</option><option>Triatlón</option><option>Senderismo</option></select></label>
 <label class="lbl">Objetivo
-<select id="goal" class="field mt-1 normal-case tracking-normal">
-<option>Mejorar resistencia</option><option>Ganar velocidad</option><option>Perder grasa</option><option>Ganar fuerza</option><option>Preparar competición</option><option>Recuperación activa</option>
-</select></label>
+<select id="goal" class="field mt-1 text-sm font-medium"><option>Mejorar resistencia</option><option>Ganar velocidad</option><option>Perder grasa</option><option>Ganar fuerza</option><option>Preparar competición</option><option>Recuperación activa</option></select></label>
 <label class="lbl">Nivel
-<select id="level" class="field mt-1 normal-case tracking-normal">
-<option>Principiante</option><option selected>Intermedio</option><option>Avanzado</option>
-</select></label>
+<select id="level" class="field mt-1 text-sm font-medium"><option>Principiante</option><option selected>Intermedio</option><option>Avanzado</option></select></label>
 <label class="lbl">Minutos
-<select id="minutes" class="field mt-1 normal-case tracking-normal">
-<option>30</option><option>45</option><option selected>60</option><option>75</option><option>90</option><option>120</option>
-</select></label>
+<select id="minutes" class="field mt-1 text-sm font-medium"><option>30</option><option>45</option><option selected>60</option><option>75</option><option>90</option><option>120</option></select></label>
 </div>
-<button id="btnReal" class="btn btn-blue mt-4">Sincronizar y Crear Rutina</button>
+<button id="btnReal" class="btn btn-grad mt-4">Sincronizar y Crear Rutina</button>
 <button id="btnDemo" class="btn btn-ghost mt-2">Modo Demo</button>
-<p id="err" class="hidden mt-3 rounded-xl border border-red-900 bg-red-950/50 text-red-300 text-sm p-3"></p>
-<div id="loader" class="hidden mt-5 card p-5 flex items-center gap-3 text-slate-300">
-<svg class="spin w-5 h-5 text-[#007cc3]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 3a9 9 0 1 0 9 9" stroke-linecap="round"/></svg>
+</div>
+<p id="err" class="hidden mt-3 rounded-2xl border border-red-400/30 bg-red-500/10 text-red-200 text-sm p-3"></p>
+<div id="loader" class="hidden mt-4 glass p-5 flex items-center gap-3 text-slate-200">
+<svg class="spin w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="url(#ng)" stroke-width="3"><path d="M12 3a9 9 0 1 0 9 9" stroke-linecap="round"/></svg>
 <span id="loaderTxt">Analizando tu recuperación...</span>
 </div>
-<article id="routine" class="hidden mt-5 card p-5">
-<div id="routineBody" class="md text-sm leading-relaxed text-slate-300"></div>
+<article id="routine" class="hidden mt-4 glass p-5">
+<div class="flex items-center justify-between mb-3"><span class="lbl">Rutina de hoy</span><span id="updBadge" class="badge-ok hidden">Rutina actualizada</span></div>
+<div id="routineBody" class="md text-sm leading-relaxed text-slate-200"></div>
 <p class="lbl mt-5 mb-2">¿Cómo te resultó?</p>
 <div class="grid grid-cols-3 gap-2">
 <button data-fb="Fácil" class="fb btn btn-ghost !py-2.5">Fácil</button>
 <button data-fb="Normal" class="fb btn btn-ghost !py-2.5">Normal</button>
 <button data-fb="Duro" class="fb btn btn-ghost !py-2.5">Duro</button>
 </div>
-<p id="fbMsg" class="text-xs text-[#10b981] mt-2 min-h-[1rem]"></p>
+<p id="fbMsg" class="text-xs mt-2 min-h-[1rem]" style="color:var(--ok)"></p>
 <button id="btnIcs" class="btn btn-ghost mt-3">Descargar .ICS</button>
 </article>
 </section>
 
 <section id="tab-met" class="hidden">
-<h2 class="text-xl font-bold mb-3">Métricas</h2>
-<div class="grid grid-cols-3 gap-3">
-<div class="card p-3 text-center"><p class="lbl">Body Battery</p>
-<div class="relative w-full aspect-square mt-2"><svg viewBox="0 0 100 100" class="w-full h-full"><circle cx="50" cy="50" r="42" fill="none" stroke="#22304a" stroke-width="9"/><circle id="rBB" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#10b981" stroke-width="9" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9" style="transform-origin:50% 50%"/></svg><span id="mBB" class="absolute inset-0 flex items-center justify-center text-xl font-bold">--</span></div></div>
-<div class="card p-3 text-center"><p class="lbl">Sueño</p>
-<div class="relative w-full aspect-square mt-2"><svg viewBox="0 0 100 100" class="w-full h-full"><circle cx="50" cy="50" r="42" fill="none" stroke="#22304a" stroke-width="9"/><circle id="rSl" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#007cc3" stroke-width="9" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9" style="transform-origin:50% 50%"/></svg><span id="mSleepS" class="absolute inset-0 flex items-center justify-center text-xl font-bold">--</span></div>
-<p id="mSleep" class="text-xs text-slate-400 mt-1">--</p></div>
-<div class="card p-3 text-center"><p class="lbl">VFC</p>
-<div class="relative w-full aspect-square mt-2"><svg viewBox="0 0 100 100" class="w-full h-full"><circle cx="50" cy="50" r="42" fill="none" stroke="#22304a" stroke-width="9"/><circle id="rHRV" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#10b981" stroke-width="9" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9" style="transform-origin:50% 50%"/></svg><span id="mHRV" class="absolute inset-0 flex items-center justify-center text-xl font-bold">--</span></div>
-<p id="mHRVS" class="text-xs text-slate-400 mt-1">ms</p></div>
+<h2 class="text-[28px] font-light mb-4">Métricas</h2>
+<div class="grid grid-cols-2 gap-3">
+<div class="glass p-4 text-center"><p class="lbl">Sueño</p>
+<div class="relative mx-auto mt-2" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="glow absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="7"/><circle id="rSl" class="ring" cx="50" cy="50" r="42" fill="none" stroke="url(#ng)" stroke-width="7" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mSleepS" class="big absolute inset-0 flex items-center justify-center text-[34px]">--</span></div>
+<p id="mSleep" class="text-xs mt-2" style="color:var(--dim)">--</p></div>
+<div class="glass p-4 text-center"><p class="lbl">Body Battery</p>
+<div class="relative mx-auto mt-2" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="glow absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="7"/><circle id="rBB" class="ring" cx="50" cy="50" r="42" fill="none" stroke="url(#ng)" stroke-width="7" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mBB" class="big absolute inset-0 flex items-center justify-center text-[34px]">--</span></div>
+<p class="text-xs mt-2" style="color:var(--dim)">de 100</p></div>
+<div class="glass p-4 text-center"><p class="lbl">VFC</p>
+<div class="relative mx-auto mt-2" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="glow absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="7"/><circle id="rHRV" class="ring" cx="50" cy="50" r="42" fill="none" stroke="url(#ng)" stroke-width="7" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mHRV" class="big absolute inset-0 flex items-center justify-center text-[34px]">--</span></div>
+<p id="mHRVS" class="text-xs mt-2" style="color:var(--dim)">ms</p></div>
+<div class="glass p-4 text-center"><p class="lbl">Pulso reposo</p>
+<div class="relative mx-auto mt-2" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="glow absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="7"/><circle id="rRHR" class="ring" cx="50" cy="50" r="42" fill="none" stroke="url(#ng)" stroke-width="7" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mRHR" class="big absolute inset-0 flex items-center justify-center text-[34px]">--</span></div>
+<p class="text-xs mt-2" style="color:var(--dim)">ppm</p></div>
 </div>
-<div class="card p-4 mt-3">
-<div class="flex items-baseline justify-between"><p class="lbl">Pulso en reposo</p><p><span id="mRHR" class="text-2xl font-bold">--</span> <span class="text-xs text-slate-400">ppm</span></p></div>
-<div class="h-2 rounded-full bg-[#22304a] mt-3 overflow-hidden"><div id="bRHR" class="h-full rounded-full bg-[#007cc3]" style="width:0%;transition:width .8s ease"></div></div>
-</div>
-<div class="card p-4 mt-3">
+<div class="glass p-4 mt-3">
 <p class="text-sm font-semibold mb-2">Evolución 14 días</p>
 <div class="relative h-56"><canvas id="chart"></canvas></div>
-<p id="chartEmpty" class="hidden text-sm text-slate-500 text-center py-8">Sin datos todavía. Sincroniza o prueba el modo demo.</p>
+<p id="chartEmpty" class="hidden text-sm text-center py-8" style="color:var(--dim)">Sin datos todavía. Sincroniza o prueba el modo demo.</p>
 </div>
-<details class="card p-4 mt-3">
+<details class="glass p-4 mt-3">
 <summary class="font-semibold cursor-pointer">Historial de rutinas</summary>
 <div id="hist" class="mt-3 space-y-2"></div>
 </details>
 </section>
 
 <section id="tab-chat" class="hidden">
-<h2 class="text-xl font-bold mb-3">Coach IA</h2>
-<div id="chatBox" class="space-y-3 min-h-[40vh]"></div>
-<div id="chips" class="flex flex-wrap gap-2 mt-3">
-<button class="chip btn btn-ghost !w-auto !py-2 !px-3 text-sm">¿Cómo está mi recuperación hoy?</button>
-<button class="chip btn btn-ghost !w-auto !py-2 !px-3 text-sm">¿Debo descansar o entrenar?</button>
-<button class="chip btn btn-ghost !w-auto !py-2 !px-3 text-sm">Qué cenar tras entrenar</button>
+<h2 class="text-[28px] font-light mb-4">Coach IA</h2>
+<div id="chatBox" class="space-y-3 min-h-[38vh]"></div>
+<div id="chips" class="flex flex-wrap gap-2 mt-4">
+<button class="chip btn btn-ghost !w-auto !py-2 !px-3.5 text-sm">¿Cómo está mi recuperación hoy?</button>
+<button class="chip btn btn-ghost !w-auto !py-2 !px-3.5 text-sm">Hazme el entreno más corto</button>
+<button class="chip btn btn-ghost !w-auto !py-2 !px-3.5 text-sm">Me duele la rodilla, adapta la sesión</button>
+<button class="chip btn btn-ghost !w-auto !py-2 !px-3.5 text-sm">Entreno solo por las mañanas</button>
 </div>
-<form id="chatForm" class="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] bg-[#0b111a]/95 backdrop-blur border-t border-[#22304a]">
+<form id="chatForm" class="fixed inset-x-0 z-10 border-t border-white/10 bg-[#0B132B]/80 backdrop-blur-xl" style="bottom:calc(64px + env(safe-area-inset-bottom))">
 <div class="max-w-md mx-auto flex gap-2 p-3">
-<input id="chatIn" autocomplete="off" placeholder="Pregunta a tu coach..." class="field">
-<button id="chatSend" class="btn btn-blue !w-auto px-5">Enviar</button>
+<input id="chatIn" autocomplete="off" placeholder="Pregunta a tu coach..." class="field !rounded-full">
+<button id="chatSend" class="btn btn-grad !w-auto px-5">Enviar</button>
 </div>
 </form>
 <div class="h-16"></div>
 </section>
 
 <section id="tab-set" class="hidden">
-<h2 class="text-xl font-bold mb-1">Ajustes</h2>
-<p class="text-sm text-slate-400 mb-4">Tus credenciales se cifran en el servidor y nunca vuelven al navegador.</p>
-<div class="space-y-3">
+<h2 class="text-[28px] font-light mb-1">Ajustes</h2>
+<p class="text-sm mb-4" style="color:var(--dim)">Tus credenciales se cifran en el servidor y nunca vuelven al navegador.</p>
+<div class="glass p-4 space-y-3">
 <label class="block lbl">Email Garmin
 <input id="sEmail" type="password" data-eye autocomplete="off" placeholder="Sin cambios" class="field mt-1"></label>
-<label class="block lbl">Pass Garmin
+<label class="block lbl">Contraseña Garmin
 <input id="sPass" type="password" data-eye autocomplete="new-password" placeholder="Sin cambios" class="field mt-1"></label>
-<label class="block lbl">Gemini API Key
+<label class="block lbl">API Key gratuita de Google AI Studio
 <input id="sKey" type="password" data-eye autocomplete="off" placeholder="Sin cambios" class="field mt-1"></label>
-<button id="btnSave" class="btn btn-blue">Guardar cifrado</button>
+<button id="btnSave" class="btn btn-grad">Guardar cifrado</button>
 <p id="sMsg" class="text-sm text-center min-h-[1.25rem]"></p>
-<button id="btnOut" class="btn btn-ghost !text-slate-400">Cerrar sesión</button>
 </div>
+<div class="glass p-4 mt-3">
+<p class="lbl">Preferencias guardadas por el Coach IA</p>
+<p id="prefs" class="text-sm mt-2 leading-relaxed text-slate-200">Aún no hay preferencias. Cuéntale a tu coach tus lesiones, horarios o material.</p>
+</div>
+<button id="btnOut" class="btn btn-ghost mt-3 !text-slate-300">Cerrar sesión</button>
 </section>
 </main>
 
-<nav id="nav" class="hidden fixed bottom-0 inset-x-0 bg-[#0b111a]/95 backdrop-blur border-t border-[#22304a] z-10">
-<div class="max-w-md mx-auto grid grid-cols-4">
-<button data-tab="hoy" class="tb pt-1 pb-3 text-xs font-medium"><div class="dot"></div><svg class="mx-auto mb-1" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Hoy</button>
-<button data-tab="met" class="tb pt-1 pb-3 text-xs font-medium"><div class="dot"></div><svg class="mx-auto mb-1" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Métricas</button>
-<button data-tab="chat" class="tb pt-1 pb-3 text-xs font-medium"><div class="dot"></div><svg class="mx-auto mb-1" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z"/></svg>Coach IA</button>
-<button data-tab="set" class="tb pt-1 pb-3 text-xs font-medium"><div class="dot"></div><svg class="mx-auto mb-1" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes</button>
+<nav id="nav" class="hidden fixed bottom-0 inset-x-0 z-20 border-t border-white/10 bg-[#0B132B]/60 backdrop-blur-2xl">
+<div class="max-w-md mx-auto grid grid-cols-4 gap-1 px-2 pt-2 pb-2">
+<button data-tab="hoy" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Hoy</button>
+<button data-tab="met" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Métricas</button>
+<button data-tab="chat" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z"/></svg>Coach IA</button>
+<button data-tab="set" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Ajustes</button>
 </div>
 </nav>
 
 <script>
 const $=id=>document.getElementById(id);
 const TABS=["hoy","met","chat","set"];
-let sb=null,session=null,cur=null,chart=null,history=[],chat=[],busy=false;
+let sb=null,session=null,cur=null,chart=null,history=[],chat=[],busy=false,prefs=null,updated=false;
 const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const inl=s=>esc(s).replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/`(.+?)`/g,"<code>$1</code>");
 function md(t){
@@ -202,17 +221,16 @@ const r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",...
 let j={};try{j=await r.json()}catch(e){}
 if(!r.ok||j.error)throw new Error(j.error||j.detail||("Error "+r.status));
 return j}
+const EYE_ON='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 20C5 20 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 4.2A9.1 9.1 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/></svg>';
 function eyeify(){
 document.querySelectorAll("input[data-eye]").forEach(inp=>{
 if(inp.parentElement.classList.contains("eyewrap"))return;
 const w=document.createElement("div");w.className="eyewrap relative";
 inp.parentNode.insertBefore(w,inp);w.appendChild(inp);
 inp.style.paddingRight="3rem";
-const b=document.createElement("button");b.type="button";b.className="eye";b.setAttribute("aria-label","Mostrar u ocultar");
-const on='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-const off='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 20C5 20 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 4.2A9.1 9.1 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/></svg>';
-b.innerHTML=on;
-b.onclick=()=>{const h=inp.type==="password";inp.type=h?"text":"password";b.innerHTML=h?off:on};
+const b=document.createElement("button");b.type="button";b.className="eye";b.setAttribute("aria-label","Mostrar u ocultar");b.innerHTML=EYE_ON;
+b.onclick=()=>{const h=inp.type==="password";inp.type=h?"text":"password";b.innerHTML=h?EYE_OFF:EYE_ON};
 w.appendChild(b)})}
 function show(tab){
 for(const t of TABS)$("tab-"+t).classList.toggle("hidden",t!==tab);
@@ -220,6 +238,7 @@ document.querySelectorAll(".tb").forEach(b=>b.classList.toggle("on",b.dataset.ta
 $("chatForm").classList.toggle("hidden",tab!=="chat");
 if(tab==="met")renderMetrics();
 if(tab==="chat")renderChat();
+if(tab==="set")renderPrefs();
 window.scrollTo(0,0)}
 function setAuthed(on){
 $("boot").classList.add("hidden");
@@ -227,7 +246,7 @@ $("auth").classList.toggle("hidden",on);
 $("app").classList.toggle("hidden",!on);
 $("nav").classList.toggle("hidden",!on);
 if(on)show("hoy")}
-function say(el,msg,ok){el.textContent=msg;el.className=el.className.replace(/\btext-(red|emerald)-\d+\b/g,"")+" "+(ok?"text-emerald-400":"text-red-400")}
+function say(el,msg,ok){el.textContent=msg;el.style.color=ok?"#6ee7b7":"#fca5a5"}
 async function auth(kind){
 const email=$("aEmail").value.trim(),password=$("aPass").value;
 if(!email||password.length<6)return say($("aMsg"),"Introduce email y contraseña (mín. 6).",false);
@@ -235,19 +254,19 @@ say($("aMsg"),"Un momento...",true);
 const {data,error}=kind==="in"?await sb.auth.signInWithPassword({email,password}):await sb.auth.signUp({email,password});
 if(error)return say($("aMsg"),error.message,false);
 if(!data.session)return say($("aMsg"),"Cuenta creada. Confirma tu email y entra.",true)}
-function ring(id,frac){const el=$(id),c=263.9;el.style.strokeDashoffset=String(c*(1-Math.max(0,Math.min(1,frac||0))))}
+function ring(id,frac){$(id).style.strokeDashoffset=String(263.9*(1-Math.max(0,Math.min(1,frac||0))))}
 function mfmt(m){
 const has=k=>m&&m[k]!=null;
-$("mBB").textContent=has("body_battery")?m.body_battery:"--";
-ring("rBB",has("body_battery")?m.body_battery/100:0);
 $("mSleepS").textContent=has("sleep_score")?m.sleep_score:"--";
 ring("rSl",has("sleep_score")?m.sleep_score/100:0);
 $("mSleep").textContent=has("sleep_hours")?Math.floor(m.sleep_hours)+"h "+Math.round((m.sleep_hours%1)*60)+"m":"--";
+$("mBB").textContent=has("body_battery")?m.body_battery:"--";
+ring("rBB",has("body_battery")?m.body_battery/100:0);
 $("mHRV").textContent=has("hrv")?m.hrv:"--";
 ring("rHRV",has("hrv")?m.hrv/100:0);
 $("mHRVS").textContent=m&&m.hrv_status?m.hrv_status+" · ms":"ms";
 $("mRHR").textContent=has("resting_hr")?m.resting_hr:"--";
-$("bRHR").style.width=has("resting_hr")?Math.max(0,Math.min(100,(100-m.resting_hr)/0.6))+"%":"0%"}
+ring("rRHR",has("resting_hr")?(80-m.resting_hr)/40:0)}
 function renderMetrics(){
 mfmt(cur&&cur.metrics);
 const rows=history.filter(h=>h.metrics).slice().reverse();
@@ -259,16 +278,21 @@ $("chart").parentElement.classList.toggle("hidden",days.length===0);
 if(chart){chart.destroy();chart=null}
 if(days.length&&window.Chart){
 const g=k=>days.map(d=>{const v=byDay.get(d)[k];return v==null?null:v});
-const ds=(label,k,color)=>({label,data:g(k),borderColor:color,backgroundColor:color,tension:.3,spanGaps:true,pointRadius:3,borderWidth:2});
-chart=new Chart($("chart"),{type:"line",data:{labels:days.map(d=>d.slice(5)),datasets:[ds("VFC","hrv","#10b981"),ds("RHR","resting_hr","#f87171"),ds("Body Battery","body_battery","#007cc3")]},
-options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#cbd5e1",boxWidth:10}}},scales:{x:{ticks:{color:"#7b8ba5"},grid:{color:"#22304a"}},y:{ticks:{color:"#7b8ba5"},grid:{color:"#22304a"}}}}})}
+const ds=(label,k,color)=>({label,data:g(k),borderColor:color,backgroundColor:color,tension:.4,spanGaps:true,pointRadius:3,borderWidth:2});
+chart=new Chart($("chart"),{type:"line",data:{labels:days.map(d=>d.slice(5)),datasets:[ds("VFC","hrv","#38BDF8"),ds("RHR","resting_hr","#f0abfc"),ds("Body Battery","body_battery","#818CF8")]},
+options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#cbd5e1",boxWidth:10}}},scales:{x:{ticks:{color:"#93A1C4"},grid:{color:"rgba(255,255,255,.06)"}},y:{ticks:{color:"#93A1C4"},grid:{color:"rgba(255,255,255,.06)"}}}}})}
 const box=$("hist");box.innerHTML="";
-if(!history.length)box.innerHTML='<p class="text-sm text-slate-500">Aún no hay rutinas.</p>';
+if(!history.length)box.innerHTML='<p class="text-sm" style="color:var(--dim)">Aún no hay rutinas.</p>';
 for(const h of history){
 const d=document.createElement("details");
-d.className="rounded-xl bg-[#0b111a] border border-[#22304a] p-3";
-d.innerHTML='<summary class="text-sm cursor-pointer">'+esc(h.date||"")+" · "+esc(h.feedback||"sin valorar")+'</summary><div class="md text-sm text-slate-300 mt-2">'+(h.workout_md?md(h.workout_md):"")+"</div>";
+d.className="rounded-2xl bg-white/5 border border-white/10 p-3";
+d.innerHTML='<summary class="text-sm cursor-pointer">'+esc(h.date||"")+" · "+esc(h.feedback||"sin valorar")+'</summary><div class="md text-sm text-slate-200 mt-2">'+(h.workout_md?md(h.workout_md):"")+"</div>";
 box.appendChild(d)}}
+function renderPrefs(){
+const n=prefs&&prefs.notas;
+$("prefs").textContent=n?n:"Aún no hay preferencias. Cuéntale a tu coach tus lesiones, horarios o material."}
+async function loadPrefs(){
+try{const j=await api("/api/preferences");prefs=j.preferences||{};renderPrefs()}catch(e){}}
 async function loadHistory(){
 if(!sb||!session)return;
 const {data}=await sb.from("workout_history").select("id,date,metrics,workout_md,feedback,created_at").order("created_at",{ascending:false}).limit(14);
@@ -278,10 +302,11 @@ if(cur&&!$("routineBody").innerHTML)showRoutine()}
 function showRoutine(){
 $("routineBody").innerHTML=md(cur.workout);
 $("routine").classList.remove("hidden");
+$("updBadge").classList.toggle("hidden",!updated);
 $("fbMsg").textContent="";
-document.querySelectorAll(".fb").forEach(b=>b.classList.remove("!border-[#10b981]","!text-[#10b981]"));
+document.querySelectorAll(".fb").forEach(b=>b.classList.remove("sel"));
 const h=history.find(x=>x.id===cur.id);
-if(h&&h.feedback)document.querySelectorAll(".fb").forEach(b=>{if(b.dataset.fb===h.feedback)b.classList.add("!border-[#10b981]","!text-[#10b981]")})}
+if(h&&h.feedback)document.querySelectorAll(".fb").forEach(b=>{if(b.dataset.fb===h.feedback)b.classList.add("sel")})}
 async function sync(action){
 $("err").classList.add("hidden");
 $("routine").classList.add("hidden");
@@ -291,6 +316,7 @@ $("btnReal").disabled=$("btnDemo").disabled=true;
 try{
 const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action,sport:$("sport").value,goal:$("goal").value,level:$("level").value,minutes:parseInt($("minutes").value,10)})});
 cur={id:j.id,metrics:j.metrics,workout:j.workout};
+updated=false;
 history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
 history=history.slice(0,14);
 showRoutine();mfmt(j.metrics)
@@ -318,25 +344,32 @@ a.download="entrenamiento.ics";document.body.appendChild(a);a.click();a.remove()
 function renderChat(){
 const box=$("chatBox");box.innerHTML="";
 if(!chat.length){
-const d=document.createElement("div");d.className="bubble-a p-3 text-sm text-slate-300";
-d.textContent="Soy tu entrenador personal. Conozco tus últimas métricas de Garmin: pregúntame lo que quieras.";box.appendChild(d)}
+const d=document.createElement("div");d.className="bubble-a p-3.5 text-sm text-slate-200";
+d.textContent="Soy tu entrenador personal. Conozco tu última rutina y tus métricas de Garmin: pídeme cambios o cuéntame lesiones, horarios y material.";box.appendChild(d)}
 for(const m of chat){
 const d=document.createElement("div");
-if(m.role==="user"){d.className="bubble-u p-3 text-sm ml-10";d.textContent=m.content}
-else{d.className="bubble-a p-3 text-sm text-slate-300 mr-6 md";d.innerHTML=md(m.content)}
+if(m.role==="user"){d.className="bubble-u p-3.5 text-sm ml-10";d.textContent=m.content}
+else{d.className="bubble-a p-3.5 text-sm text-slate-200 mr-6";
+d.innerHTML='<div class="md">'+md(m.content)+"</div>"+(m.workout?'<div class="mt-2"><span class="badge-ok">&#10003; Rutina actualizada</span></div>':"")+(m.prefs?'<div class="mt-2"><span class="badge-soft">Preferencias guardadas</span></div>':"")}
 box.appendChild(d)}
-if(busy){const d=document.createElement("div");d.className="bubble-a p-3 text-sm text-slate-400 mr-16";d.textContent="Escribiendo...";box.appendChild(d)}
+if(busy){const d=document.createElement("div");d.className="bubble-a p-3.5 text-sm mr-16";d.style.color="var(--dim)";d.textContent="Escribiendo...";box.appendChild(d)}
 $("chips").classList.toggle("hidden",chat.length>0);
 window.scrollTo(0,document.body.scrollHeight)}
 async function ask(text){
 text=String(text||"").trim();
 if(!text||busy)return;
-const prev=chat.slice(-12);
+const prev=chat.slice(-12).map(m=>({role:m.role,content:m.content}));
 chat.push({role:"user",content:text});
 busy=true;$("chatSend").disabled=true;$("chatIn").value="";renderChat();
 try{
 const j=await api("/api/chat",{method:"POST",body:JSON.stringify({message:text,history:prev})});
-chat.push({role:"assistant",content:j.reply})
+const msg={role:"assistant",content:j.reply||"Listo.",workout:false,prefs:false};
+if(j.updated_workout!=null&&cur){
+cur.workout=j.updated_workout;
+const h=history.find(x=>x.id===cur.id);if(h)h.workout_md=j.updated_workout;
+updated=true;msg.workout=true;showRoutine()}
+if(j.updated_preferences!=null){prefs=j.updated_preferences;msg.prefs=true;renderPrefs()}
+chat.push(msg)
 }catch(e){chat.push({role:"assistant",content:"**Error:** "+e.message})}
 busy=false;$("chatSend").disabled=false;renderChat()}
 async function save(){
@@ -350,10 +383,12 @@ say($("sMsg"),"Guardado y cifrado.",true)
 }catch(e){say($("sMsg"),e.message,false)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);await loadHistory()}else{cur=null;history=[];chat=[];$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
+if(s){setAuthed(true);await Promise.all([loadHistory(),loadPrefs()])}
+else{cur=null;history=[];chat=[];prefs=null;updated=false;$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();
-if("serviceWorker" in navigator){try{navigator.serviceWorker.register("/sw.js")}catch(e){}}
+$("today").textContent=new Date().toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});
+if("serviceWorker" in navigator){try{navigator.serviceWorker.register("/sw.js").catch(()=>{})}catch(e){}}
 try{
 const cfg=await (await fetch("/api/config")).json();
 if(!cfg.url||!cfg.anon_key)throw new Error("Servidor sin configurar (SUPABASE_URL / SUPABASE_ANON_KEY).");

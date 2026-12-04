@@ -280,12 +280,19 @@ def history_summary(history):
     return "\n".join(lines) if lines else "Sin historial previo."
 
 
-def build_prompt(metrics, sport, goal, level, minutes, history):
+def prefs_text(prefs):
+    if isinstance(prefs, dict) and prefs.get("notas"):
+        return str(prefs["notas"])
+    return "Sin preferencias guardadas."
+
+
+def build_prompt(metrics, sport, goal, level, minutes, history, prefs=None):
     return (
         "Eres un entrenador deportivo de élite con formación en fisiología del ejercicio. "
         "Diseña la rutina de HOY para este atleta, en español y en Markdown.\n\n"
         "MÉTRICAS DE GARMIN (hoy):\n" + json.dumps(metrics, ensure_ascii=False) + "\n\n"
         "HISTORIAL RECIENTE (más reciente primero):\n" + history_summary(history) + "\n\n"
+        "PREFERENCIAS Y NOTAS DEL ATLETA (lesiones, horarios, material, objetivos; respétalas siempre):\n" + prefs_text(prefs) + "\n\n"
         "OBJETIVOS:\n- Deporte: " + sport + "\n- Objetivo: " + goal + "\n- Nivel: " + level + "\n- Tiempo disponible: " + str(minutes) + " minutos\n\n"
         "Adapta la intensidad a la recuperación de hoy y a las valoraciones previas: si las últimas rutinas fueron «Duro», reduce la carga; si fueron «Fácil», progresa. "
         "La sesión completa no puede superar el tiempo disponible. Si faltan métricas, indícalo y asume recuperación normal.\n\n"
@@ -295,12 +302,14 @@ def build_prompt(metrics, sport, goal, level, minutes, history):
     )
 
 
-def generate_workout(gemini_key, prompt):
+def generate_workout(gemini_key, prompt, json_mode=False):
     from google import genai
+    from google.genai import types
 
     try:
         gclient = genai.Client(api_key=gemini_key)
-        response = gclient.models.generate_content(model=MODEL, contents=prompt)
+        config = types.GenerateContentConfig(response_mime_type="application/json") if json_mode else None
+        response = gclient.models.generate_content(model=MODEL, contents=prompt, config=config)
     except Exception as e:
         text = str(e).lower()
         if any(k in text for k in ("api key", "api_key", "permission", "401", "403")):
@@ -332,7 +341,7 @@ def run_sync(uid, demo, sport, goal, level, minutes):
     if demo and not gemini_key:
         workout = DEMO_WORKOUT
     else:
-        workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history))
+        workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences")))
 
     row = sb().table("workout_history").insert(
         {"user_id": uid, "metrics": metrics, "workout_md": workout}
@@ -440,32 +449,69 @@ class ChatIn(BaseModel):
     history: List[Dict[str, Any]] = []
 
 
-def latest_real_metrics(rows):
-    for r in rows:
-        m = r.get("metrics") or {}
-        if m and not m.get("demo"):
-            return m, False
-    for r in rows:
-        if r.get("metrics"):
-            return r["metrics"], True
-    return None, False
+def last_record(uid):
+    rows = (
+        sb().table("workout_history")
+        .select("id,date,metrics,workout_md,feedback,created_at")
+        .eq("user_id", uid)
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+        .data
+    )
+    return rows[0] if rows else None
 
 
-def chat_prompt(message, turns, metrics, is_demo, rows):
+def chat_prompt(message, turns, record, prefs):
     transcript = []
     for t in turns[-12:]:
         role = "Atleta" if t.get("role") == "user" else "Coach"
         transcript.append(role + ": " + str(t.get("content", ""))[:2000])
+    metrics = (record or {}).get("metrics")
     return (
         "Eres el entrenador personal y asesor deportivo del atleta, con formación en fisiología del ejercicio, nutrición y recuperación. "
-        "Responde en español, de forma cercana, concreta y breve (máximo 180 palabras salvo que pidan más), con Markdown sencillo y sin emojis. "
-        "Usa sus datos reales de Garmin cuando sean relevantes y no inventes métricas que no estén en los datos. "
+        "Habla en español, cercano, concreto y breve (máximo 180 palabras en reply), sin emojis. "
+        "Usa sus datos reales de Garmin cuando sean relevantes y no inventes métricas. "
         "No des diagnósticos médicos; ante dolor o síntomas preocupantes recomienda un profesional sanitario.\n\n"
-        "ÚLTIMAS MÉTRICAS DE GARMIN" + (" (son de DEMOSTRACIÓN, avísalo si es relevante)" if is_demo else "") + ":\n"
-        + (json.dumps(metrics, ensure_ascii=False) if metrics else "Sin métricas todavía: pídele que sincronice su Garmin.") + "\n\n"
-        "HISTORIAL RECIENTE DE RUTINAS:\n" + history_summary(rows) + "\n\n"
-        "CONVERSACIÓN:\n" + "\n".join(transcript) + "\nAtleta: " + message + "\nCoach:"
+        "Responde SIEMPRE con un único JSON válido con exactamente estas claves:\n"
+        '{"reply": string, "updated_workout": string o null, "updated_preferences": objeto o null}\n'
+        "- reply: tu respuesta al atleta.\n"
+        "- updated_workout: la rutina COMPLETA de hoy en Markdown (secciones ## Análisis de recuperación hoy, ## Calentamiento, ## Bloque principal, ## Vuelta a la calma) "
+        "solo si el atleta pidió cambiar o adaptar el entreno de hoy; en cualquier otro caso null.\n"
+        '- updated_preferences: {"notas": "..."} con las preferencias acumuladas del atleta (lesiones, horarios, material, objetivos), '
+        "conservando lo ya guardado y añadiendo lo nuevo que haya dicho; null si no hay nada nuevo que recordar.\n\n"
+        "PREFERENCIAS GUARDADAS:\n" + prefs_text(prefs) + "\n\n"
+        "ÚLTIMAS MÉTRICAS DE GARMIN" + (" (DEMOSTRACIÓN)" if (metrics or {}).get("demo") else "") + ":\n"
+        + (json.dumps(metrics, ensure_ascii=False) if metrics else "Sin métricas todavía.") + "\n\n"
+        "RUTINA DE HOY ACTUAL:\n" + (((record or {}).get("workout_md")) or "Todavía no hay rutina.") + "\n"
+        "Sensación registrada: " + str(((record or {}).get("feedback")) or "sin valorar") + "\n\n"
+        "CONVERSACIÓN:\n" + "\n".join(transcript) + "\nAtleta: " + message
     )
+
+
+def parse_chat_json(text):
+    raw = text.strip()
+    if raw.startswith("```"):
+        raw = raw.strip("`")
+        if raw.lower().startswith("json"):
+            raw = raw[4:]
+    try:
+        data = json.loads(raw)
+    except Exception:
+        start, end = raw.find("{"), raw.rfind("}")
+        try:
+            data = json.loads(raw[start:end + 1])
+        except Exception:
+            return {"reply": text.strip(), "updated_workout": None, "updated_preferences": None}
+    if not isinstance(data, dict):
+        return {"reply": text.strip(), "updated_workout": None, "updated_preferences": None}
+    workout = data.get("updated_workout")
+    prefs = data.get("updated_preferences")
+    return {
+        "reply": str(data.get("reply") or "").strip() or "Listo.",
+        "updated_workout": workout.strip() if isinstance(workout, str) and workout.strip() else None,
+        "updated_preferences": prefs if isinstance(prefs, dict) and prefs else None,
+    }
 
 
 @app.post("/api/chat")
@@ -479,10 +525,33 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         gemini_key = dec(profile.get("gemini_key_enc")) if profile else None
         if not gemini_key:
             raise ApiError("Falta tu API Key de Gemini. Guárdala en Ajustes.")
-        rows = recent_history(uid, 7)
-        metrics, is_demo = latest_real_metrics(rows)
-        reply = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, metrics, is_demo, rows))
-        return {"reply": reply}
+        prefs = (profile or {}).get("preferences") or {}
+        record = last_record(uid)
+        text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs), json_mode=True)
+        result = parse_chat_json(text)
+        if result["updated_workout"] and record:
+            sb().table("workout_history").update({"workout_md": result["updated_workout"]}).eq("id", record["id"]).eq("user_id", uid).execute()
+        else:
+            result["updated_workout"] = None
+        if result["updated_preferences"] and result["updated_preferences"] != prefs:
+            sb().table("user_profiles").upsert(
+                {"user_id": uid, "preferences": result["updated_preferences"], "updated_at": now_iso()}, on_conflict="user_id"
+            ).execute()
+        else:
+            result["updated_preferences"] = None
+        return result
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.get("/api/preferences")
+def get_preferences(authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        profile = load_profile(uid)
+        return {"preferences": (profile or {}).get("preferences") or {}}
     except ApiError:
         raise
     except Exception as e:
@@ -490,10 +559,10 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
 
 
 ICON_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0b111a"/>'
-    '<circle cx="256" cy="256" r="150" fill="none" stroke="#151f2e" stroke-width="40"/>'
-    '<path d="M256 106a150 150 0 1 1-138 208" fill="none" stroke="#007cc3" stroke-width="40" stroke-linecap="round"/>'
-    '<path d="M196 262l44 44 84-98" fill="none" stroke="#10b981" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0B132B"/>'
+    '<circle cx="256" cy="256" r="150" fill="none" stroke="#1b2748" stroke-width="40"/>'
+    '<path d="M256 106a150 150 0 1 1-138 208" fill="none" stroke="#38BDF8" stroke-width="40" stroke-linecap="round"/>'
+    '<path d="M196 262l44 44 84-98" fill="none" stroke="#818CF8" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 )
 
 SW_JS = (
@@ -511,15 +580,15 @@ def manifest():
     return JSONResponse(
         {
             "name": "Garmin AI Coach",
-            "short_name": "AI Coach",
+            "short_name": "Coach IA",
             "description": "Entrenador personal con IA y datos de Garmin",
             "id": "/",
             "start_url": "/",
             "scope": "/",
             "display": "standalone",
             "orientation": "portrait",
-            "theme_color": "#0b111a",
-            "background_color": "#0b111a",
+            "theme_color": "#0B132B",
+            "background_color": "#0B132B",
             "icons": [
                 {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
                 {"src": "/icon.svg", "sizes": "512x512", "type": "image/svg+xml", "purpose": "maskable"},
