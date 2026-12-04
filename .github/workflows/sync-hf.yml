@@ -11,4 +11,7 @@ jobs:
         with:
           ref: hf-space
           fetch-depth: 0
-      - run: git push --force https://Bja1234:${{ secrets.HF_TOKEN }}@huggingface.co/spaces/Bja1234/garmin-coach HEAD:main
+          persist-credentials: false
+      - run: |
+          AUTH=$(echo -n "Bja1234:${{ secrets.HF_TOKEN }}" | base64 -w 0)
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" push --force https://huggingface.co HEAD:main
