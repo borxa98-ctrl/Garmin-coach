@@ -302,14 +302,33 @@ def build_prompt(metrics, sport, goal, level, minutes, history, prefs=None):
     )
 
 
-def generate_workout(gemini_key, prompt, json_mode=False):
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"]
+FALLBACK_CODES = ("503", "429", "404", "unavailable", "resource_exhausted", "not_found", "overloaded")
+
+
+def call_gemini_with_fallback(api_key, contents, config=None):
     from google import genai
+
+    gclient = genai.Client(api_key=api_key)
+    last = None
+    for model in MODELS:
+        try:
+            return gclient.models.generate_content(model=model, contents=contents, config=config)
+        except Exception as e:
+            last = e
+            code = str(getattr(e, "code", "") or getattr(e, "status_code", ""))
+            text = (code + " " + str(e)).lower()
+            if not any(k in text for k in FALLBACK_CODES):
+                raise
+    raise last
+
+
+def generate_workout(gemini_key, prompt, json_mode=False):
     from google.genai import types
 
     try:
-        gclient = genai.Client(api_key=gemini_key)
         config = types.GenerateContentConfig(response_mime_type="application/json") if json_mode else None
-        response = gclient.models.generate_content(model=MODEL, contents=prompt, config=config)
+        response = call_gemini_with_fallback(gemini_key, prompt, config)
     except Exception as e:
         text = str(e).lower()
         if any(k in text for k in ("api key", "api_key", "permission", "401", "403")):

@@ -20,7 +20,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <style>
 :root{--bg:#0B132B;--sky:#38BDF8;--ind:#818CF8;--dim:#93A1C4;--ok:#34d399}
-html,body{background:var(--bg);-webkit-tap-highlight-color:transparent}
+html,body{overscroll-behavior-y:none;background:var(--bg);-webkit-tap-highlight-color:transparent}
 body{font-family:Manrope,system-ui,sans-serif;color:#EAF0FF;padding-top:env(safe-area-inset-top);padding-bottom:calc(76px + env(safe-area-inset-bottom));min-height:100vh}
 body::before,body::after{content:"";position:fixed;border-radius:50%;filter:blur(80px);pointer-events:none;z-index:0}
 body::before{width:340px;height:340px;top:-110px;right:-120px;background:rgba(129,140,248,.34)}
@@ -233,6 +233,7 @@ const b=document.createElement("button");b.type="button";b.className="eye";b.set
 b.onclick=()=>{const h=inp.type==="password";inp.type=h?"text":"password";b.innerHTML=h?EYE_OFF:EYE_ON};
 w.appendChild(b)})}
 function show(tab){
+try{sessionStorage.setItem("gc_tab",tab)}catch(e){}
 for(const t of TABS)$("tab-"+t).classList.toggle("hidden",t!==tab);
 document.querySelectorAll(".tb").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
 $("chatForm").classList.toggle("hidden",tab!=="chat");
@@ -245,7 +246,7 @@ $("boot").classList.add("hidden");
 $("auth").classList.toggle("hidden",on);
 $("app").classList.toggle("hidden",!on);
 $("nav").classList.toggle("hidden",!on);
-if(on)show("hoy")}
+if(on){let t="hoy";try{t=sessionStorage.getItem("gc_tab")||"hoy"}catch(e){}show(TABS.includes(t)?t:"hoy")}}
 function say(el,msg,ok){el.textContent=msg;el.style.color=ok?"#6ee7b7":"#fca5a5"}
 async function auth(kind){
 const email=$("aEmail").value.trim(),password=$("aPass").value;
