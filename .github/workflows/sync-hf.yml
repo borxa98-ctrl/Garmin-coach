@@ -11,4 +11,4 @@ jobs:
         with:
           ref: hf-space
           fetch-depth: 0
-      - run: git push --force https://Bja1234:${{ secrets.HF_TOKEN }}@huggingface.co/spaces/Bja1234/garmin-coach hf-space:main
+      - run: git push --force https://Bja1234:${{ secrets.HF_TOKEN }}@huggingface.co/spaces/Bja1234/garmin-coach HEAD:main
