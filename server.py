@@ -1,0 +1,419 @@
+import base64
+import datetime
+import hashlib
+import json
+import os
+import secrets
+from functools import lru_cache
+from typing import Literal, Optional
+
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi import FastAPI, Header
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+from supabase import create_client
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL = "gemini-2.5-flash"
+
+app = FastAPI()
+
+
+class ApiError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+@app.exception_handler(ApiError)
+def api_error_handler(request, exc):
+    return JSONResponse({"error": exc.message}, status_code=exc.status)
+
+
+class SettingsIn(BaseModel):
+    garmin_email: Optional[str] = None
+    garmin_pass: Optional[str] = None
+    gemini_key: Optional[str] = None
+
+
+class SyncIn(BaseModel):
+    action: Literal["demo", "real"] = "real"
+    sport: str = "Running"
+    goal: str = "Mejorar resistencia"
+    level: str = "Intermedio"
+    minutes: int = 60
+
+
+class FeedbackIn(BaseModel):
+    id: str
+    feedback: Literal["Fácil", "Normal", "Duro"]
+
+
+DEMO_WORKOUT = """## Análisis de recuperación hoy
+- **Sueño:** 7,6 h con score 85, descanso de calidad.
+- **Body Battery 80 y VFC 64 ms:** buena supercompensación.
+- **Pulso en reposo 49 ppm:** sin señales de fatiga acumulada.
+- **Veredicto:** puedes entrenar con calidad moderada-alta.
+
+## Calentamiento
+- 5 min de trote muy suave (Z1, menos de 125 ppm)
+- Movilidad de cadera y tobillo, 3 min
+- 3 progresivos de 20 s hasta ritmo de rodaje
+
+## Bloque principal
+- **Rodaje progresivo, 30 min**
+  - 15 min en Z2 (135-145 ppm, 5:50-6:10 /km)
+  - 10 min en Z3 (150-158 ppm, 5:20-5:35 /km)
+  - 5 min en Z2
+- **Cadencia objetivo:** 170-176 pasos/min
+
+## Vuelta a la calma
+- 5 min de trote suave y caminata
+- Estiramiento de gemelo, cuádriceps y psoas
+
+> Modo demo: rutina de ejemplo. Guarda tu API Key de Gemini en Ajustes para generar una a medida."""
+
+
+@lru_cache(maxsize=1)
+def sb():
+    return create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+
+
+@lru_cache(maxsize=1)
+def fernet():
+    digest = hashlib.sha256(os.environ["ENCRYPTION_KEY"].encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def enc(value):
+    return fernet().encrypt(value.encode("utf-8")).decode("utf-8")
+
+
+def dec(value):
+    if not value:
+        return None
+    try:
+        return fernet().decrypt(value.encode("utf-8")).decode("utf-8")
+    except InvalidToken:
+        raise ApiError("No se pudieron descifrar tus credenciales. Vuelve a guardarlas en Ajustes.")
+
+
+def current_user(authorization):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise ApiError("Sesión no válida. Inicia sesión de nuevo.", 401)
+    token = authorization[7:].strip()
+    try:
+        return str(sb().auth.get_user(token).user.id)
+    except Exception:
+        raise ApiError("Sesión caducada. Inicia sesión de nuevo.", 401)
+
+
+def now_iso():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def load_profile(uid):
+    rows = sb().table("user_profiles").select("*").eq("user_id", uid).limit(1).execute().data
+    return rows[0] if rows else None
+
+
+def recent_history(uid, limit=7):
+    return (
+        sb().table("workout_history")
+        .select("id,date,metrics,feedback,created_at")
+        .eq("user_id", uid)
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+        .data
+    )
+
+
+def safe(fn):
+    try:
+        return fn()
+    except Exception:
+        return None
+
+
+def get_sleep(client, today):
+    dto = ((client.get_sleep_data(today) or {}).get("dailySleepDTO")) or {}
+    seconds = dto.get("sleepTimeSeconds")
+    score = ((dto.get("sleepScores") or {}).get("overall") or {}).get("value")
+    return {"hours": round(seconds / 3600, 1) if seconds else None, "score": score}
+
+
+def get_rhr(client, today):
+    metrics = (((client.get_rhr_day(today) or {}).get("allMetrics") or {}).get("metricsMap")) or {}
+    values = metrics.get("WELLNESS_RESTING_HEART_RATE") or []
+    if values and values[0].get("value") is not None:
+        return int(values[0]["value"])
+    return None
+
+
+def get_hrv(client, today):
+    summary = ((client.get_hrv_data(today) or {}).get("hrvSummary")) or {}
+    if summary.get("lastNightAvg") is None:
+        return None
+    return {"avg": summary.get("lastNightAvg"), "status": summary.get("status")}
+
+
+def get_body_battery(client, today):
+    latest = None
+    for day in client.get_body_battery(today) or []:
+        for pair in day.get("bodyBatteryValuesArray") or []:
+            if len(pair) >= 2 and pair[1] is not None:
+                latest = pair[1]
+    return latest
+
+
+def get_activities(client):
+    result = []
+    for a in client.get_activities(0, 5) or []:
+        distance, duration, hr = a.get("distance"), a.get("duration"), a.get("averageHR")
+        result.append({
+            "name": a.get("activityName"),
+            "type": (a.get("activityType") or {}).get("typeKey"),
+            "date": a.get("startTimeLocal"),
+            "distance_km": round(distance / 1000, 2) if distance is not None else None,
+            "duration_min": round(duration / 60, 1) if duration is not None else None,
+            "avg_hr": round(hr) if hr is not None else None,
+        })
+    return result
+
+
+def no_mfa():
+    raise RuntimeError("MFA requerido")
+
+
+def friendly_garmin_error(error):
+    text = str(error).lower()
+    if any(k in text for k in ("mfa", "verification", "2fa", "two-factor", "two factor")):
+        return "Tu cuenta de Garmin tiene la verificación en dos pasos (MFA) activada y esta app no puede completarla. Desactívala temporalmente e inténtalo de nuevo."
+    if any(k in text for k in ("401", "403", "unauthorized", "invalid", "incorrect", "credentials", "authentication")):
+        return "Email o contraseña de Garmin incorrectos. Actualízalos en Ajustes."
+    if any(k in text for k in ("429", "too many", "rate limit")):
+        return "Garmin ha limitado temporalmente los inicios de sesión. Espera unos minutos e inténtalo de nuevo."
+    return str(error)
+
+
+def fetch_metrics(uid, profile):
+    from garminconnect import Garmin
+
+    email = dec(profile.get("garmin_email_enc"))
+    password = dec(profile.get("garmin_pass_enc"))
+    stored_tokens = dec(profile.get("garmin_tokens_enc"))
+    if not email or not password:
+        raise ApiError("Guarda tu email y contraseña de Garmin en Ajustes.")
+
+    client = Garmin(email, password, prompt_mfa=no_mfa)
+    try:
+        client.login(stored_tokens) if stored_tokens else client.login()
+    except Exception as e:
+        raise ApiError(friendly_garmin_error(e))
+
+    session = getattr(client, "garth", None) or client.client
+    new_tokens = safe(lambda: session.dumps())
+    if new_tokens and new_tokens != stored_tokens:
+        safe(lambda: sb().table("user_profiles").update(
+            {"garmin_tokens_enc": enc(new_tokens), "updated_at": now_iso()}
+        ).eq("user_id", uid).execute())
+
+    today = datetime.date.today().isoformat()
+    sleep = safe(lambda: get_sleep(client, today)) or {}
+    hrv = safe(lambda: get_hrv(client, today)) or {}
+    return {
+        "fecha": today,
+        "sleep_hours": sleep.get("hours"),
+        "sleep_score": sleep.get("score"),
+        "resting_hr": safe(lambda: get_rhr(client, today)),
+        "hrv": hrv.get("avg"),
+        "hrv_status": hrv.get("status"),
+        "body_battery": safe(lambda: get_body_battery(client, today)),
+        "activities": safe(lambda: get_activities(client)) or [],
+    }
+
+
+def demo_metrics():
+    now = datetime.datetime.now()
+    stamp = lambda days: (now - datetime.timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    return {
+        "fecha": datetime.date.today().isoformat(),
+        "demo": True,
+        "sleep_hours": 7.6,
+        "sleep_score": 85,
+        "resting_hr": 49,
+        "hrv": 64,
+        "hrv_status": "BALANCED",
+        "body_battery": 80,
+        "activities": [
+            {"name": "Rodaje suave matinal", "type": "running", "date": stamp(1), "distance_km": 8.4, "duration_min": 47.5, "avg_hr": 142},
+            {"name": "Rodillo base aeróbica", "type": "cycling", "date": stamp(3), "distance_km": 32.1, "duration_min": 75.0, "avg_hr": 134},
+            {"name": "Series 6x800 m", "type": "running", "date": stamp(5), "distance_km": 10.2, "duration_min": 52.3, "avg_hr": 158},
+        ],
+    }
+
+
+def history_summary(history):
+    lines = []
+    for h in history:
+        m = h.get("metrics") or {}
+        lines.append(
+            "- " + str(h.get("date")) + ": sueño " + str(m.get("sleep_hours")) + " h (score " + str(m.get("sleep_score")) +
+            "), RHR " + str(m.get("resting_hr")) + ", VFC " + str(m.get("hrv")) + ", Body Battery " + str(m.get("body_battery")) +
+            ", sensación de la rutina: " + str(h.get("feedback") or "sin valorar")
+        )
+    return "\n".join(lines) if lines else "Sin historial previo."
+
+
+def build_prompt(metrics, sport, goal, level, minutes, history):
+    return (
+        "Eres un entrenador deportivo de élite con formación en fisiología del ejercicio. "
+        "Diseña la rutina de HOY para este atleta, en español y en Markdown.\n\n"
+        "MÉTRICAS DE GARMIN (hoy):\n" + json.dumps(metrics, ensure_ascii=False) + "\n\n"
+        "HISTORIAL RECIENTE (más reciente primero):\n" + history_summary(history) + "\n\n"
+        "OBJETIVOS:\n- Deporte: " + sport + "\n- Objetivo: " + goal + "\n- Nivel: " + level + "\n- Tiempo disponible: " + str(minutes) + " minutos\n\n"
+        "Adapta la intensidad a la recuperación de hoy y a las valoraciones previas: si las últimas rutinas fueron «Duro», reduce la carga; si fueron «Fácil», progresa. "
+        "La sesión completa no puede superar el tiempo disponible. Si faltan métricas, indícalo y asume recuperación normal.\n\n"
+        "Estructura OBLIGATORIA con títulos de nivel 2 (##) y viñetas cortas:\n"
+        "## Análisis de recuperación hoy\n## Calentamiento\n## Bloque principal (con zonas de ritmo y pulso: Z1 a Z5, ppm y ritmo)\n## Vuelta a la calma\n"
+        "Termina con una línea de consejo del coach. No uses emojis."
+    )
+
+
+def generate_workout(gemini_key, prompt):
+    from google import genai
+
+    try:
+        response = genai.Client(api_key=gemini_key).models.generate_content(model=MODEL, contents=prompt)
+    except Exception as e:
+        text = str(e).lower()
+        if any(k in text for k in ("api key", "api_key", "permission", "401", "403")):
+            raise ApiError("La API Key de Gemini no es válida o no tiene permisos. Revísala en Ajustes.")
+        if any(k in text for k in ("429", "quota", "resource_exhausted")):
+            raise ApiError("Has superado la cuota gratuita de Gemini. Inténtalo de nuevo en un rato.")
+        raise ApiError(str(e))
+    workout = (getattr(response, "text", None) or "").strip()
+    if not workout:
+        raise ApiError("Gemini devolvió una respuesta vacía. Inténtalo de nuevo.")
+    return workout
+
+
+def run_sync(uid, demo, sport, goal, level, minutes):
+    minutes = max(15, min(120, int(minutes)))
+    profile = load_profile(uid)
+    gemini_key = dec(profile.get("gemini_key_enc")) if profile else None
+
+    if demo:
+        metrics = demo_metrics()
+    else:
+        if not profile or not profile.get("garmin_email_enc") or not profile.get("garmin_pass_enc"):
+            raise ApiError("Guarda tu email y contraseña de Garmin en Ajustes.")
+        if not gemini_key:
+            raise ApiError("Falta tu API Key de Gemini. Guárdala en Ajustes.")
+        metrics = fetch_metrics(uid, profile)
+
+    history = recent_history(uid, 7)
+    if demo and not gemini_key:
+        workout = DEMO_WORKOUT
+    else:
+        workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history))
+
+    row = sb().table("workout_history").insert(
+        {"user_id": uid, "metrics": metrics, "workout_md": workout}
+    ).execute().data[0]
+    return {"id": row["id"], "metrics": metrics, "workout": workout, "history": history}
+
+
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(BASE_DIR, "public", "index.html"))
+
+
+@app.get("/api/config")
+def config():
+    return {"url": os.environ.get("SUPABASE_URL"), "anon_key": os.environ.get("SUPABASE_ANON_KEY")}
+
+
+@app.post("/api/save-settings")
+def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        email = (body.garmin_email or "").strip()
+        password = body.garmin_pass or ""
+        gemini_key = (body.gemini_key or "").strip()
+        if not (email or password or gemini_key):
+            raise ApiError("No hay nada que guardar.")
+        data = {"user_id": uid, "updated_at": now_iso()}
+        if email:
+            data["garmin_email_enc"] = enc(email)
+        if password:
+            data["garmin_pass_enc"] = enc(password)
+        if email or password:
+            data["garmin_tokens_enc"] = None
+        if gemini_key:
+            data["gemini_key_enc"] = enc(gemini_key)
+        sb().table("user_profiles").upsert(data, on_conflict="user_id").execute()
+        return {"ok": True}
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.post("/api/sync-and-plan")
+def sync_and_plan(body: SyncIn, authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        return run_sync(uid, body.action == "demo", body.sport, body.goal, body.level, body.minutes)
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.post("/api/feedback")
+def feedback(body: FeedbackIn, authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        updated = (
+            sb().table("workout_history").update({"feedback": body.feedback})
+            .eq("id", body.id).eq("user_id", uid).execute().data
+        )
+        if not updated:
+            raise ApiError("No se encontró esa rutina.", 404)
+        return {"ok": True}
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.get("/api/cron-sync")
+def cron_sync(x_cron_secret: Optional[str] = Header(None)):
+    expected = os.environ.get("CRON_SECRET")
+    if not expected or not x_cron_secret or not secrets.compare_digest(x_cron_secret, expected):
+        return JSONResponse({"error": "No autorizado."}, status_code=401)
+    try:
+        profiles = sb().table("user_profiles").select("user_id,garmin_email_enc,garmin_pass_enc,gemini_key_enc").execute().data
+        today = datetime.date.today().isoformat()
+        synced, skipped, errors = 0, 0, []
+        for p in profiles:
+            if not (p.get("garmin_email_enc") and p.get("garmin_pass_enc") and p.get("gemini_key_enc")):
+                continue
+            uid = p["user_id"]
+            try:
+                done = sb().table("workout_history").select("id").eq("user_id", uid).eq("date", today).limit(1).execute().data
+                if done:
+                    skipped += 1
+                    continue
+                run_sync(uid, False, "Running", "Mantener y mejorar la forma", "Intermedio", 60)
+                synced += 1
+            except ApiError as e:
+                errors.append({"user_id": uid, "error": e.message})
+            except Exception as e:
+                errors.append({"user_id": uid, "error": str(e)})
+        return {"synced": synced, "skipped": skipped, "errors": errors}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)

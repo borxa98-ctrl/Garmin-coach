@@ -1,2 +1,7 @@
+fastapi
+uvicorn
 garminconnect
 google-genai
+supabase
+cryptography
+pydantic

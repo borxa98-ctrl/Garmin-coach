@@ -2,332 +2,284 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Garmin Coach</title>
+<meta name="theme-color" content="#020617">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Coach IA">
-<meta name="theme-color" content="#0f172a">
-<title>Garmin AI Coach</title>
-<link rel="manifest" href="/manifest.json">
+<meta name="apple-mobile-web-app-title" content="Coach">
+<link rel="manifest" href='data:application/manifest+json,%7B%22name%22%3A%22Garmin%20Coach%22%2C%22short_name%22%3A%22Coach%22%2C%22start_url%22%3A%22%2F%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23020617%22%2C%22theme_color%22%3A%22%23020617%22%7D'>
 <script src="https://cdn.tailwindcss.com"></script>
-<script>
-(function () {
-  var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0f172a"/><circle cx="256" cy="256" r="150" fill="none" stroke="#1e293b" stroke-width="28"/><path d="M256 106a150 150 0 0 1 130 75" fill="none" stroke="#38bdf8" stroke-width="28" stroke-linecap="round"/><path d="M150 270h60l30-70 46 120 32-70h44" fill="none" stroke="#f8fafc" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  var icon = 'data:image/svg+xml,' + encodeURIComponent(svg);
-  var f = document.createElement('link'); f.rel = 'icon'; f.href = icon; document.head.appendChild(f);
-  var img = new Image();
-  img.onload = function () {
-    var c = document.createElement('canvas'); c.width = c.height = 180;
-    c.getContext('2d').drawImage(img, 0, 0, 180, 180);
-    var a = document.createElement('link'); a.rel = 'apple-touch-icon'; a.href = c.toDataURL('image/png'); document.head.appendChild(a);
-  };
-  img.src = icon;
-})();
-</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <style>
-  html, body { background: #020617; overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
-  body { padding-top: env(safe-area-inset-top); padding-bottom: calc(76px + env(safe-area-inset-bottom)); -webkit-text-size-adjust: 100%; }
-  .tabbar { padding-bottom: env(safe-area-inset-bottom); }
-  .num { font-variant-numeric: tabular-nums; }
-  input, select, button { font-family: inherit; }
-  .spin { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: sp .7s linear infinite; display: none; }
-  .loading .spin { display: inline-block; }
-  @keyframes sp { to { transform: rotate(360deg); } }
-  .md h2 { font-size: 15px; font-weight: 700; color: #38bdf8; margin: 18px 0 8px; text-transform: uppercase; letter-spacing: .05em; }
-  .md h2:first-child { margin-top: 0; }
-  .md h3 { font-size: 14px; font-weight: 700; color: #e2e8f0; margin: 12px 0 6px; }
-  .md p { margin: 6px 0; color: #cbd5e1; }
-  .md ul { margin: 6px 0; padding-left: 18px; list-style: disc; color: #cbd5e1; }
-  .md ul ul { margin: 2px 0; }
-  .md li { margin: 3px 0; }
-  .md li::marker { color: #38bdf8; }
-  .md strong { color: #f8fafc; }
-  .md blockquote { margin: 10px 0; padding: 8px 12px; border-left: 3px solid #38bdf8; background: rgba(56,189,248,.08); border-radius: 8px; color: #94a3b8; font-size: 13px; }
-  .md hr { border: 0; border-top: 1px solid #1e293b; margin: 14px 0; }
+html,body{background:#020617;-webkit-tap-highlight-color:transparent}
+body{padding-top:env(safe-area-inset-top);padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+nav{padding-bottom:env(safe-area-inset-bottom)}
+input,select,button{font-size:16px}
+.md h2{font-size:1.05rem;font-weight:700;color:#34d399;margin:1.1rem 0 .4rem}
+.md h2:first-child{margin-top:0}
+.md ul{list-style:disc;padding-left:1.2rem;margin:.3rem 0}
+.md ul ul{list-style:circle}
+.md p{margin:.4rem 0}
+.md blockquote{border-left:3px solid #34d399;padding-left:.7rem;color:#94a3b8;margin:.6rem 0}
+.md strong{color:#f1f5f9}
+.spin{animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
 </style>
 </head>
-<body class="bg-slate-950 font-sans text-slate-100 antialiased">
-<main class="mx-auto max-w-xl px-4 pt-5">
+<body class="text-slate-100 font-sans antialiased min-h-screen">
+<div id="boot" class="flex items-center justify-center h-screen text-slate-400">Cargando...</div>
 
-  <!-- Pestaña 1: Hoy -->
-  <section id="tab-hoy" class="tab">
-    <p class="text-xs font-semibold uppercase tracking-widest text-sky-400">Entrenamiento</p>
-    <h1 class="text-3xl font-extrabold tracking-tight">Hoy</h1>
-    <p class="mb-4 mt-1 text-sm text-slate-400">Tu rutina según cómo has recuperado.</p>
+<section id="auth" class="hidden max-w-md mx-auto px-5 pt-16">
+<h1 class="text-3xl font-bold text-emerald-400">Garmin Coach</h1>
+<p class="text-slate-400 mt-1 mb-8">Tu entrenador con IA, privado y gratuito.</p>
+<div class="space-y-3">
+<input id="aEmail" type="email" autocomplete="email" placeholder="Email" class="w-full rounded-xl bg-slate-900 border border-slate-800 px-4 py-3 outline-none focus:border-emerald-500">
+<input id="aPass" type="password" autocomplete="current-password" placeholder="Contraseña (mín. 6)" class="w-full rounded-xl bg-slate-900 border border-slate-800 px-4 py-3 outline-none focus:border-emerald-500">
+<button id="aLogin" class="w-full rounded-xl bg-emerald-500 text-slate-950 font-semibold py-3 active:scale-95 transition">Entrar</button>
+<button id="aSignup" class="w-full rounded-xl bg-slate-900 border border-slate-700 font-semibold py-3 active:scale-95 transition">Crear cuenta</button>
+<p id="aMsg" class="text-sm text-center min-h-[1.25rem]"></p>
+</div>
+</section>
 
-    <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-      <div class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Deporte</div>
-      <div id="segSport" class="grid grid-cols-4 gap-2"></div>
+<main id="app" class="hidden max-w-md mx-auto px-4 pt-5">
+<section id="tab-hoy">
+<h2 class="text-xl font-bold mb-3">Hoy</h2>
+<div class="grid grid-cols-2 gap-3">
+<label class="text-xs text-slate-400">Deporte
+<select id="sport" class="mt-1 w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-3 text-slate-100">
+<option>Running</option><option>Ciclismo</option><option>Natación</option><option>Fuerza</option><option>Triatlón</option><option>Senderismo</option>
+</select></label>
+<label class="text-xs text-slate-400">Objetivo
+<select id="goal" class="mt-1 w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-3 text-slate-100">
+<option>Mejorar resistencia</option><option>Ganar velocidad</option><option>Perder grasa</option><option>Ganar fuerza</option><option>Preparar competición</option><option>Recuperación activa</option>
+</select></label>
+<label class="text-xs text-slate-400">Nivel
+<select id="level" class="mt-1 w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-3 text-slate-100">
+<option>Principiante</option><option selected>Intermedio</option><option>Avanzado</option>
+</select></label>
+<label class="text-xs text-slate-400">Minutos
+<select id="minutes" class="mt-1 w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-3 text-slate-100">
+<option>30</option><option>45</option><option selected>60</option><option>75</option><option>90</option><option>120</option>
+</select></label>
+</div>
+<button id="btnReal" class="mt-4 w-full rounded-xl bg-emerald-500 text-slate-950 font-semibold py-3.5 active:scale-95 transition">Sincronizar y Crear Rutina</button>
+<button id="btnDemo" class="mt-2 w-full rounded-xl bg-slate-900 border border-slate-700 font-semibold py-3 active:scale-95 transition">Modo Demo</button>
+<p id="err" class="hidden mt-3 rounded-xl border border-red-900 bg-red-950/50 text-red-300 text-sm p-3"></p>
+<div id="loader" class="hidden mt-5 rounded-2xl bg-slate-900 border border-slate-800 p-5 flex items-center gap-3 text-slate-300">
+<svg class="spin w-5 h-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 3a9 9 0 1 0 9 9" stroke-linecap="round"/></svg>
+<span id="loaderTxt">Analizando tu recuperación...</span>
+</div>
+<article id="routine" class="hidden mt-5 rounded-2xl bg-slate-900 border border-slate-800 p-5">
+<div id="routineBody" class="md text-sm leading-relaxed text-slate-300"></div>
+<p class="text-xs text-slate-500 mt-5 mb-2">¿Cómo te resultó?</p>
+<div class="grid grid-cols-3 gap-2">
+<button data-fb="Fácil" class="fb rounded-xl bg-slate-800 border border-slate-700 py-2.5 font-medium active:scale-95 transition">Fácil</button>
+<button data-fb="Normal" class="fb rounded-xl bg-slate-800 border border-slate-700 py-2.5 font-medium active:scale-95 transition">Normal</button>
+<button data-fb="Duro" class="fb rounded-xl bg-slate-800 border border-slate-700 py-2.5 font-medium active:scale-95 transition">Duro</button>
+</div>
+<p id="fbMsg" class="text-xs text-emerald-400 mt-2 min-h-[1rem]"></p>
+<button id="btnIcs" class="mt-3 w-full rounded-xl bg-slate-800 border border-slate-700 py-2.5 font-medium active:scale-95 transition">Descargar .ICS</button>
+</article>
+</section>
 
-      <label for="objective" class="mb-2 mt-5 block text-xs font-semibold uppercase tracking-wider text-slate-400">Objetivo</label>
-      <select id="objective" class="min-h-[48px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-base text-slate-100 outline-none focus:border-sky-500">
-        <option>Mejorar resistencia</option>
-        <option>Preparar carrera</option>
-        <option>Perder grasa</option>
-        <option>Recuperación activa</option>
-      </select>
+<section id="tab-met" class="hidden">
+<h2 class="text-xl font-bold mb-3">Métricas</h2>
+<div class="grid grid-cols-2 gap-3">
+<div class="rounded-2xl bg-slate-900 border border-slate-800 p-4"><p class="text-xs text-slate-400">Sueño</p><p id="mSleep" class="text-2xl font-bold mt-1">--</p><p id="mSleepS" class="text-xs text-slate-500 mt-1">&nbsp;</p></div>
+<div class="rounded-2xl bg-slate-900 border border-slate-800 p-4"><p class="text-xs text-slate-400">Body Battery</p><p id="mBB" class="text-2xl font-bold mt-1">--</p><p class="text-xs text-slate-500 mt-1">de 100</p></div>
+<div class="rounded-2xl bg-slate-900 border border-slate-800 p-4"><p class="text-xs text-slate-400">VFC</p><p id="mHRV" class="text-2xl font-bold mt-1">--</p><p id="mHRVS" class="text-xs text-slate-500 mt-1">&nbsp;</p></div>
+<div class="rounded-2xl bg-slate-900 border border-slate-800 p-4"><p class="text-xs text-slate-400">RHR</p><p id="mRHR" class="text-2xl font-bold mt-1">--</p><p class="text-xs text-slate-500 mt-1">ppm en reposo</p></div>
+</div>
+<div class="mt-4 rounded-2xl bg-slate-900 border border-slate-800 p-4">
+<p class="text-sm font-semibold mb-2">Últimos 14 días</p>
+<div class="relative h-56"><canvas id="chart"></canvas></div>
+<p id="chartEmpty" class="hidden text-sm text-slate-500 text-center py-8">Sin datos todavía. Sincroniza o prueba el modo demo.</p>
+</div>
+<details class="mt-4 rounded-2xl bg-slate-900 border border-slate-800 p-4">
+<summary class="font-semibold cursor-pointer">Historial de rutinas</summary>
+<div id="hist" class="mt-3 space-y-2"></div>
+</details>
+</section>
 
-      <div class="mb-2 mt-5 text-xs font-semibold uppercase tracking-wider text-slate-400">Nivel</div>
-      <div id="segLevel" class="grid grid-cols-3 gap-2"></div>
-
-      <div class="mb-1 mt-5 flex items-center justify-between">
-        <label for="minutes" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tiempo disponible</label>
-        <output id="minutesOut" class="num text-sm font-bold text-sky-400">60 min</output>
-      </div>
-      <input id="minutes" type="range" min="15" max="120" step="5" value="60" class="h-8 w-full accent-sky-500">
-
-      <button id="syncBtn" type="button" class="mt-5 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-sky-600 text-base font-semibold text-white shadow-lg shadow-sky-900/40 active:scale-95 disabled:opacity-60">
-        <span class="spin"></span><span id="syncLabel">Sincronizar y Crear Rutina</span>
-      </button>
-      <button id="demoBtn" type="button" class="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 text-base font-semibold text-slate-100 active:scale-95 disabled:opacity-60">
-        <span class="spin"></span><span id="demoLabel">Probar Modo Demo</span>
-      </button>
-      <p id="msg" class="mt-3 min-h-[20px] text-sm"></p>
-    </div>
-
-    <div id="workoutBox" class="mt-4"></div>
-  </section>
-
-  <!-- Pestaña 2: Métricas -->
-  <section id="tab-metricas" class="tab">
-    <p class="text-xs font-semibold uppercase tracking-widest text-sky-400">Recuperación</p>
-    <h1 class="text-3xl font-extrabold tracking-tight">Métricas</h1>
-    <p id="lastSync" class="mb-4 mt-1 text-sm text-slate-400">Sin sincronizar</p>
-    <div id="metricsBox"></div>
-    <h2 class="mb-3 mt-6 text-xs font-semibold uppercase tracking-wider text-slate-400">Últimas actividades</h2>
-    <div id="activitiesBox" class="rounded-2xl border border-slate-800 bg-slate-900 p-4"></div>
-  </section>
-
-  <!-- Pestaña 3: Ajustes -->
-  <section id="tab-ajustes" class="tab">
-    <p class="text-xs font-semibold uppercase tracking-widest text-sky-400">Privacidad</p>
-    <h1 class="text-3xl font-extrabold tracking-tight">Ajustes</h1>
-    <p class="mb-4 mt-1 text-sm text-slate-400">Tus datos se guardan solo en este móvil.</p>
-
-    <form id="settingsForm" class="rounded-2xl border border-slate-800 bg-slate-900 p-4" autocomplete="off">
-      <label for="gEmail" class="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-400">Email de Garmin Connect</label>
-      <input id="gEmail" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="tu@email.com" class="min-h-[48px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-base text-slate-100 outline-none focus:border-sky-500">
-
-      <label for="gPass" class="mb-2 mt-4 block text-xs font-semibold uppercase tracking-wider text-slate-400">Contraseña de Garmin Connect</label>
-      <input id="gPass" type="password" autocomplete="off" placeholder="••••••••" class="min-h-[48px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-base text-slate-100 outline-none focus:border-sky-500">
-      <p class="mt-2 text-xs text-slate-500">Si tu cuenta usa verificación en dos pasos (MFA), la sincronización no funcionará.</p>
-
-      <label for="gKey" class="mb-2 mt-4 block text-xs font-semibold uppercase tracking-wider text-slate-400">API Key de Google AI Studio</label>
-      <input id="gKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="AIza..." class="min-h-[48px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-base text-slate-100 outline-none focus:border-sky-500">
-      <p class="mt-2 text-xs text-slate-500">Es gratis: consíguela en <a class="text-sky-400 underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com</a> pulsando «Create API key».</p>
-
-      <button id="saveBtn" type="submit" class="mt-5 min-h-[52px] w-full rounded-xl bg-sky-600 text-base font-semibold text-white shadow-lg shadow-sky-900/40 active:scale-95">Guardar en mi móvil</button>
-      <p id="saveMsg" class="mt-3 min-h-[20px] text-sm"></p>
-    </form>
-
-    <button id="wipeBtn" type="button" class="mt-4 min-h-[48px] w-full rounded-xl border border-red-500/50 bg-red-500/10 text-base font-semibold text-red-400 active:scale-95">Borrar datos locales</button>
-  </section>
+<section id="tab-set" class="hidden">
+<h2 class="text-xl font-bold mb-1">Ajustes</h2>
+<p class="text-sm text-slate-400 mb-4">Tus credenciales se cifran en el servidor y nunca vuelven al navegador.</p>
+<div class="space-y-3">
+<label class="block text-xs text-slate-400">Email Garmin
+<input id="sEmail" type="password" autocomplete="off" placeholder="Sin cambios" class="mt-1 w-full rounded-xl bg-slate-900 border border-slate-800 px-4 py-3 text-slate-100 outline-none focus:border-emerald-500"></label>
+<label class="block text-xs text-slate-400">Pass Garmin
+<input id="sPass" type="password" autocomplete="new-password" placeholder="Sin cambios" class="mt-1 w-full rounded-xl bg-slate-900 border border-slate-800 px-4 py-3 text-slate-100 outline-none focus:border-emerald-500"></label>
+<label class="block text-xs text-slate-400">Gemini API Key
+<input id="sKey" type="password" autocomplete="off" placeholder="Sin cambios" class="mt-1 w-full rounded-xl bg-slate-900 border border-slate-800 px-4 py-3 text-slate-100 outline-none focus:border-emerald-500"></label>
+<button id="btnSave" class="w-full rounded-xl bg-emerald-500 text-slate-950 font-semibold py-3.5 active:scale-95 transition">Guardar cifrado</button>
+<p id="sMsg" class="text-sm text-center min-h-[1.25rem]"></p>
+<button id="btnOut" class="w-full rounded-xl bg-slate-900 border border-slate-700 text-slate-300 py-3 active:scale-95 transition">Cerrar sesión</button>
+</div>
+</section>
 </main>
 
-<nav id="nav" class="tabbar fixed inset-x-0 bottom-0 z-10 flex border-t border-slate-800 bg-slate-900/95 backdrop-blur">
-  <button data-tab="hoy" type="button" class="flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-semibold text-slate-500 active:scale-95">
-    <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/></svg>Hoy
-  </button>
-  <button data-tab="metricas" type="button" class="flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-semibold text-slate-500 active:scale-95">
-    <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Métricas
-  </button>
-  <button data-tab="ajustes" type="button" class="flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-semibold text-slate-500 active:scale-95">
-    <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes
-  </button>
+<nav id="nav" class="hidden fixed bottom-0 inset-x-0 bg-slate-950/90 backdrop-blur border-t border-slate-800">
+<div class="max-w-md mx-auto grid grid-cols-3">
+<button data-tab="hoy" class="tb py-4 text-sm font-medium">Hoy</button>
+<button data-tab="met" class="tb py-4 text-sm font-medium">Métricas</button>
+<button data-tab="set" class="tb py-4 text-sm font-medium">Ajustes</button>
+</div>
 </nav>
 
 <script>
-"use strict";
-const K = { email: "gc_email", pass: "gc_pass", key: "gc_gemini", metrics: "gc_metrics", workout: "gc_workout", goal: "gc_goal", sync: "gc_sync" };
-const SPORTS = ["Running", "Ciclismo", "Fuerza", "Híbrido"];
-const LEVELS = ["Principiante", "Intermedio", "Avanzado"];
-const $ = (s) => document.querySelector(s);
-const $$ = (s) => [...document.querySelectorAll(s)];
-
-const store = {
-  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } },
-  del(k) { try { localStorage.removeItem(k); } catch {} },
-  json(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
-};
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
-let goal = { sport: "Running", objective: "Mejorar resistencia", level: "Intermedio", minutes: 60, ...(store.json(K.goal) || {}) };
-
-/* ---------- Navegación ---------- */
-function showTab(name) {
-  $$(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== "tab-" + name));
-  $$("#nav button").forEach((b) => {
-    const on = b.dataset.tab === name;
-    b.classList.toggle("text-sky-400", on);
-    b.classList.toggle("text-slate-500", !on);
-  });
-  window.scrollTo(0, 0);
-  try { history.replaceState(null, "", "#" + name); } catch {}
+const $=id=>document.getElementById(id);
+let sb=null,session=null,cur=null,chart=null,history=[];
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const inl=s=>esc(s).replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/`(.+?)`/g,"<code>$1</code>");
+function md(t){
+const out=[],stack=[];
+const close=n=>{while(stack.length>n){out.push("</ul>");stack.pop()}};
+for(const raw of String(t||"").split("\n")){
+const line=raw.replace(/\s+$/,"");
+let m;
+if(!line.trim()){close(0);continue}
+if(m=line.match(/^#{1,6}\s+(.*)/)){close(0);out.push("<h2>"+inl(m[1])+"</h2>");continue}
+if(m=line.match(/^(\s*)[-*]\s+(.*)/)){
+const d=Math.min(Math.floor(m[1].length/2),3);
+close(d+1);
+while(stack.length<d+1){out.push("<ul>");stack.push(1)}
+out.push("<li>"+inl(m[2])+"</li>");continue}
+if(m=line.match(/^>\s?(.*)/)){close(0);out.push("<blockquote>"+inl(m[1])+"</blockquote>");continue}
+close(0);out.push("<p>"+inl(line)+"</p>")}
+close(0);return out.join("")}
+async function api(path,opts={}){
+const r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(opts.headers||{})}});
+let j={};try{j=await r.json()}catch(e){}
+if(!r.ok||j.error)throw new Error(j.error||j.detail||("Error "+r.status));
+return j}
+function show(tab){
+for(const t of["hoy","met","set"])$("tab-"+t).classList.toggle("hidden",t!==tab);
+document.querySelectorAll(".tb").forEach(b=>{const a=b.dataset.tab===tab;b.classList.toggle("text-emerald-400",a);b.classList.toggle("text-slate-500",!a)});
+if(tab==="met")renderMetrics();
+window.scrollTo(0,0)}
+function setAuthed(on){
+$("boot").classList.add("hidden");
+$("auth").classList.toggle("hidden",on);
+$("app").classList.toggle("hidden",!on);
+$("nav").classList.toggle("hidden",!on);
+if(on)show("hoy")}
+function say(el,msg,ok){el.textContent=msg;el.className=el.className.replace(/\btext-(red|emerald)-\d+\b/g,"")+" "+(ok?"text-emerald-400":"text-red-400")}
+async function auth(kind){
+const email=$("aEmail").value.trim(),password=$("aPass").value;
+if(!email||password.length<6)return say($("aMsg"),"Introduce email y contraseña (mín. 6).",false);
+say($("aMsg"),"Un momento...",true);
+const {data,error}=kind==="in"?await sb.auth.signInWithPassword({email,password}):await sb.auth.signUp({email,password});
+if(error)return say($("aMsg"),error.message,false);
+if(!data.session)return say($("aMsg"),"Cuenta creada. Confirma tu email y entra.",true);
 }
-$$("#nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
-
-/* ---------- Formulario ---------- */
-function segHTML(items, current, attr, cols) {
-  return items.map((v) => '<button type="button" data-' + attr + '="' + esc(v) + '" class="min-h-[46px] rounded-xl border px-1 text-sm font-semibold active:scale-95 ' +
-    (v === current ? "border-sky-500 bg-sky-500/20 text-sky-300" : "border-slate-700 bg-slate-950 text-slate-400") + '">' + esc(v) + "</button>").join("");
-}
-function renderForm() {
-  $("#segSport").innerHTML = segHTML(SPORTS, goal.sport, "sport");
-  $("#segLevel").innerHTML = segHTML(LEVELS, goal.level, "level");
-  $("#objective").value = goal.objective;
-  $("#minutes").value = goal.minutes;
-  $("#minutesOut").textContent = goal.minutes + " min";
-}
-function saveGoal() { store.set(K.goal, JSON.stringify(goal)); }
-$("#segSport").addEventListener("click", (e) => { const b = e.target.closest("[data-sport]"); if (b) { goal.sport = b.dataset.sport; saveGoal(); renderForm(); } });
-$("#segLevel").addEventListener("click", (e) => { const b = e.target.closest("[data-level]"); if (b) { goal.level = b.dataset.level; saveGoal(); renderForm(); } });
-$("#objective").addEventListener("change", (e) => { goal.objective = e.target.value; saveGoal(); });
-$("#minutes").addEventListener("input", (e) => { goal.minutes = +e.target.value; $("#minutesOut").textContent = goal.minutes + " min"; saveGoal(); });
-
-/* ---------- Render: rutina (Markdown) ---------- */
-function mdToHTML(md) {
-  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>");
-  const out = [], stack = [];
-  const closeTo = (indent) => { while (stack.length && stack[stack.length - 1] >= indent) { out.push("</ul>"); stack.pop(); } };
-  String(md || "").split("\n").forEach((raw) => {
-    const line = raw.replace(/\s+$/, "");
-    let m;
-    if (!line.trim()) { closeTo(0); return; }
-    if ((m = line.match(/^#{1,2}\s+(.*)$/))) { closeTo(0); out.push("<h2>" + inline(m[1]) + "</h2>"); return; }
-    if ((m = line.match(/^#{3,6}\s+(.*)$/))) { closeTo(0); out.push("<h3>" + inline(m[1]) + "</h3>"); return; }
-    if (/^\s*([-*_])\1{2,}\s*$/.test(line)) { closeTo(0); out.push("<hr>"); return; }
-    if ((m = line.match(/^>\s?(.*)$/))) { closeTo(0); out.push("<blockquote>" + inline(m[1]) + "</blockquote>"); return; }
-    if ((m = line.match(/^(\s*)([-*•]|\d+[.)])\s+(.*)$/))) {
-      const indent = m[1].length;
-      if (!stack.length || indent > stack[stack.length - 1]) { out.push("<ul>"); stack.push(indent); }
-      else closeTo(indent + 1);
-      out.push("<li>" + inline(m[3]) + "</li>");
-      return;
-    }
-    closeTo(0); out.push("<p>" + inline(line.trim()) + "</p>");
-  });
-  closeTo(0);
-  return out.join("");
-}
-function renderWorkout() {
-  const w = store.json(K.workout);
-  const box = $("#workoutBox");
-  if (!w || !w.text) { box.innerHTML = ""; return; }
-  const when = w.at ? new Date(w.at).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-  box.innerHTML = '<div class="rounded-2xl border border-slate-800 bg-slate-900 p-4"><div class="mb-3 flex items-center justify-between gap-2"><span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Rutina de hoy</span>' +
-    '<span class="num text-xs text-slate-500">' + esc(w.label || "") + (when ? " · " + esc(when) : "") + '</span></div><div class="md text-[15px] leading-relaxed">' + mdToHTML(w.text) + "</div></div>";
-}
-
-/* ---------- Render: métricas ---------- */
-function bar(pct, color) {
-  return '<div class="mt-3 h-2 overflow-hidden rounded-full bg-slate-800"><div class="h-full rounded-full ' + color + '" style="width:' + Math.max(2, Math.min(100, pct)) + '%"></div></div>';
-}
-function card(label, value, unit, sub, pct, color) {
-  return '<div class="rounded-2xl border border-slate-800 bg-slate-900 p-4"><div class="text-xs font-semibold uppercase tracking-wider text-slate-400">' + label + "</div>" +
-    '<div class="num mt-2 text-3xl font-bold">' + (value == null ? '<span class="text-slate-600">–</span>' : esc(value) + '<span class="ml-1 text-sm font-medium text-slate-500">' + unit + "</span>") + "</div>" +
-    '<div class="mt-1 min-h-[16px] text-xs text-slate-400">' + (value == null ? "Sin datos" : sub) + "</div>" + (value == null ? bar(0, "bg-slate-700") : bar(pct, color)) + "</div>";
-}
-const tone = (p, hi, lo) => (p >= hi ? "bg-emerald-500" : p >= lo ? "bg-amber-500" : "bg-red-500");
-function renderMetrics() {
-  const m = store.json(K.metrics);
-  const sync = store.get(K.sync);
-  $("#lastSync").textContent = sync ? "Última sincronización: " + new Date(sync).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "Sin sincronizar";
-  if (!m) {
-    $("#metricsBox").innerHTML = '<div class="rounded-2xl border border-dashed border-slate-700 p-6 text-center text-sm text-slate-400">Aún no hay datos. Pulsa «Sincronizar y Crear Rutina» o prueba el Modo Demo en la pestaña Hoy.</div>';
-    $("#activitiesBox").innerHTML = '<div class="py-3 text-center text-sm text-slate-500">Sin actividades.</div>';
-    return;
-  }
-  const sh = m.sleep_hours, sc = m.sleep_score;
-  const sleepPct = sc != null ? sc : (sh != null ? (sh / 8) * 100 : 0);
-  const bb = m.body_battery, hv = m.hrv, rh = m.resting_hr;
-  const hrvTxt = { BALANCED: "Equilibrada", UNBALANCED: "Desequilibrada", LOW: "Baja", POOR: "Pobre" }[String(m.hrv_status || "").toUpperCase()] || "Promedio nocturno";
-  $("#metricsBox").innerHTML = '<div class="grid grid-cols-2 gap-3">' +
-    card("Sueño", sh, "h", sc != null ? "Puntuación " + esc(sc) + "/100" : "Sin puntuación", sleepPct, tone(sleepPct, 80, 60)) +
-    card("Body Battery", bb, "/100", bb >= 60 ? "Energía alta" : bb >= 30 ? "Energía moderada" : "Fatiga", bb ?? 0, tone(bb ?? 0, 60, 30)) +
-    card("VFC", hv != null ? Math.round(hv) : null, "ms", hrvTxt, hv ?? 0, /LOW|POOR/i.test(m.hrv_status || "") ? "bg-red-500" : /UNBAL/i.test(m.hrv_status || "") ? "bg-amber-500" : "bg-emerald-500") +
-    card("Pulso en reposo", rh, "ppm", rh <= 55 ? "Excelente" : rh <= 65 ? "Normal" : "Elevado", rh != null ? 100 - ((rh - 40) / 50) * 100 : 0, rh <= 55 ? "bg-emerald-500" : rh <= 65 ? "bg-amber-500" : "bg-red-500") + "</div>";
-  const acts = m.activities || [];
-  $("#activitiesBox").innerHTML = acts.length ? acts.map((a, i) => {
-    const d = a.date ? new Date(String(a.date).replace(" ", "T")).toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" }) : "";
-    return '<div class="flex items-center justify-between gap-3 py-3 ' + (i ? "border-t border-slate-800" : "pt-0") + '"><div class="min-w-0"><div class="truncate font-semibold">' + esc(a.name || "Actividad") + '</div><div class="text-xs text-slate-400">' + esc(String(a.type || "").replace(/_/g, " ")) + (d ? " · " + esc(d) : "") + "</div></div>" +
-      '<div class="num whitespace-nowrap text-right"><div class="font-semibold">' + (a.distance_km ? esc(a.distance_km) + " km" : "–") + '</div><div class="text-xs text-slate-400">' + (a.duration_min != null ? esc(Math.round(a.duration_min)) + " min" : "") + (a.avg_hr != null ? " · " + esc(a.avg_hr) + " ppm" : "") + "</div></div></div>";
-  }).join("") : '<div class="py-3 text-center text-sm text-slate-500">Sin actividades recientes.</div>';
-}
-
-/* ---------- Llamadas al backend ---------- */
-function say(text, kind) {
-  const el = $("#msg");
-  el.textContent = text || "";
-  el.className = "mt-3 min-h-[20px] text-sm " + (kind === "err" ? "text-red-400" : "text-emerald-400");
-}
-function busy(btn, label, on, text) {
-  btn.classList.toggle("loading", on);
-  btn.disabled = on;
-  $("#syncBtn").disabled = on; $("#demoBtn").disabled = on;
-  label.textContent = text;
-}
-async function run(action) {
-  const isDemo = action === "demo";
-  const btn = isDemo ? $("#demoBtn") : $("#syncBtn"), label = isDemo ? $("#demoLabel") : $("#syncLabel");
-  const idle = isDemo ? "Probar Modo Demo" : "Sincronizar y Crear Rutina";
-  const payload = { action, garmin_email: store.get(K.email) || "", garmin_password: store.get(K.pass) || "", gemini_key: store.get(K.key) || "", goal: { sport: goal.sport, objective: goal.objective, level: goal.level, minutes: goal.minutes } };
-  if (!isDemo && (!payload.garmin_email || !payload.garmin_password || !payload.gemini_key)) {
-    say("Guarda tu email y contraseña de Garmin y tu API Key de Google en Ajustes (o prueba el Modo Demo).", "err");
-    return;
-  }
-  say("");
-  busy(btn, label, true, isDemo ? "Cargando demo…" : "Sincronizando con Garmin…");
-  try {
-    const res = await fetch("/api/coach", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    let data = null;
-    try { data = await res.json(); } catch {}
-    if (!data) throw new Error("El servidor no respondió correctamente (código " + res.status + ").");
-    if (data.metrics) {
-      store.set(K.metrics, JSON.stringify(data.metrics));
-      store.set(K.sync, new Date().toISOString());
-    }
-    if (data.workout) store.set(K.workout, JSON.stringify({ text: data.workout, at: new Date().toISOString(), label: goal.sport + " · " + goal.minutes + " min" + (isDemo ? " · demo" : "") }));
-    renderMetrics(); renderWorkout();
-    if (data.error) say(data.error, "err");
-    else say(isDemo ? "Modo demo cargado." : "Rutina creada con tus métricas de hoy.");
-    if (data.workout) $("#workoutBox").scrollIntoView({ behavior: "smooth", block: "start" });
-  } catch (e) {
-    say(e.message === "Failed to fetch" ? "Sin conexión con el servidor. Se muestran tus últimos datos guardados." : e.message, "err");
-  } finally {
-    busy(btn, label, false, idle);
-  }
-}
-$("#syncBtn").addEventListener("click", () => run("sync_and_plan"));
-$("#demoBtn").addEventListener("click", () => run("demo"));
-
-/* ---------- Ajustes ---------- */
-$("#settingsForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const ok = store.set(K.email, $("#gEmail").value.trim()) && store.set(K.pass, $("#gPass").value) && store.set(K.key, $("#gKey").value.trim());
-  const el = $("#saveMsg");
-  el.textContent = ok ? "Guardado en este móvil. No tendrás que volver a introducirlo." : "No se pudo guardar (almacenamiento bloqueado).";
-  el.className = "mt-3 min-h-[20px] text-sm " + (ok ? "text-emerald-400" : "text-red-400");
-});
-$("#wipeBtn").addEventListener("click", () => {
-  if (!confirm("¿Borrar credenciales, métricas y rutina guardadas en este móvil?")) return;
-  Object.values(K).forEach(store.del);
-  goal = { sport: "Running", objective: "Mejorar resistencia", level: "Intermedio", minutes: 60 };
-  loadAll();
-  const el = $("#saveMsg"); el.textContent = "Datos locales borrados."; el.className = "mt-3 min-h-[20px] text-sm text-emerald-400";
-});
-
-/* ---------- Inicio: carga automática desde localStorage ---------- */
-function loadAll() {
-  $("#gEmail").value = store.get(K.email) || "";
-  $("#gPass").value = store.get(K.pass) || "";
-  $("#gKey").value = store.get(K.key) || "";
-  renderForm(); renderMetrics(); renderWorkout();
-}
-loadAll();
-const hash = location.hash.replace("#", "");
-showTab(["hoy", "metricas", "ajustes"].includes(hash) ? hash : "hoy");
+function mfmt(m){
+$("mSleep").textContent=m&&m.sleep_hours!=null?(Math.floor(m.sleep_hours)+"h "+Math.round((m.sleep_hours%1)*60)+"m"):"--";
+$("mSleepS").innerHTML=m&&m.sleep_score!=null?"Score "+m.sleep_score:"&nbsp;";
+$("mBB").textContent=m&&m.body_battery!=null?m.body_battery:"--";
+$("mHRV").textContent=m&&m.hrv!=null?m.hrv+" ms":"--";
+$("mHRVS").innerHTML=m&&m.hrv_status?esc(m.hrv_status):"&nbsp;";
+$("mRHR").textContent=m&&m.resting_hr!=null?m.resting_hr:"--"}
+function renderMetrics(){
+mfmt(cur&&cur.metrics);
+const rows=history.filter(h=>h.metrics).slice().reverse();
+const byDay=new Map();
+for(const h of rows)byDay.set(h.date||String(h.created_at).slice(0,10),h.metrics);
+const days=[...byDay.keys()].slice(-14);
+$("chartEmpty").classList.toggle("hidden",days.length>0);
+$("chart").parentElement.classList.toggle("hidden",days.length===0);
+if(chart){chart.destroy();chart=null}
+if(days.length&&window.Chart){
+const g=k=>days.map(d=>{const v=byDay.get(d)[k];return v==null?null:v});
+const ds=(label,k,color)=>({label,data:g(k),borderColor:color,backgroundColor:color,tension:.3,spanGaps:true,pointRadius:3,borderWidth:2});
+chart=new Chart($("chart"),{type:"line",data:{labels:days.map(d=>d.slice(5)),datasets:[ds("VFC","hrv","#34d399"),ds("RHR","resting_hr","#f87171"),ds("Body Battery","body_battery","#fbbf24")]},
+options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#cbd5e1",boxWidth:10}}},scales:{x:{ticks:{color:"#64748b"},grid:{color:"#1e293b"}},y:{ticks:{color:"#64748b"},grid:{color:"#1e293b"}}}}})}
+const box=$("hist");box.innerHTML="";
+if(!history.length)box.innerHTML='<p class="text-sm text-slate-500">Aún no hay rutinas.</p>';
+for(const h of history){
+const d=document.createElement("details");
+d.className="rounded-xl bg-slate-950 border border-slate-800 p-3";
+d.innerHTML='<summary class="text-sm cursor-pointer">'+esc(h.date||"")+" · "+esc(h.feedback||"sin valorar")+'</summary><div class="md text-sm text-slate-300 mt-2">'+(h.workout_md?md(h.workout_md):"")+"</div>";
+box.appendChild(d)}}
+async function loadHistory(){
+if(!sb||!session)return;
+const {data}=await sb.from("workout_history").select("id,date,metrics,workout_md,feedback,created_at").order("created_at",{ascending:false}).limit(14);
+history=data||[];
+if(!cur&&history.length)cur=history[0]&&history[0].workout_md?{id:history[0].id,metrics:history[0].metrics,workout:history[0].workout_md}:null;
+if(cur&&!$("routineBody").innerHTML)showRoutine()}
+function showRoutine(){
+$("routineBody").innerHTML=md(cur.workout);
+$("routine").classList.remove("hidden");
+$("fbMsg").textContent="";
+document.querySelectorAll(".fb").forEach(b=>b.classList.remove("border-emerald-500","text-emerald-400"));
+const h=history.find(x=>x.id===cur.id);
+if(h&&h.feedback)document.querySelectorAll(".fb").forEach(b=>{if(b.dataset.fb===h.feedback)b.classList.add("border-emerald-500","text-emerald-400")})}
+async function sync(action){
+$("err").classList.add("hidden");
+$("routine").classList.add("hidden");
+$("loader").classList.remove("hidden");
+$("loaderTxt").textContent=action==="demo"?"Generando rutina de ejemplo...":"Sincronizando con Garmin y creando tu rutina...";
+$("btnReal").disabled=$("btnDemo").disabled=true;
+try{
+const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action,sport:$("sport").value,goal:$("goal").value,level:$("level").value,minutes:parseInt($("minutes").value,10)})});
+cur={id:j.id,metrics:j.metrics,workout:j.workout};
+history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
+history=history.slice(0,14);
+showRoutine();mfmt(j.metrics)
+}catch(e){$("err").textContent=e.message;$("err").classList.remove("hidden")}
+$("loader").classList.add("hidden");
+$("btnReal").disabled=$("btnDemo").disabled=false}
+async function sendFb(v){
+if(!cur)return;
+try{
+await api("/api/feedback",{method:"POST",body:JSON.stringify({id:cur.id,feedback:v})});
+const h=history.find(x=>x.id===cur.id);if(h)h.feedback=v;
+showRoutine();$("fbMsg").textContent="Guardado: "+v
+}catch(e){$("fbMsg").textContent=e.message}}
+function ics(){
+if(!cur)return;
+const p=n=>String(n).padStart(2,"0");
+const now=new Date(),s=new Date(now.getFullYear(),now.getMonth(),now.getDate(),now.getHours()+1,0,0);
+const e=new Date(s.getTime()+parseInt($("minutes").value,10)*60000);
+const f=d=>d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"T"+p(d.getHours())+p(d.getMinutes())+"00";
+const desc=cur.workout.replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\r?\n/g,"\\n");
+const body=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Garmin Coach//ES","BEGIN:VEVENT","UID:"+cur.id+"@garmin-coach","DTSTAMP:"+f(now),"DTSTART:"+f(s),"DTEND:"+f(e),"SUMMARY:Entrenamiento - "+$("sport").value,"DESCRIPTION:"+desc,"END:VEVENT","END:VCALENDAR"].join("\r\n");
+const a=document.createElement("a");
+a.href=URL.createObjectURL(new Blob([body],{type:"text/calendar"}));
+a.download="entrenamiento.ics";document.body.appendChild(a);a.click();a.remove()}
+async function save(){
+const body={garmin_email:$("sEmail").value.trim(),garmin_pass:$("sPass").value,gemini_key:$("sKey").value.trim()};
+if(!body.garmin_email&&!body.garmin_pass&&!body.gemini_key)return say($("sMsg"),"Rellena al menos un campo.",false);
+say($("sMsg"),"Guardando...",true);
+try{
+await api("/api/save-settings",{method:"POST",body:JSON.stringify(body)});
+$("sEmail").value=$("sPass").value=$("sKey").value="";
+say($("sMsg"),"Guardado y cifrado.",true)
+}catch(e){say($("sMsg"),e.message,false)}}
+async function onSession(s){
+session=s;
+if(s){setAuthed(true);await loadHistory()}else{cur=null;history=[];$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
+async function init(){
+try{
+const cfg=await (await fetch("/api/config")).json();
+if(!cfg.url||!cfg.anon_key)throw new Error("Servidor sin configurar (SUPABASE_URL / SUPABASE_ANON_KEY).");
+sb=supabase.createClient(cfg.url,cfg.anon_key);
+sb.auth.onAuthStateChange((ev,s)=>{if(ev==="SIGNED_OUT"||(ev==="SIGNED_IN"&&(!session||session.user.id!==(s&&s.user.id)))){setTimeout(()=>onSession(s),0)}else if(s){session=s}});
+const {data}=await sb.auth.getSession();
+await onSession(data.session)
+}catch(e){$("boot").textContent=e.message}}
+$("aLogin").onclick=()=>auth("in");
+$("aSignup").onclick=()=>auth("up");
+$("btnReal").onclick=()=>sync("real");
+$("btnDemo").onclick=()=>sync("demo");
+$("btnIcs").onclick=ics;
+$("btnSave").onclick=save;
+$("btnOut").onclick=()=>sb.auth.signOut();
+document.querySelectorAll(".fb").forEach(b=>b.onclick=()=>sendFb(b.dataset.fb));
+document.querySelectorAll(".tb").forEach(b=>b.onclick=()=>show(b.dataset.tab));
+init();
 </script>
 </body>
 </html>
