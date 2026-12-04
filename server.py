@@ -1,15 +1,16 @@
 import base64
+import contextvars
 import datetime
 import hashlib
 import json
 import os
 import secrets
 from functools import lru_cache
-from typing import Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import FastAPI, Header
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from supabase import create_client
 
@@ -75,9 +76,20 @@ DEMO_WORKOUT = """## Análisis de recuperación hoy
 > Modo demo: rutina de ejemplo. Guarda tu API Key de Gemini en Ajustes para generar una a medida."""
 
 
-@lru_cache(maxsize=1)
+_db = contextvars.ContextVar("db")
+
+
+def new_db():
+    client = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+    _db.set(client)
+    return client
+
+
 def sb():
-    return create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+    try:
+        return _db.get()
+    except LookupError:
+        return new_db()
 
 
 @lru_cache(maxsize=1)
@@ -100,6 +112,7 @@ def dec(value):
 
 
 def current_user(authorization):
+    new_db()
     if not authorization or not authorization.lower().startswith("bearer "):
         raise ApiError("Sesión no válida. Inicia sesión de nuevo.", 401)
     token = authorization[7:].strip()
@@ -286,7 +299,8 @@ def generate_workout(gemini_key, prompt):
     from google import genai
 
     try:
-        response = genai.Client(api_key=gemini_key).models.generate_content(model=MODEL, contents=prompt)
+        gclient = genai.Client(api_key=gemini_key)
+        response = gclient.models.generate_content(model=MODEL, contents=prompt)
     except Exception as e:
         text = str(e).lower()
         if any(k in text for k in ("api key", "api_key", "permission", "401", "403")):
@@ -396,6 +410,7 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
     if not expected or not x_cron_secret or not secrets.compare_digest(x_cron_secret, expected):
         return JSONResponse({"error": "No autorizado."}, status_code=401)
     try:
+        new_db()
         profiles = sb().table("user_profiles").select("user_id,garmin_email_enc,garmin_pass_enc,gemini_key_enc").execute().data
         today = datetime.date.today().isoformat()
         synced, skipped, errors = 0, 0, []
@@ -404,6 +419,7 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
                 continue
             uid = p["user_id"]
             try:
+                new_db()
                 done = sb().table("workout_history").select("id").eq("user_id", uid).eq("date", today).limit(1).execute().data
                 if done:
                     skipped += 1
@@ -417,3 +433,107 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
         return {"synced": synced, "skipped": skipped, "errors": errors}
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+
+
+class ChatIn(BaseModel):
+    message: str
+    history: List[Dict[str, Any]] = []
+
+
+def latest_real_metrics(rows):
+    for r in rows:
+        m = r.get("metrics") or {}
+        if m and not m.get("demo"):
+            return m, False
+    for r in rows:
+        if r.get("metrics"):
+            return r["metrics"], True
+    return None, False
+
+
+def chat_prompt(message, turns, metrics, is_demo, rows):
+    transcript = []
+    for t in turns[-12:]:
+        role = "Atleta" if t.get("role") == "user" else "Coach"
+        transcript.append(role + ": " + str(t.get("content", ""))[:2000])
+    return (
+        "Eres el entrenador personal y asesor deportivo del atleta, con formación en fisiología del ejercicio, nutrición y recuperación. "
+        "Responde en español, de forma cercana, concreta y breve (máximo 180 palabras salvo que pidan más), con Markdown sencillo y sin emojis. "
+        "Usa sus datos reales de Garmin cuando sean relevantes y no inventes métricas que no estén en los datos. "
+        "No des diagnósticos médicos; ante dolor o síntomas preocupantes recomienda un profesional sanitario.\n\n"
+        "ÚLTIMAS MÉTRICAS DE GARMIN" + (" (son de DEMOSTRACIÓN, avísalo si es relevante)" if is_demo else "") + ":\n"
+        + (json.dumps(metrics, ensure_ascii=False) if metrics else "Sin métricas todavía: pídele que sincronice su Garmin.") + "\n\n"
+        "HISTORIAL RECIENTE DE RUTINAS:\n" + history_summary(rows) + "\n\n"
+        "CONVERSACIÓN:\n" + "\n".join(transcript) + "\nAtleta: " + message + "\nCoach:"
+    )
+
+
+@app.post("/api/chat")
+def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        message = body.message.strip()
+        if not message:
+            raise ApiError("Escribe un mensaje.")
+        profile = load_profile(uid)
+        gemini_key = dec(profile.get("gemini_key_enc")) if profile else None
+        if not gemini_key:
+            raise ApiError("Falta tu API Key de Gemini. Guárdala en Ajustes.")
+        rows = recent_history(uid, 7)
+        metrics, is_demo = latest_real_metrics(rows)
+        reply = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, metrics, is_demo, rows))
+        return {"reply": reply}
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+ICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0b111a"/>'
+    '<circle cx="256" cy="256" r="150" fill="none" stroke="#151f2e" stroke-width="40"/>'
+    '<path d="M256 106a150 150 0 1 1-138 208" fill="none" stroke="#007cc3" stroke-width="40" stroke-linecap="round"/>'
+    '<path d="M196 262l44 44 84-98" fill="none" stroke="#10b981" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+
+SW_JS = (
+    'self.addEventListener("install",function(e){self.skipWaiting()});\n'
+    'self.addEventListener("activate",function(e){e.waitUntil(self.clients.claim())});\n'
+    'self.addEventListener("fetch",function(e){\n'
+    '  if(e.request.method!=="GET"){return}\n'
+    '  e.respondWith(fetch(e.request).catch(function(){return new Response("Sin conexión",{status:503,headers:{"Content-Type":"text/plain; charset=utf-8"}})}))\n'
+    '});\n'
+)
+
+
+@app.get("/manifest.json")
+def manifest():
+    return JSONResponse(
+        {
+            "name": "Garmin AI Coach",
+            "short_name": "AI Coach",
+            "description": "Entrenador personal con IA y datos de Garmin",
+            "id": "/",
+            "start_url": "/",
+            "scope": "/",
+            "display": "standalone",
+            "orientation": "portrait",
+            "theme_color": "#0b111a",
+            "background_color": "#0b111a",
+            "icons": [
+                {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+                {"src": "/icon.svg", "sizes": "512x512", "type": "image/svg+xml", "purpose": "maskable"},
+            ],
+        },
+        media_type="application/manifest+json",
+    )
+
+
+@app.get("/icon.svg")
+def icon():
+    return Response(ICON_SVG, media_type="image/svg+xml")
+
+
+@app.get("/sw.js")
+def service_worker():
+    return Response(SW_JS, media_type="application/javascript", headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
