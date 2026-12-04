@@ -167,14 +167,13 @@ select.field option{background:#0B132B;color:#EAF0FF}
 <section id="tab-set" class="hidden">
 <h2 class="text-[28px] font-light mb-1">Ajustes</h2>
 <p class="text-sm mb-4" style="color:var(--dim)">Tus credenciales se cifran en el servidor y nunca vuelven al navegador.</p>
+<div id="gBadge" class="glass flex items-center gap-3 px-4 py-3 mb-3"><span id="gDot" class="inline-block h-2.5 w-2.5 rounded-full bg-slate-500"></span><span id="gTxt" class="text-sm font-semibold">Sin conectar</span></div>
 <div class="glass p-4 space-y-3">
-<label class="block lbl">Email Garmin
+<label class="block lbl">Email de Garmin Connect
 <input id="sEmail" type="password" data-eye autocomplete="off" placeholder="Sin cambios" class="field mt-1"></label>
-<label class="block lbl">Contraseña Garmin
+<label class="block lbl">Contraseña de Garmin Connect
 <input id="sPass" type="password" data-eye autocomplete="new-password" placeholder="Sin cambios" class="field mt-1"></label>
-<label class="block lbl">API Key gratuita de Google AI Studio
-<input id="sKey" type="password" data-eye autocomplete="off" placeholder="Sin cambios" class="field mt-1"></label>
-<button id="btnSave" class="btn btn-grad">Guardar cifrado</button>
+<button id="btnSave" class="btn btn-grad">Guardar y Conectar Garmin</button>
 <p id="sMsg" class="text-sm text-center min-h-[1.25rem]"></p>
 </div>
 <div class="glass p-4 mt-3">
@@ -352,7 +351,11 @@ const d=document.createElement("div");
 if(m.role==="user"){d.className="bubble-u p-3.5 text-sm ml-10";d.textContent=m.content}
 else{d.className="bubble-a p-3.5 text-sm text-slate-200 mr-6";
 d.innerHTML='<div class="md">'+md(m.content)+"</div>"+(m.workout?'<div class="mt-2"><span class="badge-ok">&#10003; Rutina actualizada</span></div>':"")+(m.prefs?'<div class="mt-2"><span class="badge-soft">Preferencias guardadas</span></div>':"")}
-box.appendChild(d)}
+box.appendChild(d)
+if(m.quick&&m.quick.length&&m===chat[chat.length-1]&&!busy){
+const q=document.createElement("div");q.className="flex flex-wrap gap-2";
+for(const opt of m.quick){const b=document.createElement("button");b.type="button";b.className="bg-white/10 hover:bg-sky-500/30 border border-white/15 text-sm px-3.5 py-2 rounded-full active:scale-95 transition";b.textContent=opt;b.onclick=()=>ask(opt);q.appendChild(b)}
+box.appendChild(q)}}
 if(busy){const d=document.createElement("div");d.className="bubble-a p-3.5 text-sm mr-16";d.style.color="var(--dim)";d.textContent="Escribiendo...";box.appendChild(d)}
 $("chips").classList.toggle("hidden",chat.length>0);
 window.scrollTo(0,document.body.scrollHeight)}
@@ -364,7 +367,7 @@ chat.push({role:"user",content:text});
 busy=true;$("chatSend").disabled=true;$("chatIn").value="";renderChat();
 try{
 const j=await api("/api/chat",{method:"POST",body:JSON.stringify({message:text,history:prev})});
-const msg={role:"assistant",content:j.reply||"Listo.",workout:false,prefs:false};
+const msg={role:"assistant",content:j.reply||"Listo.",workout:false,prefs:false,quick:Array.isArray(j.quick_replies)?j.quick_replies.slice(0,4):[]};
 if(j.updated_workout!=null&&cur){
 cur.workout=j.updated_workout;
 const h=history.find(x=>x.id===cur.id);if(h)h.workout_md=j.updated_workout;
@@ -374,18 +377,26 @@ chat.push(msg)
 }catch(e){chat.push({role:"assistant",content:"**Error:** "+e.message})}
 busy=false;$("chatSend").disabled=false;renderChat()}
 async function save(){
-const body={garmin_email:$("sEmail").value.trim(),garmin_pass:$("sPass").value,gemini_key:$("sKey").value.trim()};
-if(!body.garmin_email&&!body.garmin_pass&&!body.gemini_key)return say($("sMsg"),"Rellena al menos un campo.",false);
-say($("sMsg"),"Guardando...",true);
+const body={garmin_email:$("sEmail").value.trim(),garmin_pass:$("sPass").value};
+if(!body.garmin_email&&!body.garmin_pass)return say($("sMsg"),"Rellena el email y la contraseña de Garmin.",false);
+say($("sMsg"),"Guardando y conectando con Garmin...",true);
+$("btnSave").disabled=true;
 try{
-await api("/api/save-settings",{method:"POST",body:JSON.stringify(body)});
-$("sEmail").value=$("sPass").value=$("sKey").value="";
-say($("sMsg"),"Guardado y cifrado.",true)
-}catch(e){say($("sMsg"),e.message,false)}}
+const j=await api("/api/save-settings",{method:"POST",body:JSON.stringify(body)});
+$("sEmail").value=$("sPass").value="";
+if(j.status==="connected")setGarmin(true,j.garmin_email);
+say($("sMsg"),"Conectado y guardado cifrado.",true)
+}catch(e){setGarmin(false,null);say($("sMsg"),e.message,false)}
+$("btnSave").disabled=false}
+function setGarmin(on,email){
+$("gDot").className="inline-block h-2.5 w-2.5 rounded-full "+(on?"bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.8)]":"bg-slate-500");
+$("gTxt").textContent=on?"Conectado a Garmin: "+(email||""):"Sin conectar"}
+async function loadStatus(){
+try{const j=await api("/api/settings-status");setGarmin(!!j.connected,j.garmin_email)}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);await Promise.all([loadHistory(),loadPrefs()])}
-else{cur=null;history=[];chat=[];prefs=null;updated=false;$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
+if(s){setAuthed(true);await Promise.all([loadHistory(),loadPrefs(),loadStatus()])}
+else{cur=null;history=[];chat=[];prefs=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();
 $("today").textContent=new Date().toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});

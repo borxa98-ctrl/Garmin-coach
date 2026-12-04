@@ -211,23 +211,35 @@ def friendly_garmin_error(error):
     return str(error)
 
 
-def fetch_metrics(uid, profile):
+def get_gemini_key(profile):
+    own = dec(profile.get("gemini_key_enc")) if profile else None
+    key = own or os.environ.get("DEFAULT_GEMINI_KEY")
+    if not key:
+        raise ApiError("El servidor no tiene API Key de Gemini configurada (DEFAULT_GEMINI_KEY).")
+    return key
+
+
+def garmin_login(email, password, stored_tokens=None):
     from garminconnect import Garmin
 
+    client = Garmin(email, password, prompt_mfa=no_mfa)
+    client.login(stored_tokens) if stored_tokens else client.login()
+    session = getattr(client, "garth", None) or client.client
+    return client, safe(lambda: session.dumps())
+
+
+def fetch_metrics(uid, profile):
     email = dec(profile.get("garmin_email_enc"))
     password = dec(profile.get("garmin_pass_enc"))
     stored_tokens = dec(profile.get("garmin_tokens_enc"))
     if not email or not password:
         raise ApiError("Guarda tu email y contraseña de Garmin en Ajustes.")
 
-    client = Garmin(email, password, prompt_mfa=no_mfa)
     try:
-        client.login(stored_tokens) if stored_tokens else client.login()
+        client, new_tokens = garmin_login(email, password, stored_tokens)
     except Exception as e:
         raise ApiError(friendly_garmin_error(e))
 
-    session = getattr(client, "garth", None) or client.client
-    new_tokens = safe(lambda: session.dumps())
     if new_tokens and new_tokens != stored_tokens:
         safe(lambda: sb().table("user_profiles").update(
             {"garmin_tokens_enc": enc(new_tokens), "updated_at": now_iso()}
@@ -345,15 +357,16 @@ def generate_workout(gemini_key, prompt, json_mode=False):
 def run_sync(uid, demo, sport, goal, level, minutes):
     minutes = max(15, min(120, int(minutes)))
     profile = load_profile(uid)
-    gemini_key = dec(profile.get("gemini_key_enc")) if profile else None
+    if demo:
+        gemini_key = (dec(profile.get("gemini_key_enc")) if profile else None) or os.environ.get("DEFAULT_GEMINI_KEY")
+    else:
+        gemini_key = get_gemini_key(profile)
 
     if demo:
         metrics = demo_metrics()
     else:
         if not profile or not profile.get("garmin_email_enc") or not profile.get("garmin_pass_enc"):
             raise ApiError("Guarda tu email y contraseña de Garmin en Ajustes.")
-        if not gemini_key:
-            raise ApiError("Falta tu API Key de Gemini. Guárdala en Ajustes.")
         metrics = fetch_metrics(uid, profile)
 
     history = recent_history(uid, 7)
@@ -387,6 +400,7 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         gemini_key = (body.gemini_key or "").strip()
         if not (email or password or gemini_key):
             raise ApiError("No hay nada que guardar.")
+        profile = load_profile(uid)
         data = {"user_id": uid, "updated_at": now_iso()}
         if email:
             data["garmin_email_enc"] = enc(email)
@@ -397,7 +411,34 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         if gemini_key:
             data["gemini_key_enc"] = enc(gemini_key)
         sb().table("user_profiles").upsert(data, on_conflict="user_id").execute()
-        return {"ok": True}
+        if not (email or password):
+            return {"ok": True}
+        final_email = email or dec((profile or {}).get("garmin_email_enc"))
+        final_pass = password or dec((profile or {}).get("garmin_pass_enc"))
+        if not final_email or not final_pass:
+            raise ApiError("Introduce el email y la contraseña de Garmin Connect.")
+        try:
+            _, tokens = garmin_login(final_email, final_pass)
+        except Exception as e:
+            return JSONResponse({"error": "No se pudo conectar a Garmin: " + friendly_garmin_error(e)}, status_code=400)
+        if tokens:
+            safe(lambda: sb().table("user_profiles").update(
+                {"garmin_tokens_enc": enc(tokens), "updated_at": now_iso()}
+            ).eq("user_id", uid).execute())
+        return {"status": "connected", "garmin_email": final_email}
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.get("/api/settings-status")
+def settings_status(authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        profile = load_profile(uid) or {}
+        email = safe(lambda: dec(profile.get("garmin_email_enc")))
+        return {"connected": bool(profile.get("garmin_email_enc")), "garmin_email": email}
     except ApiError:
         raise
     except Exception as e:
@@ -443,7 +484,7 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
         today = datetime.date.today().isoformat()
         synced, skipped, errors = 0, 0, []
         for p in profiles:
-            if not (p.get("garmin_email_enc") and p.get("garmin_pass_enc") and p.get("gemini_key_enc")):
+            if not (p.get("garmin_email_enc") and p.get("garmin_pass_enc")):
                 continue
             uid = p["user_id"]
             try:
@@ -493,12 +534,13 @@ def chat_prompt(message, turns, record, prefs):
         "Usa sus datos reales de Garmin cuando sean relevantes y no inventes métricas. "
         "No des diagnósticos médicos; ante dolor o síntomas preocupantes recomienda un profesional sanitario.\n\n"
         "Responde SIEMPRE con un único JSON válido con exactamente estas claves:\n"
-        '{"reply": string, "updated_workout": string o null, "updated_preferences": objeto o null}\n'
+        '{"reply": string, "updated_workout": string o null, "updated_preferences": objeto o null, "quick_replies": lista de strings}\n'
         "- reply: tu respuesta al atleta.\n"
         "- updated_workout: la rutina COMPLETA de hoy en Markdown (secciones ## Análisis de recuperación hoy, ## Calentamiento, ## Bloque principal, ## Vuelta a la calma) "
         "solo si el atleta pidió cambiar o adaptar el entreno de hoy; en cualquier otro caso null.\n"
         '- updated_preferences: {"notas": "..."} con las preferencias acumuladas del atleta (lesiones, horarios, material, objetivos), '
         "conservando lo ya guardado y añadiendo lo nuevo que haya dicho; null si no hay nada nuevo que recordar.\n\n"
+        "- quick_replies: si en reply le haces una pregunta al atleta, de 2 a 4 respuestas cortas posibles (máximo 6 palabras cada una) para elegir tipo test; si no preguntas nada, [].\n\n"
         "PREFERENCIAS GUARDADAS:\n" + prefs_text(prefs) + "\n\n"
         "ÚLTIMAS MÉTRICAS DE GARMIN" + (" (DEMOSTRACIÓN)" if (metrics or {}).get("demo") else "") + ":\n"
         + (json.dumps(metrics, ensure_ascii=False) if metrics else "Sin métricas todavía.") + "\n\n"
@@ -521,15 +563,20 @@ def parse_chat_json(text):
         try:
             data = json.loads(raw[start:end + 1])
         except Exception:
-            return {"reply": text.strip(), "updated_workout": None, "updated_preferences": None}
+            return {"reply": text.strip(), "updated_workout": None, "updated_preferences": None, "quick_replies": []}
     if not isinstance(data, dict):
-        return {"reply": text.strip(), "updated_workout": None, "updated_preferences": None}
+        return {"reply": text.strip(), "updated_workout": None, "updated_preferences": None, "quick_replies": []}
+    quick = data.get("quick_replies")
+    quick = [str(q).strip()[:60] for q in quick if str(q).strip()][:4] if isinstance(quick, list) else []
+    if len(quick) < 2:
+        quick = []
     workout = data.get("updated_workout")
     prefs = data.get("updated_preferences")
     return {
         "reply": str(data.get("reply") or "").strip() or "Listo.",
         "updated_workout": workout.strip() if isinstance(workout, str) and workout.strip() else None,
         "updated_preferences": prefs if isinstance(prefs, dict) and prefs else None,
+        "quick_replies": quick,
     }
 
 
@@ -541,9 +588,7 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         if not message:
             raise ApiError("Escribe un mensaje.")
         profile = load_profile(uid)
-        gemini_key = dec(profile.get("gemini_key_enc")) if profile else None
-        if not gemini_key:
-            raise ApiError("Falta tu API Key de Gemini. Guárdala en Ajustes.")
+        gemini_key = get_gemini_key(profile)
         prefs = (profile or {}).get("preferences") or {}
         record = last_record(uid)
         text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs), json_mode=True)
