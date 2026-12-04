@@ -1,0 +1,55 @@
+create table if not exists public.user_profiles (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  garmin_api_key_enc text,
+  gemini_key_enc text,
+  preferences jsonb default '{}'::jsonb,
+  updated_at timestamptz default now()
+);
+
+create table if not exists public.workout_history (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  date date default current_date,
+  metrics jsonb,
+  workout_md text,
+  feedback text,
+  created_at timestamptz default now()
+);
+
+create table if not exists public.daily_metrics (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  date date not null,
+  sleep_hours numeric,
+  sleep_score numeric,
+  resting_hr numeric,
+  hrv numeric,
+  hrv_status text,
+  body_battery numeric,
+  activities jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, date)
+);
+
+alter table public.user_profiles add column if not exists garmin_api_key_enc text;
+alter table public.user_profiles add column if not exists preferences jsonb default '{}'::jsonb;
+
+create index if not exists workout_history_user_created_idx on public.workout_history (user_id, created_at desc);
+create index if not exists daily_metrics_user_date_idx on public.daily_metrics (user_id, date desc);
+
+alter table public.user_profiles enable row level security;
+alter table public.workout_history enable row level security;
+alter table public.daily_metrics enable row level security;
+
+drop policy if exists "profiles_select_own" on public.user_profiles;
+create policy "profiles_select_own" on public.user_profiles for select to authenticated using (auth.uid() = user_id);
+drop policy if exists "history_select_own" on public.workout_history;
+create policy "history_select_own" on public.workout_history for select to authenticated using (auth.uid() = user_id);
+drop policy if exists "daily_metrics_select_own" on public.daily_metrics;
+create policy "daily_metrics_select_own" on public.daily_metrics for select to authenticated using (auth.uid() = user_id);
+
+revoke all on public.user_profiles from anon, authenticated;
+grant select (user_id, updated_at) on public.user_profiles to authenticated;
+revoke all on public.workout_history from anon, authenticated;
+grant select on public.workout_history to authenticated;
+revoke all on public.daily_metrics from anon, authenticated;
+grant select on public.daily_metrics to authenticated;

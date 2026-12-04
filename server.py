@@ -330,6 +330,51 @@ def fetch_metrics(api_key):
     return metrics
 
 
+METRIC_FIELDS = ("sleep_hours", "sleep_score", "resting_hr", "hrv", "hrv_status", "body_battery")
+DAILY_COLUMNS = "date,sleep_hours,sleep_score,resting_hr,hrv,hrv_status,body_battery,activities"
+
+
+def load_daily(uid, limit=14):
+    return (
+        sb().table("daily_metrics").select(DAILY_COLUMNS)
+        .eq("user_id", uid).order("date", desc=True).limit(limit).execute().data
+    )
+
+
+def row_to_metrics(row):
+    metrics = {"fecha": str(row.get("date"))}
+    for f in METRIC_FIELDS:
+        metrics[f] = row.get(f)
+    metrics["activities"] = row.get("activities") or []
+    return metrics
+
+
+def store_metrics(uid, metrics):
+    date = metrics["fecha"]
+    existing = sb().table("daily_metrics").select("*").eq("user_id", uid).eq("date", date).limit(1).execute().data
+    old = existing[0] if existing else {}
+    merged = {"user_id": uid, "date": date, "updated_at": now_iso()}
+    for f in METRIC_FIELDS:
+        merged[f] = metrics.get(f) if metrics.get(f) is not None else old.get(f)
+    merged["activities"] = metrics.get("activities") or old.get("activities") or []
+    sb().table("daily_metrics").upsert(merged, on_conflict="user_id,date").execute()
+    return row_to_metrics(merged)
+
+
+def get_metrics(uid, api_key):
+    try:
+        metrics = fetch_metrics(api_key)
+    except Exception as e:
+        rows = load_daily(uid, 1)
+        if not rows:
+            raise
+        return row_to_metrics(rows[0]), (e.message if isinstance(e, ApiError) else str(e))
+    try:
+        return store_metrics(uid, metrics), None
+    except Exception:
+        return metrics, None
+
+
 def demo_metrics():
     now = datetime.datetime.now()
     stamp = lambda days: (now - datetime.timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
@@ -368,12 +413,25 @@ def prefs_text(prefs):
     return "Sin preferencias guardadas."
 
 
-def build_prompt(metrics, sport, goal, level, minutes, history, prefs=None):
+def daily_summary(rows):
+    lines = []
+    for r in rows:
+        acts = r.get("activities") or []
+        lines.append(
+            "- " + str(r.get("date")) + ": sueño " + str(r.get("sleep_hours")) + " h (score " + str(r.get("sleep_score")) +
+            "), RHR " + str(r.get("resting_hr")) + ", VFC " + str(r.get("hrv")) + ", Body Battery " + str(r.get("body_battery")) +
+            ", actividades registradas: " + str(len(acts))
+        )
+    return "\n".join(lines) if lines else "Sin historial de métricas."
+
+
+def build_prompt(metrics, sport, goal, level, minutes, history, prefs=None, daily=None):
     return (
         "Eres un entrenador deportivo de élite con formación en fisiología del ejercicio. "
         "Diseña la rutina de HOY para este atleta, en español y en Markdown.\n\n"
         "MÉTRICAS DE GARMIN (hoy):\n" + json.dumps(metrics, ensure_ascii=False) + "\n\n"
-        "HISTORIAL RECIENTE (más reciente primero):\n" + history_summary(history) + "\n\n"
+        "HISTORIAL DE MÉTRICAS GUARDADO (más reciente primero):\n" + daily_summary(daily or []) + "\n\n"
+        "HISTORIAL RECIENTE DE RUTINAS (más reciente primero):\n" + history_summary(history) + "\n\n"
         "PREFERENCIAS Y NOTAS DEL ATLETA (lesiones, horarios, material, objetivos; respétalas siempre):\n" + prefs_text(prefs) + "\n\n"
         "OBJETIVOS:\n- Deporte: " + sport + "\n- Objetivo: " + goal + "\n- Nivel: " + level + "\n- Tiempo disponible: " + str(minutes) + " minutos\n\n"
         "Adapta la intensidad a la recuperación de hoy y a las valoraciones previas: si las últimas rutinas fueron «Duro», reduce la carga; si fueron «Fácil», progresa. "
@@ -429,26 +487,35 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None):
     profile = load_profile(uid)
 
     if mode == "sync_metrics":
-        return {"metrics": fetch_metrics(resolve_api_key(profile, api_key))}
+        metrics, warning = get_metrics(uid, resolve_api_key(profile, api_key))
+        result = {"metrics": metrics}
+        if warning:
+            result["warning"] = warning
+        return result
 
     demo = mode == "demo"
+    warning = None
     if demo:
         gemini_key = (dec(profile.get("gemini_key_enc")) if profile else None) or os.environ.get("GEMINI_API_KEY") or os.environ.get("DEFAULT_GEMINI_KEY")
         metrics = demo_metrics()
     else:
         gemini_key = get_gemini_key(profile)
-        metrics = fetch_metrics(resolve_api_key(profile, api_key))
+        metrics, warning = get_metrics(uid, resolve_api_key(profile, api_key))
 
     history = recent_history(uid, 7)
+    daily = safe(lambda: load_daily(uid, 7)) or []
     if demo and not gemini_key:
         workout = DEMO_WORKOUT
     else:
-        workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences")))
+        workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily))
 
     row = sb().table("workout_history").insert(
         {"user_id": uid, "metrics": metrics, "workout_md": workout}
     ).execute().data[0]
-    return {"id": row["id"], "metrics": metrics, "workout": workout, "history": history}
+    result = {"id": row["id"], "metrics": metrics, "workout": workout, "history": history}
+    if warning:
+        result["warning"] = warning
+    return result
 
 
 @app.get("/")
@@ -687,11 +754,19 @@ ICON_SVG = (
 )
 
 SW_JS = (
+    'var CACHE="gc-v1";\n'
     'self.addEventListener("install",function(e){self.skipWaiting()});\n'
     'self.addEventListener("activate",function(e){e.waitUntil(self.clients.claim())});\n'
     'self.addEventListener("fetch",function(e){\n'
-    '  if(e.request.method!=="GET"){return}\n'
-    '  e.respondWith(fetch(e.request).catch(function(){return new Response("Sin conexión",{status:503,headers:{"Content-Type":"text/plain; charset=utf-8"}})}))\n'
+    '  var r=e.request;\n'
+    '  if(r.method!=="GET"||new URL(r.url).pathname.indexOf("/api/")===0){return}\n'
+    '  e.respondWith(fetch(r).then(function(res){\n'
+    '    var copy=res.clone();\n'
+    '    caches.open(CACHE).then(function(c){c.put(r,copy)}).catch(function(){});\n'
+    '    return res\n'
+    '  }).catch(function(){\n'
+    '    return caches.match(r).then(function(hit){return hit||new Response("Sin conexión",{status:503,headers:{"Content-Type":"text/plain; charset=utf-8"}})})\n'
+    '  }))\n'
     '});\n'
 )
 

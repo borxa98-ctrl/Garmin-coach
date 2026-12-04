@@ -182,6 +182,8 @@ select.field option{background:#0B132B;color:#EAF0FF}
 <label class="block lbl">Clave API personal de Garmin Connect
 <input id="sApiKey" type="password" data-eye autocomplete="off" placeholder="Pega aquí tu clave" class="field mt-1"></label>
 <p class="text-xs leading-relaxed" style="color:var(--dim)">Consíguela en la web de Garmin Connect (no en la app móvil): Configuración &gt; Clave API personal. Se sincroniza sola al abrir la app.</p>
+<label class="block lbl">API Key de Gemini (opcional)
+<input id="sGemini" type="password" data-eye autocomplete="off" placeholder="Vacía: se usa la del servidor" class="field mt-1"></label>
 <button id="btnSave" class="btn btn-grad">Guardar y Conectar Garmin</button>
 <p id="sMsg" class="text-sm text-center min-h-[1.25rem]"></p>
 </div>
@@ -222,7 +224,7 @@ const $=id=>document.getElementById(id);
 const TABS=["hoy","met","chat","set"];
 const LS_KEY="garmin_api_key";
 const getKey=()=>{try{return localStorage.getItem(LS_KEY)||""}catch(e){return ""}};
-let live=null,lastSync=0,syncing=false,timer=null;
+let daily=[],live=null,lastSync=0,syncing=false,timer=null;
 const tried=new Set();
 let sb=null,session=null,cur=null,chart=null,history=[],chat=[],busy=false,prefs=null,updated=false;
 const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
@@ -297,10 +299,10 @@ $("mHRVS").textContent=m&&m.hrv_status?m.hrv_status+" · ms":"ms";
 $("mRHR").textContent=has("resting_hr")?m.resting_hr:"--";
 ring("rRHR",has("resting_hr")?(80-m.resting_hr)/40:0)}
 function renderMetrics(){
-mfmt(live||(cur&&cur.metrics));
-const rows=history.filter(h=>h.metrics).slice().reverse();
+mfmt(live||daily[0]||(cur&&cur.metrics));
 const byDay=new Map();
-for(const h of rows)byDay.set(h.date||String(h.created_at).slice(0,10),h.metrics);
+if(daily.length){for(const d of daily.slice().reverse())byDay.set(String(d.date),d)}
+else{for(const h of history.filter(x=>x.metrics).slice().reverse())byDay.set(h.date||String(h.created_at).slice(0,10),h.metrics)}
 const days=[...byDay.keys()].slice(-14);
 $("chartEmpty").classList.toggle("hidden",days.length>0);
 $("chart").parentElement.classList.toggle("hidden",days.length===0);
@@ -324,10 +326,34 @@ async function loadPrefs(){
 try{const j=await api("/api/preferences");prefs=j.preferences||{};renderPrefs()}catch(e){}}
 async function loadHistory(){
 if(!sb||!session)return;
-const {data}=await sb.from("workout_history").select("id,date,metrics,workout_md,feedback,created_at").order("created_at",{ascending:false}).limit(14);
-history=data||[];
+try{
+const [h,d]=await Promise.all([
+sb.from("workout_history").select("id,date,metrics,workout_md,feedback,created_at").order("created_at",{ascending:false}).limit(14),
+sb.from("daily_metrics").select("date,sleep_hours,sleep_score,resting_hr,hrv,hrv_status,body_battery,activities").order("date",{ascending:false}).limit(14)]);
+if(h.error)throw h.error;
+history=h.data||[];
+if(!d.error&&d.data)daily=d.data;
+if(!live&&daily.length)live=toMetrics(daily[0]);
 if(!cur&&history.length&&history[0].workout_md)cur={id:history[0].id,metrics:history[0].metrics,workout:history[0].workout_md};
-if(cur&&!$("routineBody").innerHTML)showRoutine()}
+saveCache()
+}catch(e){setStatus("Sin conexión: mostrando datos guardados en el dispositivo.",true)}
+if(cur&&!$("routineBody").innerHTML)showRoutine();
+mfmt(live||(cur&&cur.metrics))}
+const toMetrics=d=>({fecha:String(d.date),sleep_hours:d.sleep_hours,sleep_score:d.sleep_score,resting_hr:d.resting_hr,hrv:d.hrv,hrv_status:d.hrv_status,body_battery:d.body_battery,activities:d.activities||[]});
+function upsertDaily(m){
+if(!m||!m.fecha)return;
+const row={date:m.fecha,sleep_hours:m.sleep_hours,sleep_score:m.sleep_score,resting_hr:m.resting_hr,hrv:m.hrv,hrv_status:m.hrv_status,body_battery:m.body_battery,activities:m.activities||[]};
+const i=daily.findIndex(d=>String(d.date)===m.fecha);
+if(i>=0)daily[i]=row;else{daily.unshift(row);daily.sort((a,b)=>String(b.date).localeCompare(String(a.date)));daily=daily.slice(0,14)}}
+const cacheKey=()=>session?("gc_cache_"+session.user.id):null;
+function saveCache(){
+try{const k=cacheKey();if(k)localStorage.setItem(k,JSON.stringify({history,daily,live,cur,prefs,t:Date.now()}))}catch(e){}}
+function loadCache(){
+try{const k=cacheKey();const c=k?JSON.parse(localStorage.getItem(k)||"null"):null;
+if(!c)return;
+history=c.history||[];daily=c.daily||[];live=c.live||null;cur=c.cur||null;prefs=c.prefs||null;
+if(cur)showRoutine();
+mfmt(live||(cur&&cur.metrics))}catch(e){}}
 function showRoutine(){
 $("routineBody").innerHTML=md(cur.workout);
 $("routine").classList.remove("hidden");
@@ -349,7 +375,8 @@ updated=false;
 history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
 history=history.slice(0,14);
 showRoutine();mfmt(j.metrics);
-if(action!=="demo"){live=j.metrics;lastSync=Date.now();setStatus("Sincronizado con Garmin · Última actualización: "+hhmm(new Date()))}
+if(action!=="demo"){live=j.metrics;lastSync=Date.now();upsertDaily(live);setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Rutina creada con los últimos datos guardados.":"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning)}
+saveCache();
 }catch(e){$("err").textContent=e.message;$("err").classList.remove("hidden")}
 $("loader").classList.add("hidden");
 $("btnReal").disabled=$("btnDemo").disabled=false}
@@ -358,7 +385,7 @@ if(!cur)return;
 try{
 await api("/api/feedback",{method:"POST",body:JSON.stringify({id:cur.id,feedback:v})});
 const h=history.find(x=>x.id===cur.id);if(h)h.feedback=v;
-showRoutine();$("fbMsg").textContent="Guardado: "+v
+saveCache();showRoutine();$("fbMsg").textContent="Guardado: "+v
 }catch(e){$("fbMsg").textContent=e.message}}
 function ics(){
 if(!cur)return;
@@ -403,7 +430,7 @@ cur.workout=j.updated_workout;
 const h=history.find(x=>x.id===cur.id);if(h)h.workout_md=j.updated_workout;
 updated=true;msg.workout=true;showRoutine()}
 if(j.updated_preferences!=null){prefs=j.updated_preferences;msg.prefs=true;renderPrefs()}
-chat.push(msg)
+chat.push(msg);saveCache()
 }catch(e){chat.push({role:"assistant",content:"**Error:** "+e.message})}
 busy=false;$("chatSend").disabled=false;renderChat()}
 const hhmm=d=>d.toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"});
@@ -420,8 +447,8 @@ try{
 const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_and_plan",garmin_api_key:key,sport:$("sport").value,goal:$("goal").value,level:$("level").value,minutes:parseInt($("minutes").value,10)})});
 cur={id:j.id,metrics:j.metrics,workout:j.workout};updated=false;
 history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
-history=history.slice(0,14);live=j.metrics;
-showRoutine();mfmt(j.metrics);
+history=history.slice(0,14);live=j.metrics;upsertDaily(live);
+showRoutine();mfmt(j.metrics);saveCache();
 setStatus("Rutina actualizada automáticamente · "+hhmm(new Date()))
 }catch(e){setStatus("No se pudo actualizar la rutina: "+e.message,true)}}
 async function autoSync(force){
@@ -432,8 +459,8 @@ if(!force&&Date.now()-lastSync<60000)return;
 syncing=true;setStatus("Sincronizando con Garmin...");
 try{
 const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_metrics",garmin_api_key:key})});
-live=j.metrics;lastSync=Date.now();mfmt(live);
-setStatus("Sincronizado con Garmin · Última actualización: "+hhmm(new Date()));
+live=j.metrics;lastSync=Date.now();upsertDaily(live);mfmt(live);saveCache();
+setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Mostrando los últimos datos guardados.":"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning);
 const pk=live.fecha+"|"+actKey(live.activities&&live.activities[0]);
 if(needsPlan(live)&&!tried.has(pk)){tried.add(pk);await autoPlan(key)}
 }catch(e){setStatus("Garmin: "+e.message,true)}
@@ -444,17 +471,17 @@ timer=setInterval(()=>{if(document.visibilityState==="visible")autoSync(true)},1
 function stopAuto(){if(timer){clearInterval(timer);timer=null}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")autoSync(false)});
 async function save(){
-const key=$("sApiKey").value.trim();
-if(!key)return say($("sMsg"),"Pega tu Clave API personal de Garmin Connect.",false);
-try{localStorage.setItem(LS_KEY,key)}catch(e){}
-say($("sMsg"),"Conectando con Garmin...",true);
+const key=$("sApiKey").value.trim(),gem=$("sGemini").value.trim();
+if(!key&&!gem)return say($("sMsg"),"Pega tu Clave API personal de Garmin Connect.",false);
+if(key){try{localStorage.setItem(LS_KEY,key)}catch(e){}}
+say($("sMsg"),key?"Conectando con Garmin...":"Guardando...",true);
 $("btnSave").disabled=true;
 try{
-const j=await api("/api/save-settings",{method:"POST",body:JSON.stringify({garmin_api_key:key})});
-setGarmin(true,j.hint);
-say($("sMsg"),"Conectado. Sincronizando datos...",true);
-lastSync=0;autoSync(true)
-}catch(e){try{localStorage.removeItem(LS_KEY)}catch(_){}setGarmin(false,null);say($("sMsg"),e.message,false)}
+const j=await api("/api/save-settings",{method:"POST",body:JSON.stringify({garmin_api_key:key||undefined,gemini_key:gem||undefined})});
+if(gem)$("sGemini").value="";
+if(j.status==="connected"){setGarmin(true,j.hint);say($("sMsg"),"Conectado. Sincronizando datos...",true);lastSync=0;autoSync(true)}
+else say($("sMsg"),"Guardado cifrado.",true)
+}catch(e){if(key){try{localStorage.removeItem(LS_KEY)}catch(_){}setGarmin(false,null)}say($("sMsg"),e.message,false)}
 $("btnSave").disabled=false}
 function setGarmin(on,email){
 $("gDot").className="inline-block h-2.5 w-2.5 rounded-full "+(on?"bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.8)]":"bg-slate-500");
@@ -463,15 +490,17 @@ async function loadStatus(){
 try{const j=await api("/api/settings-status");setGarmin(!!j.connected,j.hint)}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);await Promise.all([loadHistory(),loadPrefs(),loadStatus()]);startAuto();autoSync(true)}
-else{stopAuto();live=null;setStatus("");cur=null;history=[];chat=[];prefs=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
+if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus()]);startAuto();autoSync(true)}
+else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];prefs=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();
 $("sApiKey").value=getKey();
 $("today").textContent=new Date().toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});
 if("serviceWorker" in navigator){try{navigator.serviceWorker.register("/sw.js").catch(()=>{})}catch(e){}}
 try{
-const cfg=await (await fetch("/api/config")).json();
+let cfg=null;
+try{cfg=await (await fetch("/api/config")).json();try{localStorage.setItem("gc_cfg",JSON.stringify(cfg))}catch(e){}}
+catch(e){try{cfg=JSON.parse(localStorage.getItem("gc_cfg")||"null")}catch(_){}if(!cfg)throw e}
 if(!cfg.url||!cfg.anon_key)throw new Error("Servidor sin configurar (SUPABASE_URL / SUPABASE_ANON_KEY).");
 sb=supabase.createClient(cfg.url,cfg.anon_key);
 sb.auth.onAuthStateChange((ev,s)=>{if(ev==="SIGNED_OUT"||(ev==="SIGNED_IN"&&(!session||session.user.id!==(s&&s.user.id)))){setTimeout(()=>onSession(s),0)}else if(s){session=s}});
@@ -484,7 +513,7 @@ $("btnReal").onclick=()=>sync("real");
 $("btnDemo").onclick=()=>sync("demo");
 $("btnIcs").onclick=ics;
 $("btnSave").onclick=save;
-$("btnOut").onclick=()=>{try{localStorage.removeItem(LS_KEY)}catch(e){}$("sApiKey").value="";sb.auth.signOut()};
+$("btnOut").onclick=()=>{try{localStorage.removeItem(LS_KEY);if(session)localStorage.removeItem("gc_cache_"+session.user.id)}catch(e){}$("sApiKey").value="";sb.auth.signOut()};
 $("sApiKey").addEventListener("input",e=>{try{localStorage.setItem(LS_KEY,e.target.value.trim())}catch(_){}});
 $("chatForm").onsubmit=e=>{e.preventDefault();ask($("chatIn").value)};
 document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>ask(b.textContent));
