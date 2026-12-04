@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from supabase import create_client
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL = "gemini-2.5-flash"
+MODEL = "gemini-3.5-flash-lite"
 
 app = FastAPI()
 
