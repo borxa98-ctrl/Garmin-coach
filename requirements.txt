@@ -1,6 +1,6 @@
 fastapi
 uvicorn
-garminconnect
+requests
 google-genai
 supabase
 cryptography

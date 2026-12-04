@@ -94,7 +94,8 @@ select.field option{background:#0B132B;color:#EAF0FF}
 <main id="app" class="hidden max-w-md mx-auto px-4 pt-6">
 <section id="tab-hoy">
 <p class="lbl" id="today"></p>
-<h2 class="text-[28px] font-light mt-1 mb-4">Hoy</h2>
+<h2 class="text-[28px] font-light mt-1">Hoy</h2>
+<p id="syncStatus" class="text-xs mt-1 mb-4 min-h-[1rem]" style="color:var(--dim)"></p>
 <div class="glass p-4">
 <div class="grid grid-cols-2 gap-3">
 <label class="lbl">Deporte
@@ -178,10 +179,9 @@ select.field option{background:#0B132B;color:#EAF0FF}
 <p class="text-sm mb-4" style="color:var(--dim)">Tus credenciales se cifran en el servidor y nunca vuelven al navegador.</p>
 <div id="gBadge" class="glass flex items-center gap-3 px-4 py-3 mb-3"><span id="gDot" class="inline-block h-2.5 w-2.5 rounded-full bg-slate-500"></span><span id="gTxt" class="text-sm font-semibold">Sin conectar</span></div>
 <div class="glass p-4 space-y-3">
-<label class="block lbl">Email de Garmin Connect
-<input id="sEmail" type="password" data-eye autocomplete="off" placeholder="Sin cambios" class="field mt-1"></label>
-<label class="block lbl">Contraseña de Garmin Connect
-<input id="sPass" type="password" data-eye autocomplete="new-password" placeholder="Sin cambios" class="field mt-1"></label>
+<label class="block lbl">Clave API personal de Garmin Connect
+<input id="sApiKey" type="password" data-eye autocomplete="off" placeholder="Pega aquí tu clave" class="field mt-1"></label>
+<p class="text-xs leading-relaxed" style="color:var(--dim)">Consíguela en la web de Garmin Connect (no en la app móvil): Configuración &gt; Clave API personal. Se sincroniza sola al abrir la app.</p>
 <button id="btnSave" class="btn btn-grad">Guardar y Conectar Garmin</button>
 <p id="sMsg" class="text-sm text-center min-h-[1.25rem]"></p>
 </div>
@@ -220,6 +220,10 @@ select.field option{background:#0B132B;color:#EAF0FF}
 <script>
 const $=id=>document.getElementById(id);
 const TABS=["hoy","met","chat","set"];
+const LS_KEY="garmin_api_key";
+const getKey=()=>{try{return localStorage.getItem(LS_KEY)||""}catch(e){return ""}};
+let live=null,lastSync=0,syncing=false,timer=null;
+const tried=new Set();
 let sb=null,session=null,cur=null,chart=null,history=[],chat=[],busy=false,prefs=null,updated=false;
 const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const inl=s=>esc(s).replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/`(.+?)`/g,"<code>$1</code>");
@@ -293,7 +297,7 @@ $("mHRVS").textContent=m&&m.hrv_status?m.hrv_status+" · ms":"ms";
 $("mRHR").textContent=has("resting_hr")?m.resting_hr:"--";
 ring("rRHR",has("resting_hr")?(80-m.resting_hr)/40:0)}
 function renderMetrics(){
-mfmt(cur&&cur.metrics);
+mfmt(live||(cur&&cur.metrics));
 const rows=history.filter(h=>h.metrics).slice().reverse();
 const byDay=new Map();
 for(const h of rows)byDay.set(h.date||String(h.created_at).slice(0,10),h.metrics);
@@ -339,12 +343,13 @@ $("loader").classList.remove("hidden");
 $("loaderTxt").textContent=action==="demo"?"Generando rutina de ejemplo...":"Sincronizando con Garmin y creando tu rutina...";
 $("btnReal").disabled=$("btnDemo").disabled=true;
 try{
-const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action,sport:$("sport").value,goal:$("goal").value,level:$("level").value,minutes:parseInt($("minutes").value,10)})});
+const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action,garmin_api_key:action==="demo"?undefined:getKey(),sport:$("sport").value,goal:$("goal").value,level:$("level").value,minutes:parseInt($("minutes").value,10)})});
 cur={id:j.id,metrics:j.metrics,workout:j.workout};
 updated=false;
 history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
 history=history.slice(0,14);
-showRoutine();mfmt(j.metrics)
+showRoutine();mfmt(j.metrics);
+if(action!=="demo"){live=j.metrics;lastSync=Date.now();setStatus("Sincronizado con Garmin · Última actualización: "+hhmm(new Date()))}
 }catch(e){$("err").textContent=e.message;$("err").classList.remove("hidden")}
 $("loader").classList.add("hidden");
 $("btnReal").disabled=$("btnDemo").disabled=false}
@@ -401,29 +406,68 @@ if(j.updated_preferences!=null){prefs=j.updated_preferences;msg.prefs=true;rende
 chat.push(msg)
 }catch(e){chat.push({role:"assistant",content:"**Error:** "+e.message})}
 busy=false;$("chatSend").disabled=false;renderChat()}
+const hhmm=d=>d.toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"});
+function setStatus(txt,err){const el=$("syncStatus");el.textContent=txt;el.style.color=err?"#fca5a5":"var(--dim)"}
+const actKey=a=>a?((a.date||"")+"|"+(a.name||"")):"";
+function needsPlan(m){
+const last=history[0];
+if(!last||!last.metrics)return false;
+const lm=last.metrics;
+return lm.fecha!==m.fecha||actKey(m.activities&&m.activities[0])!==actKey(lm.activities&&lm.activities[0])}
+async function autoPlan(key){
+setStatus("Datos nuevos: actualizando tu rutina...");
+try{
+const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_and_plan",garmin_api_key:key,sport:$("sport").value,goal:$("goal").value,level:$("level").value,minutes:parseInt($("minutes").value,10)})});
+cur={id:j.id,metrics:j.metrics,workout:j.workout};updated=false;
+history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
+history=history.slice(0,14);live=j.metrics;
+showRoutine();mfmt(j.metrics);
+setStatus("Rutina actualizada automáticamente · "+hhmm(new Date()))
+}catch(e){setStatus("No se pudo actualizar la rutina: "+e.message,true)}}
+async function autoSync(force){
+if(!session||syncing)return;
+const key=getKey();
+if(!key)return;
+if(!force&&Date.now()-lastSync<60000)return;
+syncing=true;setStatus("Sincronizando con Garmin...");
+try{
+const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_metrics",garmin_api_key:key})});
+live=j.metrics;lastSync=Date.now();mfmt(live);
+setStatus("Sincronizado con Garmin · Última actualización: "+hhmm(new Date()));
+const pk=live.fecha+"|"+actKey(live.activities&&live.activities[0]);
+if(needsPlan(live)&&!tried.has(pk)){tried.add(pk);await autoPlan(key)}
+}catch(e){setStatus("Garmin: "+e.message,true)}
+syncing=false}
+function startAuto(){
+stopAuto();
+timer=setInterval(()=>{if(document.visibilityState==="visible")autoSync(true)},15*60*1000)}
+function stopAuto(){if(timer){clearInterval(timer);timer=null}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")autoSync(false)});
 async function save(){
-const body={garmin_email:$("sEmail").value.trim(),garmin_pass:$("sPass").value};
-if(!body.garmin_email&&!body.garmin_pass)return say($("sMsg"),"Rellena el email y la contraseña de Garmin.",false);
-say($("sMsg"),"Guardando y conectando con Garmin...",true);
+const key=$("sApiKey").value.trim();
+if(!key)return say($("sMsg"),"Pega tu Clave API personal de Garmin Connect.",false);
+try{localStorage.setItem(LS_KEY,key)}catch(e){}
+say($("sMsg"),"Conectando con Garmin...",true);
 $("btnSave").disabled=true;
 try{
-const j=await api("/api/save-settings",{method:"POST",body:JSON.stringify(body)});
-$("sEmail").value=$("sPass").value="";
-if(j.status==="connected")setGarmin(true,j.garmin_email);
-say($("sMsg"),"Conectado y guardado cifrado.",true)
-}catch(e){setGarmin(false,null);say($("sMsg"),e.message,false)}
+const j=await api("/api/save-settings",{method:"POST",body:JSON.stringify({garmin_api_key:key})});
+setGarmin(true,j.hint);
+say($("sMsg"),"Conectado. Sincronizando datos...",true);
+lastSync=0;autoSync(true)
+}catch(e){try{localStorage.removeItem(LS_KEY)}catch(_){}setGarmin(false,null);say($("sMsg"),e.message,false)}
 $("btnSave").disabled=false}
 function setGarmin(on,email){
 $("gDot").className="inline-block h-2.5 w-2.5 rounded-full "+(on?"bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.8)]":"bg-slate-500");
-$("gTxt").textContent=on?"Conectado a Garmin: "+(email||""):"Sin conectar"}
+$("gTxt").textContent=on?"Conectado a Garmin"+(email?": "+email:""):"Sin conectar"}
 async function loadStatus(){
-try{const j=await api("/api/settings-status");setGarmin(!!j.connected,j.garmin_email)}catch(e){setGarmin(false,null)}}
+try{const j=await api("/api/settings-status");setGarmin(!!j.connected,j.hint)}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);await Promise.all([loadHistory(),loadPrefs(),loadStatus()])}
-else{cur=null;history=[];chat=[];prefs=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
+if(s){setAuthed(true);await Promise.all([loadHistory(),loadPrefs(),loadStatus()]);startAuto();autoSync(true)}
+else{stopAuto();live=null;setStatus("");cur=null;history=[];chat=[];prefs=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();
+$("sApiKey").value=getKey();
 $("today").textContent=new Date().toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});
 if("serviceWorker" in navigator){try{navigator.serviceWorker.register("/sw.js").catch(()=>{})}catch(e){}}
 try{
@@ -440,7 +484,8 @@ $("btnReal").onclick=()=>sync("real");
 $("btnDemo").onclick=()=>sync("demo");
 $("btnIcs").onclick=ics;
 $("btnSave").onclick=save;
-$("btnOut").onclick=()=>sb.auth.signOut();
+$("btnOut").onclick=()=>{try{localStorage.removeItem(LS_KEY)}catch(e){}$("sApiKey").value="";sb.auth.signOut()};
+$("sApiKey").addEventListener("input",e=>{try{localStorage.setItem(LS_KEY,e.target.value.trim())}catch(_){}});
 $("chatForm").onsubmit=e=>{e.preventDefault();ask($("chatIn").value)};
 document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>ask(b.textContent));
 document.querySelectorAll(".fb").forEach(b=>b.onclick=()=>sendFb(b.dataset.fb));
@@ -448,7 +493,7 @@ document.querySelectorAll(".tb").forEach(b=>b.onclick=()=>show(b.dataset.tab));
 const IC=p=>'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+p+'</svg>';
 const STEPS=[
 {pill:"Garmin",title:"Conectar Garmin",tab:"set",icon:IC('<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'),
-b:["En Ajustes escribe tu email y contraseña de Garmin Connect y pulsa Guardar y Conectar.","Tu reloj aporta sueño, VFC, Body Battery, pulso en reposo y tus últimas 5 actividades."]},
+b:["En Ajustes pega tu Clave API personal de Garmin Connect y pulsa Guardar y Conectar.","Tu reloj aporta sueño, VFC, Body Battery, pulso en reposo y tus últimas 5 actividades."]},
 {pill:"Rutina",title:"Tu Rutina Hoy",tab:"hoy",icon:IC('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'),
 b:["Elige deporte, objetivo, nivel y minutos.","Pulsa Sincronizar y Crear Rutina: usamos tu sueño y VFC de hoy.","Sin reloj a mano: prueba el Modo Demo."]},
 {pill:"Métricas",title:"Métricas y Evolución",tab:"met",icon:IC('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),

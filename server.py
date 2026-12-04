@@ -5,9 +5,12 @@ import hashlib
 import json
 import os
 import secrets
+import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import Any, Dict, List, Literal, Optional
 
+import requests
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import FastAPI, Header
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -33,13 +36,13 @@ def api_error_handler(request, exc):
 
 
 class SettingsIn(BaseModel):
-    garmin_email: Optional[str] = None
-    garmin_pass: Optional[str] = None
+    garmin_api_key: Optional[str] = None
     gemini_key: Optional[str] = None
 
 
 class SyncIn(BaseModel):
-    action: Literal["demo", "real"] = "real"
+    action: Literal["demo", "real", "sync_metrics", "sync_and_plan"] = "sync_and_plan"
+    garmin_api_key: Optional[str] = None
     sport: str = "Running"
     goal: str = "Mejorar resistencia"
     level: str = "Intermedio"
@@ -150,114 +153,181 @@ def safe(fn):
         return None
 
 
-def get_sleep(client, today):
-    dto = ((client.get_sleep_data(today) or {}).get("dailySleepDTO")) or {}
-    seconds = dto.get("sleepTimeSeconds")
-    score = ((dto.get("sleepScores") or {}).get("overall") or {}).get("value")
-    return {"hours": round(seconds / 3600, 1) if seconds else None, "score": score}
+API_BASE = "https://personal.connectapi.garmin.com"
+TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
+_tokens = {}
 
 
-def get_rhr(client, today):
-    metrics = (((client.get_rhr_day(today) or {}).get("allMetrics") or {}).get("metricsMap")) or {}
-    values = metrics.get("WELLNESS_RESTING_HEART_RATE") or []
-    if values and values[0].get("value") is not None:
-        return int(values[0]["value"])
+def garmin_token(api_key, force=False):
+    cache_key = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    hit = _tokens.get(cache_key)
+    if hit and not force and hit[1] > time.time():
+        return hit[0]
+    try:
+        r = requests.post(API_BASE + TOKEN_PATH, headers={"Authorization": "ApiKey " + api_key}, timeout=20)
+    except requests.RequestException as e:
+        raise ApiError("No se pudo contactar con Garmin: " + str(e))
+    if r.status_code in (400, 401, 403):
+        raise ApiError("Clave API de Garmin no válida o revocada. Genera otra en Garmin Connect (web) > Configuración > Clave API personal.")
+    if r.status_code == 429:
+        raise ApiError("Garmin ha limitado las peticiones. Espera unos minutos e inténtalo de nuevo.")
+    if not r.ok:
+        raise ApiError("Garmin respondió con el error " + str(r.status_code) + " al validar la clave.")
+    token = r.text.strip().strip('"')
+    if not token:
+        raise ApiError("Garmin no devolvió ningún token de acceso.")
+    _tokens[cache_key] = (token, time.time() + 20 * 3600)
+    return token
+
+
+def garmin_get(api_key, path, params=None):
+    r = None
+    for attempt in (0, 1):
+        token = garmin_token(api_key, force=attempt == 1)
+        r = requests.get(API_BASE + path, headers={"Authorization": "Bearer " + token}, params=params, timeout=25)
+        if r.status_code == 401 and attempt == 0:
+            continue
+        break
+    if r.status_code == 429:
+        raise ApiError("Garmin ha limitado las peticiones. Espera unos minutos e inténtalo de nuevo.")
+    if r.status_code in (401, 403):
+        raise ApiError("Clave API de Garmin no válida o revocada.")
+    if r.status_code == 204 or not r.content:
+        return None
+    if not r.ok:
+        raise RuntimeError("HTTP " + str(r.status_code))
+    return r.json()
+
+
+def find_key(obj, names):
+    queue = [obj]
+    while queue:
+        node = queue.pop(0)
+        if isinstance(node, dict):
+            for n in names:
+                if node.get(n) is not None:
+                    return node[n]
+            queue.extend(node.values())
+        elif isinstance(node, list):
+            queue.extend(node)
     return None
 
 
-def get_hrv(client, today):
-    summary = ((client.get_hrv_data(today) or {}).get("hrvSummary")) or {}
-    if summary.get("lastNightAvg") is None:
-        return None
-    return {"avg": summary.get("lastNightAvg"), "status": summary.get("status")}
+def last_item(data):
+    if isinstance(data, list):
+        return data[-1] if data else None
+    if isinstance(data, dict):
+        for v in data.values():
+            if isinstance(v, list) and v and isinstance(v[-1], dict):
+                return v[-1]
+    return data
 
 
-def get_body_battery(client, today):
+def get_sleep(key, today, yesterday):
+    data = garmin_get(key, "/sleep-service/sleep/dailySleep", {"date": today})
+    seconds = find_key(data, ["sleepTimeSeconds"])
+    if not seconds:
+        data = last_item(garmin_get(key, "/sleep-service/sleep/dailySleepSummariesByDate", {"startDate": yesterday, "endDate": today}))
+        seconds = find_key(data, ["sleepTimeSeconds"])
+    overall = find_key(data, ["overall"])
+    score = overall.get("value") if isinstance(overall, dict) else None
+    if score is None:
+        candidate = find_key(data, ["sleepScore", "overallScore"])
+        score = candidate if isinstance(candidate, (int, float)) else None
+    return {"hours": round(seconds / 3600, 1) if seconds else None, "score": score}
+
+
+def get_rhr(key, today):
+    value = find_key(garmin_get(key, "/wellness-service/wellness/dailyHeartRate", {"date": today}), ["restingHeartRate"])
+    if value is None:
+        value = find_key(last_item(garmin_get(key, "/usersummary-service/v2/dailysummaries", {"startDate": today, "endDate": today})), ["restingHeartRate"])
+    return int(value) if value is not None else None
+
+
+def get_hrv(key, today, yesterday):
+    data = garmin_get(key, "/hrv-service/hrv/" + today)
+    summary = find_key(data, ["hrvSummary"]) or data
+    avg = find_key(summary, ["lastNightAvg"])
+    if avg is None:
+        summary = last_item(garmin_get(key, "/hrv-service/hrv/daily/" + yesterday + "/" + today))
+        avg = find_key(summary, ["lastNightAvg"])
+    status = summary.get("status") if isinstance(summary, dict) else None
+    return {"avg": avg, "status": status}
+
+
+def get_body_battery(key, today):
+    data = garmin_get(key, "/wellness-service/wellness/bodyBattery/reports/daily", {"startDate": today, "endDate": today})
     latest = None
-    for day in client.get_body_battery(today) or []:
-        for pair in day.get("bodyBatteryValuesArray") or []:
-            if len(pair) >= 2 and pair[1] is not None:
+    values = find_key(data, ["bodyBatteryValuesArray"])
+    if isinstance(values, list):
+        for pair in values:
+            if isinstance(pair, (list, tuple)) and len(pair) >= 2 and pair[1] is not None:
                 latest = pair[1]
+    if latest is None:
+        summary = last_item(garmin_get(key, "/usersummary-service/v2/dailysummaries", {"startDate": today, "endDate": today}))
+        latest = find_key(summary, ["bodyBatteryMostRecentValue", "bodyBatteryHighestValue"])
     return latest
 
 
-def get_activities(client):
+def get_activities(key):
+    data = garmin_get(key, "/activitylist-service/activities/search/activities", {"start": 0, "limit": 5})
+    items = data if isinstance(data, list) else (find_key(data, ["activities", "activityList"]) or [])
     result = []
-    for a in client.get_activities(0, 5) or []:
+    for a in items[:5]:
+        if not isinstance(a, dict):
+            continue
         distance, duration, hr = a.get("distance"), a.get("duration"), a.get("averageHR")
         result.append({
             "name": a.get("activityName"),
-            "type": (a.get("activityType") or {}).get("typeKey"),
-            "date": a.get("startTimeLocal"),
-            "distance_km": round(distance / 1000, 2) if distance is not None else None,
-            "duration_min": round(duration / 60, 1) if duration is not None else None,
-            "avg_hr": round(hr) if hr is not None else None,
+            "type": (a.get("activityType") or {}).get("typeKey") if isinstance(a.get("activityType"), dict) else a.get("activityType"),
+            "date": a.get("startTimeLocal") or a.get("startTimeGMT"),
+            "distance_km": round(distance / 1000, 2) if isinstance(distance, (int, float)) else None,
+            "duration_min": round(duration / 60, 1) if isinstance(duration, (int, float)) else None,
+            "avg_hr": round(hr) if isinstance(hr, (int, float)) else None,
         })
     return result
 
 
-def no_mfa():
-    raise RuntimeError("MFA requerido")
-
-
-def friendly_garmin_error(error):
-    text = str(error).lower()
-    if any(k in text for k in ("mfa", "verification", "2fa", "two-factor", "two factor")):
-        return "Tu cuenta de Garmin tiene la verificación en dos pasos (MFA) activada y esta app no puede completarla. Desactívala temporalmente e inténtalo de nuevo."
-    if any(k in text for k in ("401", "403", "unauthorized", "invalid", "incorrect", "credentials", "authentication")):
-        return "Email o contraseña de Garmin incorrectos. Actualízalos en Ajustes."
-    if any(k in text for k in ("429", "too many", "rate limit")):
-        return "Garmin ha limitado temporalmente los inicios de sesión. Espera unos minutos e inténtalo de nuevo."
-    return str(error)
-
-
 def get_gemini_key(profile):
     own = dec(profile.get("gemini_key_enc")) if profile else None
-    key = own or os.environ.get("DEFAULT_GEMINI_KEY")
+    key = own or os.environ.get("GEMINI_API_KEY") or os.environ.get("DEFAULT_GEMINI_KEY")
     if not key:
-        raise ApiError("El servidor no tiene API Key de Gemini configurada (DEFAULT_GEMINI_KEY).")
+        raise ApiError("El servidor no tiene API Key de Gemini configurada (GEMINI_API_KEY).")
     return key
 
 
-def garmin_login(email, password, stored_tokens=None):
-    from garminconnect import Garmin
-
-    client = Garmin(email, password, prompt_mfa=no_mfa)
-    client.login(stored_tokens) if stored_tokens else client.login()
-    session = getattr(client, "garth", None) or client.client
-    return client, safe(lambda: session.dumps())
+def resolve_api_key(profile, supplied=None):
+    key = (supplied or "").strip() or (dec((profile or {}).get("garmin_api_key_enc")) if profile else None)
+    if not key:
+        raise ApiError("Guarda tu Clave API personal de Garmin Connect en Ajustes.")
+    return key
 
 
-def fetch_metrics(uid, profile):
-    email = dec(profile.get("garmin_email_enc"))
-    password = dec(profile.get("garmin_pass_enc"))
-    stored_tokens = dec(profile.get("garmin_tokens_enc"))
-    if not email or not password:
-        raise ApiError("Guarda tu email y contraseña de Garmin en Ajustes.")
-
-    try:
-        client, new_tokens = garmin_login(email, password, stored_tokens)
-    except Exception as e:
-        raise ApiError(friendly_garmin_error(e))
-
-    if new_tokens and new_tokens != stored_tokens:
-        safe(lambda: sb().table("user_profiles").update(
-            {"garmin_tokens_enc": enc(new_tokens), "updated_at": now_iso()}
-        ).eq("user_id", uid).execute())
-
+def fetch_metrics(api_key):
+    garmin_token(api_key)
     today = datetime.date.today().isoformat()
-    sleep = safe(lambda: get_sleep(client, today)) or {}
-    hrv = safe(lambda: get_hrv(client, today)) or {}
-    return {
+    yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        f_sleep = pool.submit(safe, lambda: get_sleep(api_key, today, yesterday))
+        f_rhr = pool.submit(safe, lambda: get_rhr(api_key, today))
+        f_hrv = pool.submit(safe, lambda: get_hrv(api_key, today, yesterday))
+        f_bb = pool.submit(safe, lambda: get_body_battery(api_key, today))
+        f_act = pool.submit(safe, lambda: get_activities(api_key))
+        sleep, rhr, hrv, bb, acts = (f.result() for f in (f_sleep, f_rhr, f_hrv, f_bb, f_act))
+    sleep, hrv = sleep or {}, hrv or {}
+    metrics = {
         "fecha": today,
         "sleep_hours": sleep.get("hours"),
         "sleep_score": sleep.get("score"),
-        "resting_hr": safe(lambda: get_rhr(client, today)),
+        "resting_hr": rhr,
         "hrv": hrv.get("avg"),
         "hrv_status": hrv.get("status"),
-        "body_battery": safe(lambda: get_body_battery(client, today)),
-        "activities": safe(lambda: get_activities(client)) or [],
+        "body_battery": bb,
+        "activities": acts or [],
     }
+    if all(metrics[k] is None for k in ("sleep_hours", "resting_hr", "hrv", "body_battery")) and not metrics["activities"]:
+        raise ApiError("Garmin no ha devuelto datos todavía. Sincroniza tu reloj con la app Garmin Connect e inténtalo de nuevo.")
+    return metrics
 
 
 def demo_metrics():
@@ -354,20 +424,20 @@ def generate_workout(gemini_key, prompt, json_mode=False):
     return workout
 
 
-def run_sync(uid, demo, sport, goal, level, minutes):
+def run_sync(uid, mode, sport, goal, level, minutes, api_key=None):
     minutes = max(15, min(120, int(minutes)))
     profile = load_profile(uid)
-    if demo:
-        gemini_key = (dec(profile.get("gemini_key_enc")) if profile else None) or os.environ.get("DEFAULT_GEMINI_KEY")
-    else:
-        gemini_key = get_gemini_key(profile)
 
+    if mode == "sync_metrics":
+        return {"metrics": fetch_metrics(resolve_api_key(profile, api_key))}
+
+    demo = mode == "demo"
     if demo:
+        gemini_key = (dec(profile.get("gemini_key_enc")) if profile else None) or os.environ.get("GEMINI_API_KEY") or os.environ.get("DEFAULT_GEMINI_KEY")
         metrics = demo_metrics()
     else:
-        if not profile or not profile.get("garmin_email_enc") or not profile.get("garmin_pass_enc"):
-            raise ApiError("Guarda tu email y contraseña de Garmin en Ajustes.")
-        metrics = fetch_metrics(uid, profile)
+        gemini_key = get_gemini_key(profile)
+        metrics = fetch_metrics(resolve_api_key(profile, api_key))
 
     history = recent_history(uid, 7)
     if demo and not gemini_key:
@@ -395,37 +465,23 @@ def config():
 def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None)):
     try:
         uid = current_user(authorization)
-        email = (body.garmin_email or "").strip()
-        password = body.garmin_pass or ""
+        api_key = (body.garmin_api_key or "").strip()
         gemini_key = (body.gemini_key or "").strip()
-        if not (email or password or gemini_key):
+        if not (api_key or gemini_key):
             raise ApiError("No hay nada que guardar.")
-        profile = load_profile(uid)
         data = {"user_id": uid, "updated_at": now_iso()}
-        if email:
-            data["garmin_email_enc"] = enc(email)
-        if password:
-            data["garmin_pass_enc"] = enc(password)
-        if email or password:
-            data["garmin_tokens_enc"] = None
+        if api_key:
+            try:
+                garmin_token(api_key, force=True)
+            except ApiError as e:
+                return JSONResponse({"error": "No se pudo conectar a Garmin: " + e.message}, status_code=400)
+            data["garmin_api_key_enc"] = enc(api_key)
         if gemini_key:
             data["gemini_key_enc"] = enc(gemini_key)
         sb().table("user_profiles").upsert(data, on_conflict="user_id").execute()
-        if not (email or password):
-            return {"ok": True}
-        final_email = email or dec((profile or {}).get("garmin_email_enc"))
-        final_pass = password or dec((profile or {}).get("garmin_pass_enc"))
-        if not final_email or not final_pass:
-            raise ApiError("Introduce el email y la contraseña de Garmin Connect.")
-        try:
-            _, tokens = garmin_login(final_email, final_pass)
-        except Exception as e:
-            return JSONResponse({"error": "No se pudo conectar a Garmin: " + friendly_garmin_error(e)}, status_code=400)
-        if tokens:
-            safe(lambda: sb().table("user_profiles").update(
-                {"garmin_tokens_enc": enc(tokens), "updated_at": now_iso()}
-            ).eq("user_id", uid).execute())
-        return {"status": "connected", "garmin_email": final_email}
+        if api_key:
+            return {"status": "connected", "hint": "..." + api_key[-4:]}
+        return {"ok": True}
     except ApiError:
         raise
     except Exception as e:
@@ -437,8 +493,8 @@ def settings_status(authorization: Optional[str] = Header(None)):
     try:
         uid = current_user(authorization)
         profile = load_profile(uid) or {}
-        email = safe(lambda: dec(profile.get("garmin_email_enc")))
-        return {"connected": bool(profile.get("garmin_email_enc")), "garmin_email": email}
+        key = safe(lambda: dec(profile.get("garmin_api_key_enc")))
+        return {"connected": bool(profile.get("garmin_api_key_enc")), "hint": ("..." + key[-4:]) if key else None}
     except ApiError:
         raise
     except Exception as e:
@@ -449,7 +505,8 @@ def settings_status(authorization: Optional[str] = Header(None)):
 def sync_and_plan(body: SyncIn, authorization: Optional[str] = Header(None)):
     try:
         uid = current_user(authorization)
-        return run_sync(uid, body.action == "demo", body.sport, body.goal, body.level, body.minutes)
+        mode = "sync_and_plan" if body.action == "real" else body.action
+        return run_sync(uid, mode, body.sport, body.goal, body.level, body.minutes, body.garmin_api_key)
     except ApiError:
         raise
     except Exception as e:
@@ -480,11 +537,11 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
         return JSONResponse({"error": "No autorizado."}, status_code=401)
     try:
         new_db()
-        profiles = sb().table("user_profiles").select("user_id,garmin_email_enc,garmin_pass_enc,gemini_key_enc").execute().data
+        profiles = sb().table("user_profiles").select("user_id,garmin_api_key_enc").execute().data
         today = datetime.date.today().isoformat()
         synced, skipped, errors = 0, 0, []
         for p in profiles:
-            if not (p.get("garmin_email_enc") and p.get("garmin_pass_enc")):
+            if not p.get("garmin_api_key_enc"):
                 continue
             uid = p["user_id"]
             try:
@@ -493,7 +550,7 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
                 if done:
                     skipped += 1
                     continue
-                run_sync(uid, False, "Running", "Mantener y mejorar la forma", "Intermedio", 60)
+                run_sync(uid, "sync_and_plan", "Running", "Mantener y mejorar la forma", "Intermedio", 60)
                 synced += 1
             except ApiError as e:
                 errors.append({"user_id": uid, "error": e.message})
