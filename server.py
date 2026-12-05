@@ -26,10 +26,11 @@ app = FastAPI()
 
 
 class ApiError(Exception):
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, kind="error"):
         super().__init__(message)
         self.message = message
         self.status = status
+        self.kind = kind
 
 
 @app.exception_handler(ApiError)
@@ -40,11 +41,15 @@ def api_error_handler(request, exc):
 class SettingsIn(BaseModel):
     garmin_api_key: Optional[str] = Field(None, max_length=512)
     gemini_key: Optional[str] = Field(None, max_length=256)
+    garmin_bearer_token: Optional[str] = Field(None, max_length=4096)
+    garmin_token_expires_at: Optional[float] = None
 
 
 class SyncIn(BaseModel):
     action: Literal["demo", "real", "sync_metrics", "sync_and_plan"] = "sync_and_plan"
     garmin_api_key: Optional[str] = Field(None, max_length=512)
+    garmin_bearer_token: Optional[str] = Field(None, max_length=4096)
+    garmin_token_expires_at: Optional[float] = None
     sport: str = Field("Running", max_length=40)
     goal: str = Field("Mejorar resistencia", max_length=60)
     level: str = Field("Intermedio", max_length=30)
@@ -188,7 +193,50 @@ def safe(fn):
 API_BASE = os.environ.get("GARMIN_API_BASE", "https://personal.connectapi.garmin.com").rstrip("/")
 TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
 USER_AGENT = os.environ.get("GARMIN_USER_AGENT", "curl/8.5.0 (GarminCoachIA)")
+TOKEN_PROXY_URL = os.environ.get("GARMIN_TOKEN_PROXY_URL", "").strip()
+TOKEN_PROXY_SECRET = os.environ.get("GARMIN_TOKEN_PROXY_SECRET", "").strip()
 _tokens = {}
+
+
+def jwt_exp(token):
+    try:
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        return float(json.loads(base64.urlsafe_b64decode(payload.encode("ascii"))).get("exp"))
+    except Exception:
+        return None
+
+
+def norm_ts(value):
+    if value is None:
+        return None
+    value = float(value)
+    return value / 1000 if value > 1e11 else value
+
+
+def parse_bearer(token, expires_at=None):
+    token = (token or "").strip().strip('"')
+    if token.lower().startswith("bearer "):
+        token = token[7:].strip()
+    if not token:
+        return None, None
+    if not re.fullmatch(r"eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*", token) or len(token) > 4096:
+        raise ApiError("El token Bearer no tiene un formato válido (debe empezar por eyJ y no contener espacios).", kind="auth")
+    exp = jwt_exp(token) or norm_ts(expires_at) or (time.time() + 23 * 3600)
+    if exp <= time.time() + 60:
+        raise ApiError("El token Bearer ha caducado. Genera uno nuevo.", kind="auth")
+    return token, exp
+
+
+def seed_token(api_key, token, exp):
+    _tokens[hashlib.sha256(api_key.encode("utf-8")).hexdigest()] = (token, exp - 60)
+
+
+def token_via_proxy(api_key):
+    headers = {"Authorization": "ApiKey " + api_key, "Accept": "*/*", "User-Agent": USER_AGENT}
+    if TOKEN_PROXY_SECRET:
+        headers["X-Proxy-Secret"] = TOKEN_PROXY_SECRET
+    return requests.post(TOKEN_PROXY_URL, headers=headers, timeout=25)
 
 
 def log_garmin(method, url, status, text):
@@ -209,7 +257,9 @@ def garmin_token(api_key, force=False):
     if hit and not force and hit[1] > time.time():
         return hit[0]
     url = API_BASE + TOKEN_PATH
-    senders = [token_via_requests] * 3
+    if api_key.startswith("bearer:"):
+        raise ApiError("El token Bearer ha caducado o no es válido. Genera uno nuevo.", kind="auth")
+    senders = ([token_via_proxy] * 2 if TOKEN_PROXY_URL else []) + [token_via_requests] * 3
     r = None
     for i, send in enumerate(senders):
         try:
@@ -226,17 +276,17 @@ def garmin_token(api_key, force=False):
             break
         time.sleep(1 + i)
     if r is None:
-        raise ApiError("No se pudo contactar con Garmin. Revisa los Logs de Render.")
+        raise ApiError("No se pudo contactar con Garmin. Revisa los Logs de Render.", kind="network")
     if r.status_code in (400, 401, 403):
-        raise ApiError("Clave API de Garmin no válida o revocada. Genera otra en Garmin Connect (web) > Configuración > Clave API personal.")
+        raise ApiError("Clave API de Garmin no válida o revocada. Genera otra en Garmin Connect (web) > Configuración > Clave API personal.", kind="auth")
     if r.status_code == 429:
-        raise ApiError("Garmin ha limitado las peticiones. Espera unos minutos e inténtalo de nuevo.")
+        raise ApiError("Garmin ha limitado las peticiones. Espera unos minutos e inténtalo de nuevo.", kind="rate")
     if r.status_code != 200:
-        raise ApiError("Garmin respondió con el error " + str(r.status_code) + " al validar la clave: " + (r.text or "sin detalle")[:200].strip())
+        raise ApiError("Garmin respondió con el error " + str(r.status_code) + " al obtener el token desde el servidor: " + (r.text or "sin detalle")[:200].strip(), kind="upstream")
     token = r.text.strip().strip('"')
     if not token:
         log_garmin("POST", url, r.status_code, "(respuesta vacía)")
-        raise ApiError("Garmin no devolvió ningún token de acceso.")
+        raise ApiError("Garmin no devolvió ningún token de acceso.", kind="upstream")
     _tokens[cache_key] = (token, time.time() + 20 * 3600)
     return token
 
@@ -257,14 +307,26 @@ def garmin_get(api_key, path, params=None):
     if r.status_code != 200:
         log_garmin("GET", r.url, r.status_code, r.text)
     if r.status_code == 429:
-        raise ApiError("Garmin ha limitado las peticiones. Espera unos minutos e inténtalo de nuevo.")
+        raise ApiError("Garmin ha limitado las peticiones. Espera unos minutos e inténtalo de nuevo.", kind="rate")
     if r.status_code in (401, 403):
-        raise ApiError("Clave API de Garmin no válida o revocada.")
+        raise ApiError("Clave API o token de Garmin no válido o revocado.", kind="auth")
     if r.status_code == 204 or not r.content:
         return None
     if not r.ok:
         raise RuntimeError("HTTP " + str(r.status_code))
     return r.json()
+
+
+def check_bearer(token):
+    r = requests.get(
+        API_BASE + "/activitylist-service/activities/search/activities", params={"start": 0, "limit": 1}, timeout=25,
+        headers={"Authorization": "Bearer " + token, "Accept": "application/json", "User-Agent": USER_AGENT},
+    )
+    if r.status_code in (401, 403):
+        log_garmin("GET", r.url, r.status_code, r.text)
+        raise ApiError("Garmin rechazó el token Bearer (caducado o incorrecto).", kind="auth")
+    if r.status_code == 429:
+        raise ApiError("Garmin ha limitado las peticiones.", kind="rate")
 
 
 def validate_garmin_key(api_key):
@@ -374,11 +436,39 @@ def get_gemini_key(profile):
     return key
 
 
-def resolve_api_key(profile, supplied=None):
+def stored_token(profile):
+    try:
+        raw = (profile or {}).get("garmin_token_enc")
+        exp = (profile or {}).get("garmin_token_expires_at")
+        if not raw or not exp:
+            return None, None
+        exp = datetime.datetime.fromisoformat(str(exp).replace("Z", "+00:00")).timestamp()
+        return parse_bearer(dec(raw), exp)
+    except Exception:
+        return None, None
+
+
+def resolve_api_key(profile, supplied=None, bearer=None, bearer_exp=None):
     key = (supplied or "").strip() or (dec((profile or {}).get("garmin_api_key_enc")) if profile else None)
-    if not key:
+    token, exp = parse_bearer(bearer, bearer_exp) if (bearer or "").strip() else (None, None)
+    if not token:
+        token, exp = stored_token(profile)
+    if not key and not token:
         raise ApiError("Guarda tu Clave API personal de Garmin Connect en Ajustes.")
+    if not key:
+        key = "bearer:" + token
+    if token:
+        seed_token(key, token, exp)
     return key
+
+
+def store_bearer(uid, token, exp):
+    sb().table("user_profiles").upsert({
+        "user_id": uid,
+        "garmin_token_enc": enc(token),
+        "garmin_token_expires_at": datetime.datetime.fromtimestamp(exp, datetime.timezone.utc).isoformat(),
+        "updated_at": now_iso(),
+    }, on_conflict="user_id").execute()
 
 
 def fetch_metrics(api_key):
@@ -560,12 +650,12 @@ def generate_workout(gemini_key, prompt, json_mode=False):
     return workout
 
 
-def run_sync(uid, mode, sport, goal, level, minutes, api_key=None):
+def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, bearer_exp=None):
     minutes = max(15, min(120, int(minutes)))
     profile = load_profile(uid)
 
     if mode == "sync_metrics":
-        metrics, warning = get_metrics(uid, resolve_api_key(profile, api_key))
+        metrics, warning = get_metrics(uid, resolve_api_key(profile, api_key, bearer, bearer_exp))
         result = {"metrics": metrics}
         if warning:
             result["warning"] = warning
@@ -578,7 +668,7 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None):
         metrics = demo_metrics()
     else:
         gemini_key = get_gemini_key(profile)
-        metrics, warning = get_metrics(uid, resolve_api_key(profile, api_key))
+        metrics, warning = get_metrics(uid, resolve_api_key(profile, api_key, bearer, bearer_exp))
 
     history = recent_history(uid, 7)
     daily = safe(lambda: load_daily(uid, 7)) or []
@@ -612,24 +702,47 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         uid = current_user(authorization)
         api_key = (body.garmin_api_key or "").strip()
         gemini_key = (body.gemini_key or "").strip()
-        if not (api_key or gemini_key):
+        if not (api_key or gemini_key or (body.garmin_bearer_token or "").strip()):
             raise ApiError("No hay nada que guardar.")
         if api_key and (re.search(r"\s", api_key) or not 16 <= len(api_key) <= 512):
             raise ApiError("La Clave API de Garmin no parece válida: no debe tener espacios y debe tener al menos 16 caracteres.")
         if gemini_key and (re.search(r"\s", gemini_key) or not 20 <= len(gemini_key) <= 256):
             raise ApiError("La API Key de Gemini no parece válida: no debe tener espacios y debe tener al menos 20 caracteres.")
         data = {"user_id": uid, "updated_at": now_iso()}
-        if api_key:
+        result = {"status": "connected"}
+        token, exp = parse_bearer(body.garmin_bearer_token, body.garmin_token_expires_at) if (body.garmin_bearer_token or "").strip() else (None, None)
+        if api_key or token:
+            profile = load_profile(uid)
+            probe = api_key or (dec((profile or {}).get("garmin_api_key_enc")) if profile else None) or ("bearer:" + token)
+            if token:
+                seed_token(probe, token, exp)
             try:
-                validate_garmin_key(api_key)
+                if token:
+                    check_bearer(token)
+                else:
+                    validate_garmin_key(probe)
             except ApiError as e:
-                return JSONResponse({"error": "No se pudo conectar a Garmin: " + e.message}, status_code=400)
-            data["garmin_api_key_enc"] = enc(api_key)
+                if e.kind == "auth":
+                    return JSONResponse({"error": "No se pudo conectar a Garmin: " + e.message}, status_code=400)
+                if token:
+                    print("[garmin] validación con bearer sin datos útiles: " + e.message, flush=True)
+                else:
+                    result = {"status": "saved", "needs_token": True, "warning": "Clave guardada. Garmin no permite obtener el token desde el servidor (" + e.message + "). El navegador lo obtendrá por ti o pega un token Bearer manual."}
+            except Exception as e:
+                print("[garmin] validación sin datos útiles: " + str(e), flush=True)
+            if api_key:
+                data["garmin_api_key_enc"] = enc(api_key)
+            if token:
+                data["garmin_token_enc"] = enc(token)
+                data["garmin_token_expires_at"] = datetime.datetime.fromtimestamp(exp, datetime.timezone.utc).isoformat()
         if gemini_key:
             data["gemini_key_enc"] = enc(gemini_key)
         sb().table("user_profiles").upsert(data, on_conflict="user_id").execute()
-        if api_key:
-            return {"status": "connected", "hint": "..." + api_key[-4:]}
+        if api_key or token:
+            if api_key:
+                result["hint"] = "..." + api_key[-4:]
+            result["has_token"] = bool(token)
+            return result
         return {"ok": True}
     except ApiError:
         raise
@@ -643,7 +756,13 @@ def settings_status(authorization: Optional[str] = Header(None)):
         uid = current_user(authorization)
         profile = load_profile(uid) or {}
         key = safe(lambda: dec(profile.get("garmin_api_key_enc")))
-        return {"connected": bool(profile.get("garmin_api_key_enc")), "hint": ("..." + key[-4:]) if key else None}
+        token, exp = stored_token(profile)
+        return {
+            "connected": bool(profile.get("garmin_api_key_enc") or token),
+            "hint": ("..." + key[-4:]) if key else None,
+            "token_valid": bool(token),
+            "token_expires_at": exp,
+        }
     except ApiError:
         raise
     except Exception as e:
@@ -662,7 +781,7 @@ def sync_and_plan(body: SyncIn, authorization: Optional[str] = Header(None)):
             rate_limit(uid, "metrics", limit_per_hour("METRICS_RATE_PER_HOUR", 120))
         else:
             rate_limit(uid, "gemini", limit_per_hour("GEMINI_RATE_PER_HOUR", 30))
-        return run_sync(uid, mode, sport, goal, level, body.minutes, (body.garmin_api_key or "").strip() or None)
+        return run_sync(uid, mode, sport, goal, level, body.minutes, (body.garmin_api_key or "").strip() or None, body.garmin_bearer_token, body.garmin_token_expires_at)
     except ApiError:
         raise
     except Exception as e:

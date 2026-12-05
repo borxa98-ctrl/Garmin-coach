@@ -53,3 +53,6 @@ revoke all on public.workout_history from anon, authenticated;
 grant select on public.workout_history to authenticated;
 revoke all on public.daily_metrics from anon, authenticated;
 grant select on public.daily_metrics to authenticated;
+
+alter table public.user_profiles add column if not exists garmin_token_enc text;
+alter table public.user_profiles add column if not exists garmin_token_expires_at timestamptz;

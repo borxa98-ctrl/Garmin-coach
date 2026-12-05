@@ -182,6 +182,10 @@ select.field option{background:#0B132B;color:#EAF0FF}
 <label class="block lbl">Clave API personal de Garmin Connect
 <input id="sApiKey" type="password" data-eye autocomplete="off" placeholder="Pega aquí tu clave" class="field mt-1"></label>
 <p class="text-xs leading-relaxed" style="color:var(--dim)">Consíguela en la web de Garmin Connect (no en la app móvil): Configuración &gt; Clave API personal. Se sincroniza sola al abrir la app.</p>
+<details class="text-xs" style="color:var(--dim)"><summary class="cursor-pointer lbl">Token Bearer manual (avanzado)</summary>
+<p class="mt-2 leading-relaxed">Si Garmin falla desde el servidor y el navegador no puede obtener el token, ejecútalo en tu ordenador y pega el resultado (vale 24 h):</p>
+<code class="block mt-1 p-2 rounded-lg break-all select-all" style="background:rgba(255,255,255,.06)">curl -s -X POST -H "Authorization: ApiKey TU_CLAVE" https://personal.connectapi.garmin.com/personalapitoken-service/personal-api/personal-api-key/token</code>
+<input id="sToken" type="password" data-eye autocomplete="off" placeholder="eyJ..." class="field mt-2"></details>
 <label class="block lbl">API Key de Gemini (opcional)
 <input id="sGemini" type="password" data-eye autocomplete="off" placeholder="Opcional" class="field mt-1"></label>
 <button id="btnSave" class="btn btn-grad">Guardar y Conectar Garmin</button>
@@ -363,14 +367,34 @@ $("fbMsg").textContent="";
 document.querySelectorAll(".fb").forEach(b=>b.classList.remove("sel"));
 const h=history.find(x=>x.id===cur.id);
 if(h&&h.feedback)document.querySelectorAll(".fb").forEach(b=>{if(b.dataset.fb===h.feedback)b.classList.add("sel")})}
+const GARMIN_TOKEN_URL="https://personal.connectapi.garmin.com/personalapitoken-service/personal-api/personal-api-key/token";
+let bearer=null,srvExp=0,keyLocal=null;
+try{keyLocal=sessionStorage.getItem("gc_k")}catch(e){}
+function rememberKey(k){keyLocal=k||null;try{k?sessionStorage.setItem("gc_k",k):sessionStorage.removeItem("gc_k")}catch(e){}}
+function jwtExp(t){try{const p=t.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");return JSON.parse(atob(p+"=".repeat((4-p.length%4)%4))).exp||0}catch(e){return 0}}
+async function browserToken(key){
+const r=await fetch(GARMIN_TOKEN_URL,{method:"POST",headers:{"Authorization":"ApiKey "+key}});
+if(!r.ok)throw new Error("Garmin respondió "+r.status);
+const t=(await r.text()).trim().replace(/^"|"$/g,"");
+if(!/^eyJ[\w-]+\.[\w-]+\.[\w-]*$/.test(t))throw new Error("Respuesta de Garmin no válida");
+return {token:t,exp:jwtExp(t)||Math.floor(Date.now()/1000)+23*3600}}
+async function ensureBearer(){
+const now=Date.now()/1000;
+if(bearer&&bearer.exp-now>600)return;
+if(srvExp-now>600||!keyLocal)return;
+try{bearer=await browserToken(keyLocal)}catch(e){bearer=null}}
+function tokenBody(){
+const now=Date.now()/1000;
+return bearer&&bearer.exp-now>60?{garmin_bearer_token:bearer.token,garmin_token_expires_at:bearer.exp}:{}}
 async function sync(action){
 $("err").classList.add("hidden");
 $("routine").classList.add("hidden");
 $("loader").classList.remove("hidden");
+await ensureBearer();
 $("loaderTxt").textContent=action==="demo"?"Generando rutina de ejemplo...":"Sincronizando con Garmin y creando tu rutina...";
 $("btnReal").disabled=$("btnDemo").disabled=true;
 try{
-const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action,...prefsBody()})});
+const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action,...prefsBody(),...tokenBody()})});
 cur={id:j.id,metrics:j.metrics,workout:j.workout};
 updated=false;
 history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
@@ -452,7 +476,8 @@ return lm.fecha!==m.fecha||actKey(m.activities&&m.activities[0])!==actKey(lm.act
 async function autoPlan(){
 setStatus("Datos nuevos: actualizando tu rutina...");
 try{
-const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_and_plan",...prefsBody()})});
+await ensureBearer();
+const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_and_plan",...prefsBody(),...tokenBody()})});
 cur={id:j.id,metrics:j.metrics,workout:j.workout};updated=false;
 history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
 history=history.slice(0,14);live=j.metrics;upsertDaily(live);
@@ -465,7 +490,8 @@ if(!connected)return;
 if(!force&&Date.now()-lastSync<60000)return;
 syncing=true;setStatus("Sincronizando con Garmin...");
 try{
-const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_metrics"})});
+await ensureBearer();
+const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_metrics",...tokenBody()})});
 live=j.metrics;lastSync=Date.now();upsertDaily(live);mfmt(live);saveCache();
 setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Mostrando los últimos datos guardados.":"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning);
 const pk=live.fecha+"|"+actKey(live.activities&&live.activities[0]);
@@ -478,17 +504,24 @@ timer=setInterval(()=>{if(document.visibilityState==="visible")autoSync(true)},1
 function stopAuto(){if(timer){clearInterval(timer);timer=null}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")autoSync(false)});
 async function save(){
-const key=$("sApiKey").value.trim(),gem=$("sGemini").value.trim();
-$("sApiKey").value=key;$("sGemini").value=gem;
-if(!key&&!gem)return say($("sMsg"),"Pega tu Clave API personal de Garmin Connect.",false);
+const key=$("sApiKey").value.trim(),gem=$("sGemini").value.trim(),man=$("sToken").value.trim().replace(/^Bearer\s+/i,"");
+$("sApiKey").value=key;$("sGemini").value=gem;$("sToken").value=man;
+if(man&&!/^eyJ[\w-]+\.[\w-]+\.[\w-]*$/.test(man))return say($("sMsg"),"El token Bearer no parece válido: debe empezar por eyJ y no tener espacios.",false);
+if(!key&&!gem&&!man)return say($("sMsg"),"Pega tu Clave API personal de Garmin Connect.",false);
 if(key&&(/\s/.test(key)||key.length<16||key.length>512))return say($("sMsg"),"La clave de Garmin no parece válida: sin espacios y de al menos 16 caracteres.",false);
 if(gem&&(/\s/.test(gem)||gem.length<20||gem.length>256))return say($("sMsg"),"La API Key de Gemini no parece válida: sin espacios y de al menos 20 caracteres.",false);
 say($("sMsg"),key?"Conectando con Garmin...":"Guardando...",true);
 $("btnSave").disabled=true;
 try{
-const j=await api("/api/save-settings",{method:"POST",body:JSON.stringify({garmin_api_key:key||undefined,gemini_key:gem||undefined})});
-$("sApiKey").value="";$("sGemini").value="";
-if(j.status==="connected"){setGarmin(true,j.hint);say($("sMsg"),"Conectado. Las claves se guardan cifradas en el servidor.",true);lastSync=0;autoSync(true)}
+let tk=null,browserFailed=false;
+if(man){tk={token:man,exp:jwtExp(man)||0}}
+else if(key){try{tk=await browserToken(key)}catch(e){browserFailed=true}}
+const j=await api("/api/save-settings",{method:"POST",body:JSON.stringify({garmin_api_key:key||undefined,gemini_key:gem||undefined,...(tk?{garmin_bearer_token:tk.token,garmin_token_expires_at:tk.exp||undefined}:{})})});
+$("sApiKey").value="";$("sGemini").value="";$("sToken").value="";
+if(tk){bearer=tk;srvExp=tk.exp||0}
+if(key)rememberKey(tk&&!man||j.needs_token?key:null);
+if(j.status==="connected"){setGarmin(true,j.hint);say($("sMsg"),tk?"Conectado (token obtenido en tu navegador). Cifrado en el servidor.":"Conectado. Las claves se guardan cifradas en el servidor.",true);lastSync=0;autoSync(true)}
+else if(j.status==="saved"){setGarmin(true,j.hint);say($("sMsg"),browserFailed?"Clave guardada, pero ni el servidor ni el navegador pudieron obtener el token de Garmin (posible bloqueo CORS). Pega un token Bearer manual en 'Token Bearer manual (avanzado)'.":j.warning,false);lastSync=0;autoSync(true)}
 else say($("sMsg"),"Guardado cifrado.",true)
 }catch(e){say($("sMsg"),e.message,false)}
 $("btnSave").disabled=false}
@@ -497,7 +530,7 @@ connected=!!on;
 $("gDot").className="inline-block h-2.5 w-2.5 rounded-full "+(on?"bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.8)]":"bg-slate-500");
 $("gTxt").textContent=on?"Conectado a Garmin"+(email?": "+email:""):"Sin conectar"}
 async function loadStatus(){
-try{const j=await api("/api/settings-status");setGarmin(!!j.connected,j.hint)}catch(e){setGarmin(false,null)}}
+try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint)}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
 if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus()]);startAuto();autoSync(true)}
@@ -522,7 +555,7 @@ $("btnReal").onclick=()=>sync("real");
 $("btnDemo").onclick=()=>sync("demo");
 $("btnIcs").onclick=ics;
 $("btnSave").onclick=save;
-$("btnOut").onclick=()=>{try{if(session)localStorage.removeItem("gc_cache_"+session.user.id)}catch(e){}$("sApiKey").value="";$("sGemini").value="";sb.auth.signOut()};
+$("btnOut").onclick=()=>{bearer=null;srvExp=0;rememberKey(null);try{if(session)localStorage.removeItem("gc_cache_"+session.user.id)}catch(e){}$("sApiKey").value="";$("sGemini").value="";$("sToken").value="";sb.auth.signOut()};
 $("chatForm").onsubmit=e=>{e.preventDefault();ask($("chatIn").value)};
 document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>ask(b.textContent));
 document.querySelectorAll(".fb").forEach(b=>b.onclick=()=>sendFb(b.dataset.fb));
