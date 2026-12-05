@@ -4,8 +4,10 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import secrets
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import Any, Dict, List, Literal, Optional
@@ -14,7 +16,7 @@ import requests
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import FastAPI, Header
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from supabase import create_client
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -36,17 +38,17 @@ def api_error_handler(request, exc):
 
 
 class SettingsIn(BaseModel):
-    garmin_api_key: Optional[str] = None
-    gemini_key: Optional[str] = None
+    garmin_api_key: Optional[str] = Field(None, max_length=512)
+    gemini_key: Optional[str] = Field(None, max_length=256)
 
 
 class SyncIn(BaseModel):
     action: Literal["demo", "real", "sync_metrics", "sync_and_plan"] = "sync_and_plan"
-    garmin_api_key: Optional[str] = None
-    sport: str = "Running"
-    goal: str = "Mejorar resistencia"
-    level: str = "Intermedio"
-    minutes: int = 60
+    garmin_api_key: Optional[str] = Field(None, max_length=512)
+    sport: str = Field("Running", max_length=40)
+    goal: str = Field("Mejorar resistencia", max_length=60)
+    level: str = Field("Intermedio", max_length=30)
+    minutes: int = Field(60, ge=15, le=120)
 
 
 class FeedbackIn(BaseModel):
@@ -120,9 +122,39 @@ def current_user(authorization):
         raise ApiError("Sesión no válida. Inicia sesión de nuevo.", 401)
     token = authorization[7:].strip()
     try:
-        return str(sb().auth.get_user(token).user.id)
+        user = sb().auth.get_user(token).user
+        uid, email = str(user.id), (getattr(user, "email", None) or "").lower()
     except Exception:
         raise ApiError("Sesión caducada. Inicia sesión de nuevo.", 401)
+    allowed = {e.strip().lower() for e in os.environ.get("ALLOWED_EMAILS", "").split(",") if e.strip()}
+    if allowed and email not in allowed:
+        raise ApiError("Tu cuenta no tiene acceso a esta app.", 403)
+    return uid
+
+
+_hits = {}
+
+
+def rate_limit(uid, bucket, limit, window=3600):
+    now = time.time()
+    q = _hits.setdefault((uid, bucket), deque())
+    while q and q[0] < now - window:
+        q.popleft()
+    if len(q) >= limit:
+        raise ApiError("Has hecho demasiadas peticiones seguidas. Inténtalo de nuevo en unos minutos.", 429)
+    q.append(now)
+
+
+def limit_per_hour(name, default):
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+SPORTS = {"Running", "Ciclismo", "Natación", "Fuerza", "Triatlón", "Senderismo"}
+GOALS = {"Mejorar resistencia", "Ganar velocidad", "Perder grasa", "Ganar fuerza", "Preparar competición", "Recuperación activa"}
+LEVELS = {"Principiante", "Intermedio", "Avanzado"}
 
 
 def now_iso():
@@ -536,6 +568,10 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         gemini_key = (body.gemini_key or "").strip()
         if not (api_key or gemini_key):
             raise ApiError("No hay nada que guardar.")
+        if api_key and (re.search(r"\s", api_key) or not 16 <= len(api_key) <= 512):
+            raise ApiError("La Clave API de Garmin no parece válida: no debe tener espacios y debe tener al menos 16 caracteres.")
+        if gemini_key and (re.search(r"\s", gemini_key) or not 20 <= len(gemini_key) <= 256):
+            raise ApiError("La API Key de Gemini no parece válida: no debe tener espacios y debe tener al menos 20 caracteres.")
         data = {"user_id": uid, "updated_at": now_iso()}
         if api_key:
             try:
@@ -573,7 +609,14 @@ def sync_and_plan(body: SyncIn, authorization: Optional[str] = Header(None)):
     try:
         uid = current_user(authorization)
         mode = "sync_and_plan" if body.action == "real" else body.action
-        return run_sync(uid, mode, body.sport, body.goal, body.level, body.minutes, body.garmin_api_key)
+        sport, goal, level = body.sport.strip(), body.goal.strip(), body.level.strip()
+        if sport not in SPORTS or goal not in GOALS or level not in LEVELS:
+            raise ApiError("Deporte, objetivo o nivel no válidos.")
+        if mode == "sync_metrics":
+            rate_limit(uid, "metrics", limit_per_hour("METRICS_RATE_PER_HOUR", 120))
+        else:
+            rate_limit(uid, "gemini", limit_per_hour("GEMINI_RATE_PER_HOUR", 30))
+        return run_sync(uid, mode, sport, goal, level, body.minutes, (body.garmin_api_key or "").strip() or None)
     except ApiError:
         raise
     except Exception as e:
@@ -629,8 +672,8 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
 
 
 class ChatIn(BaseModel):
-    message: str
-    history: List[Dict[str, Any]] = []
+    message: str = Field(..., max_length=4000)
+    history: List[Dict[str, Any]] = Field(default_factory=list, max_length=30)
 
 
 def last_record(uid):
@@ -711,6 +754,7 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         message = body.message.strip()
         if not message:
             raise ApiError("Escribe un mensaje.")
+        rate_limit(uid, "gemini", limit_per_hour("GEMINI_RATE_PER_HOUR", 30))
         profile = load_profile(uid)
         gemini_key = get_gemini_key(profile)
         prefs = (profile or {}).get("preferences") or {}

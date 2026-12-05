@@ -147,7 +147,7 @@ select.field option{background:#0B132B;color:#EAF0FF}
 </div>
 <div class="glass p-4 mt-3">
 <p class="text-sm font-semibold mb-2">Evolución 14 días</p>
-<div class="relative h-56"><canvas id="chart"></canvas></div>
+<div class="relative h-56 w-full min-w-0 overflow-hidden"><canvas id="chart" style="max-width:100%"></canvas></div>
 <p id="chartEmpty" class="hidden text-sm text-center py-8" style="color:var(--dim)">Sin datos todavía. Sincroniza o prueba el modo demo.</p>
 </div>
 <details class="glass p-4 mt-3">
@@ -167,7 +167,7 @@ select.field option{background:#0B132B;color:#EAF0FF}
 </div>
 <form id="chatForm" class="fixed inset-x-0 z-10 border-t border-white/10 bg-[#0B132B]/80 backdrop-blur-xl" style="bottom:calc(64px + env(safe-area-inset-bottom))">
 <div class="max-w-md mx-auto flex gap-2 p-3">
-<input id="chatIn" autocomplete="off" placeholder="Pregunta a tu coach..." class="field !rounded-full">
+<input id="chatIn" maxlength="1000" autocomplete="off" placeholder="Pregunta a tu coach..." class="field !rounded-full">
 <button id="chatSend" class="btn btn-grad !w-auto px-5">Enviar</button>
 </div>
 </form>
@@ -183,7 +183,7 @@ select.field option{background:#0B132B;color:#EAF0FF}
 <input id="sApiKey" type="password" data-eye autocomplete="off" placeholder="Pega aquí tu clave" class="field mt-1"></label>
 <p class="text-xs leading-relaxed" style="color:var(--dim)">Consíguela en la web de Garmin Connect (no en la app móvil): Configuración &gt; Clave API personal. Se sincroniza sola al abrir la app.</p>
 <label class="block lbl">API Key de Gemini (opcional)
-<input id="sGemini" type="password" data-eye autocomplete="off" placeholder="Vacía: se usa la del servidor" class="field mt-1"></label>
+<input id="sGemini" type="password" data-eye autocomplete="off" placeholder="Opcional" class="field mt-1"></label>
 <button id="btnSave" class="btn btn-grad">Guardar y Conectar Garmin</button>
 <p id="sMsg" class="text-sm text-center min-h-[1.25rem]"></p>
 </div>
@@ -222,8 +222,7 @@ select.field option{background:#0B132B;color:#EAF0FF}
 <script>
 const $=id=>document.getElementById(id);
 const TABS=["hoy","met","chat","set"];
-const LS_KEY="garmin_api_key";
-const getKey=()=>{try{return localStorage.getItem(LS_KEY)||""}catch(e){return ""}};
+let connected=false;
 let daily=[],live=null,lastSync=0,syncing=false,timer=null;
 const tried=new Set();
 let sb=null,session=null,cur=null,chart=null,history=[],chat=[],busy=false,prefs=null,updated=false;
@@ -279,8 +278,10 @@ $("helpFab").classList.toggle("hidden",!on);
 if(on){let t="hoy";try{t=sessionStorage.getItem("gc_tab")||"hoy"}catch(e){}show(TABS.includes(t)?t:"hoy");maybeTutorial()}}
 function say(el,msg,ok){el.textContent=msg;el.style.color=ok?"#6ee7b7":"#fca5a5"}
 async function auth(kind){
-const email=$("aEmail").value.trim(),password=$("aPass").value;
-if(!email||password.length<6)return say($("aMsg"),"Introduce email y contraseña (mín. 6).",false);
+const email=$("aEmail").value.trim().toLowerCase(),password=$("aPass").value;
+$("aEmail").value=email;
+if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))return say($("aMsg"),"Introduce un email válido.",false);
+if(password.length<6||password.length>128)return say($("aMsg"),"La contraseña debe tener entre 6 y 128 caracteres.",false);
 say($("aMsg"),"Un momento...",true);
 const {data,error}=kind==="in"?await sb.auth.signInWithPassword({email,password}):await sb.auth.signUp({email,password});
 if(error)return say($("aMsg"),error.message,false);
@@ -369,7 +370,7 @@ $("loader").classList.remove("hidden");
 $("loaderTxt").textContent=action==="demo"?"Generando rutina de ejemplo...":"Sincronizando con Garmin y creando tu rutina...";
 $("btnReal").disabled=$("btnDemo").disabled=true;
 try{
-const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action,garmin_api_key:action==="demo"?undefined:getKey(),sport:$("sport").value,goal:$("goal").value,level:$("level").value,minutes:parseInt($("minutes").value,10)})});
+const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action,...prefsBody()})});
 cur={id:j.id,metrics:j.metrics,workout:j.workout};
 updated=false;
 history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
@@ -417,8 +418,9 @@ if(busy){const d=document.createElement("div");d.className="bubble-a p-3.5 text-
 $("chips").classList.toggle("hidden",chat.length>0);
 window.scrollTo(0,document.body.scrollHeight)}
 async function ask(text){
-text=String(text||"").trim();
+text=String(text||"").trim().replace(/\s+/g," ");
 if(!text||busy)return;
+if(text.length>1000){text=text.slice(0,1000)}
 const prev=chat.slice(-12).map(m=>({role:m.role,content:m.content}));
 chat.push({role:"user",content:text});
 busy=true;$("chatSend").disabled=true;$("chatIn").value="";renderChat();
@@ -433,6 +435,12 @@ if(j.updated_preferences!=null){prefs=j.updated_preferences;msg.prefs=true;rende
 chat.push(msg);saveCache()
 }catch(e){chat.push({role:"assistant",content:"**Error:** "+e.message})}
 busy=false;$("chatSend").disabled=false;renderChat()}
+function pick(id){
+const el=$(id),v=String(el.value||"").trim();
+return [...el.options].some(o=>o.value===v||o.text===v)?v:el.options[el.selectedIndex].text.trim()}
+function prefsBody(){
+const m=parseInt($("minutes").value,10);
+return {sport:pick("sport"),goal:pick("goal"),level:pick("level"),minutes:Math.max(15,Math.min(120,Number.isFinite(m)?m:60))}}
 const hhmm=d=>d.toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"});
 function setStatus(txt,err){const el=$("syncStatus");el.textContent=txt;el.style.color=err?"#fca5a5":"var(--dim)"}
 const actKey=a=>a?((a.date||"")+"|"+(a.name||"")):"";
@@ -441,10 +449,10 @@ const last=history[0];
 if(!last||!last.metrics)return false;
 const lm=last.metrics;
 return lm.fecha!==m.fecha||actKey(m.activities&&m.activities[0])!==actKey(lm.activities&&lm.activities[0])}
-async function autoPlan(key){
+async function autoPlan(){
 setStatus("Datos nuevos: actualizando tu rutina...");
 try{
-const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_and_plan",garmin_api_key:key,sport:$("sport").value,goal:$("goal").value,level:$("level").value,minutes:parseInt($("minutes").value,10)})});
+const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_and_plan",...prefsBody()})});
 cur={id:j.id,metrics:j.metrics,workout:j.workout};updated=false;
 history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
 history=history.slice(0,14);live=j.metrics;upsertDaily(live);
@@ -453,16 +461,15 @@ setStatus("Rutina actualizada automáticamente · "+hhmm(new Date()))
 }catch(e){setStatus("No se pudo actualizar la rutina: "+e.message,true)}}
 async function autoSync(force){
 if(!session||syncing)return;
-const key=getKey();
-if(!key)return;
+if(!connected)return;
 if(!force&&Date.now()-lastSync<60000)return;
 syncing=true;setStatus("Sincronizando con Garmin...");
 try{
-const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_metrics",garmin_api_key:key})});
+const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_metrics"})});
 live=j.metrics;lastSync=Date.now();upsertDaily(live);mfmt(live);saveCache();
 setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Mostrando los últimos datos guardados.":"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning);
 const pk=live.fecha+"|"+actKey(live.activities&&live.activities[0]);
-if(needsPlan(live)&&!tried.has(pk)){tried.add(pk);await autoPlan(key)}
+if(needsPlan(live)&&!tried.has(pk)){tried.add(pk);await autoPlan()}
 }catch(e){setStatus("Garmin: "+e.message,true)}
 syncing=false}
 function startAuto(){
@@ -472,18 +479,21 @@ function stopAuto(){if(timer){clearInterval(timer);timer=null}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")autoSync(false)});
 async function save(){
 const key=$("sApiKey").value.trim(),gem=$("sGemini").value.trim();
+$("sApiKey").value=key;$("sGemini").value=gem;
 if(!key&&!gem)return say($("sMsg"),"Pega tu Clave API personal de Garmin Connect.",false);
-if(key){try{localStorage.setItem(LS_KEY,key)}catch(e){}}
+if(key&&(/\s/.test(key)||key.length<16||key.length>512))return say($("sMsg"),"La clave de Garmin no parece válida: sin espacios y de al menos 16 caracteres.",false);
+if(gem&&(/\s/.test(gem)||gem.length<20||gem.length>256))return say($("sMsg"),"La API Key de Gemini no parece válida: sin espacios y de al menos 20 caracteres.",false);
 say($("sMsg"),key?"Conectando con Garmin...":"Guardando...",true);
 $("btnSave").disabled=true;
 try{
 const j=await api("/api/save-settings",{method:"POST",body:JSON.stringify({garmin_api_key:key||undefined,gemini_key:gem||undefined})});
-if(gem)$("sGemini").value="";
-if(j.status==="connected"){setGarmin(true,j.hint);say($("sMsg"),"Conectado. Sincronizando datos...",true);lastSync=0;autoSync(true)}
+$("sApiKey").value="";$("sGemini").value="";
+if(j.status==="connected"){setGarmin(true,j.hint);say($("sMsg"),"Conectado. Las claves se guardan cifradas en el servidor.",true);lastSync=0;autoSync(true)}
 else say($("sMsg"),"Guardado cifrado.",true)
-}catch(e){if(key){try{localStorage.removeItem(LS_KEY)}catch(_){}setGarmin(false,null)}say($("sMsg"),e.message,false)}
+}catch(e){say($("sMsg"),e.message,false)}
 $("btnSave").disabled=false}
 function setGarmin(on,email){
+connected=!!on;
 $("gDot").className="inline-block h-2.5 w-2.5 rounded-full "+(on?"bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.8)]":"bg-slate-500");
 $("gTxt").textContent=on?"Conectado a Garmin"+(email?": "+email:""):"Sin conectar"}
 async function loadStatus(){
@@ -494,7 +504,6 @@ if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),l
 else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];prefs=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();
-$("sApiKey").value=getKey();
 $("today").textContent=new Date().toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});
 if("serviceWorker" in navigator){try{navigator.serviceWorker.register("/sw.js").catch(()=>{})}catch(e){}}
 try{
@@ -513,8 +522,7 @@ $("btnReal").onclick=()=>sync("real");
 $("btnDemo").onclick=()=>sync("demo");
 $("btnIcs").onclick=ics;
 $("btnSave").onclick=save;
-$("btnOut").onclick=()=>{try{localStorage.removeItem(LS_KEY);if(session)localStorage.removeItem("gc_cache_"+session.user.id)}catch(e){}$("sApiKey").value="";sb.auth.signOut()};
-$("sApiKey").addEventListener("input",e=>{try{localStorage.setItem(LS_KEY,e.target.value.trim())}catch(_){}});
+$("btnOut").onclick=()=>{try{if(session)localStorage.removeItem("gc_cache_"+session.user.id)}catch(e){}$("sApiKey").value="";$("sGemini").value="";sb.auth.signOut()};
 $("chatForm").onsubmit=e=>{e.preventDefault();ask($("chatIn").value)};
 document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>ask(b.textContent));
 document.querySelectorAll(".fb").forEach(b=>b.onclick=()=>sendFb(b.dataset.fb));
