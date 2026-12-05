@@ -185,9 +185,22 @@ def safe(fn):
         return None
 
 
-API_BASE = "https://personal.connectapi.garmin.com"
+API_BASE = os.environ.get("GARMIN_API_BASE", "https://personal.connectapi.garmin.com").rstrip("/")
 TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
+USER_AGENT = os.environ.get("GARMIN_USER_AGENT", "curl/8.5.0 (GarminCoachIA)")
 _tokens = {}
+
+
+def log_garmin(method, url, status, text):
+    print("[garmin] " + method + " " + url + " -> " + str(status) + " | " + (text or "")[:2000].replace("\n", " "), flush=True)
+
+
+def token_via_requests(api_key):
+    return requests.post(
+        API_BASE + TOKEN_PATH,
+        headers={"Authorization": "ApiKey " + api_key, "Accept": "*/*", "User-Agent": USER_AGENT},
+        timeout=20,
+    )
 
 
 def garmin_token(api_key, force=False):
@@ -195,31 +208,54 @@ def garmin_token(api_key, force=False):
     hit = _tokens.get(cache_key)
     if hit and not force and hit[1] > time.time():
         return hit[0]
-    try:
-        r = requests.post(API_BASE + TOKEN_PATH, headers={"Authorization": "ApiKey " + api_key}, timeout=20)
-    except requests.RequestException as e:
-        raise ApiError("No se pudo contactar con Garmin: " + str(e))
+    url = API_BASE + TOKEN_PATH
+    senders = [token_via_requests] * 3
+    r = None
+    for i, send in enumerate(senders):
+        try:
+            r = send(api_key)
+        except Exception as e:
+            print("[garmin] POST " + url + " -> error de red: " + str(e), flush=True)
+            r = None
+            time.sleep(1 + i)
+            continue
+        if r.status_code == 200:
+            break
+        log_garmin("POST", url, r.status_code, r.text)
+        if r.status_code < 500 and r.status_code != 429:
+            break
+        time.sleep(1 + i)
+    if r is None:
+        raise ApiError("No se pudo contactar con Garmin. Revisa los Logs de Render.")
     if r.status_code in (400, 401, 403):
         raise ApiError("Clave API de Garmin no válida o revocada. Genera otra en Garmin Connect (web) > Configuración > Clave API personal.")
     if r.status_code == 429:
         raise ApiError("Garmin ha limitado las peticiones. Espera unos minutos e inténtalo de nuevo.")
-    if not r.ok:
-        raise ApiError("Garmin respondió con el error " + str(r.status_code) + " al validar la clave.")
+    if r.status_code != 200:
+        raise ApiError("Garmin respondió con el error " + str(r.status_code) + " al validar la clave: " + (r.text or "sin detalle")[:200].strip())
     token = r.text.strip().strip('"')
     if not token:
+        log_garmin("POST", url, r.status_code, "(respuesta vacía)")
         raise ApiError("Garmin no devolvió ningún token de acceso.")
     _tokens[cache_key] = (token, time.time() + 20 * 3600)
     return token
 
 
 def garmin_get(api_key, path, params=None):
+    url = API_BASE + path
     r = None
     for attempt in (0, 1):
         token = garmin_token(api_key, force=attempt == 1)
-        r = requests.get(API_BASE + path, headers={"Authorization": "Bearer " + token}, params=params, timeout=25)
+        r = requests.get(
+            url, params=params, timeout=25,
+            headers={"Authorization": "Bearer " + token, "Accept": "application/json", "User-Agent": USER_AGENT},
+        )
         if r.status_code == 401 and attempt == 0:
+            log_garmin("GET", r.url, r.status_code, r.text)
             continue
         break
+    if r.status_code != 200:
+        log_garmin("GET", r.url, r.status_code, r.text)
     if r.status_code == 429:
         raise ApiError("Garmin ha limitado las peticiones. Espera unos minutos e inténtalo de nuevo.")
     if r.status_code in (401, 403):
@@ -229,6 +265,16 @@ def garmin_get(api_key, path, params=None):
     if not r.ok:
         raise RuntimeError("HTTP " + str(r.status_code))
     return r.json()
+
+
+def validate_garmin_key(api_key):
+    garmin_token(api_key, force=True)
+    try:
+        garmin_get(api_key, "/activitylist-service/activities/search/activities", {"start": 0, "limit": 1})
+    except ApiError:
+        raise
+    except Exception as e:
+        print("[garmin] consulta de validación sin datos útiles: " + str(e), flush=True)
 
 
 def find_key(obj, names):
@@ -575,7 +621,7 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         data = {"user_id": uid, "updated_at": now_iso()}
         if api_key:
             try:
-                garmin_token(api_key, force=True)
+                validate_garmin_key(api_key)
             except ApiError as e:
                 return JSONResponse({"error": "No se pudo conectar a Garmin: " + e.message}, status_code=400)
             data["garmin_api_key_enc"] = enc(api_key)
