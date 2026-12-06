@@ -1416,7 +1416,7 @@ def get_preferences(authorization: Optional[str] = Header(None)):
 
 
 ICON_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0B132B"/>'
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#000000"/>'
     '<circle cx="256" cy="256" r="150" fill="none" stroke="#1b2748" stroke-width="40"/>'
     '<path d="M256 106a150 150 0 1 1-138 208" fill="none" stroke="#38BDF8" stroke-width="40" stroke-linecap="round"/>'
     '<path d="M196 262l44 44 84-98" fill="none" stroke="#818CF8" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -1452,8 +1452,8 @@ def manifest():
             "scope": "/",
             "display": "standalone",
             "orientation": "portrait",
-            "theme_color": "#0B132B",
-            "background_color": "#0B132B",
+            "theme_color": "#000000",
+            "background_color": "#000000",
             "icons": [
                 {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
                 {"src": "/icon.svg", "sizes": "512x512", "type": "image/svg+xml", "purpose": "maskable"},
