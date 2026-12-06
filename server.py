@@ -422,6 +422,7 @@ def get_activities(key):
             continue
         distance, duration, hr = a.get("distance"), a.get("duration"), a.get("averageHR")
         result.append({
+            "id": str(a.get("activityId")) if a.get("activityId") is not None else None,
             "name": a.get("activityName"),
             "type": (a.get("activityType") or {}).get("typeKey") if isinstance(a.get("activityType"), dict) else a.get("activityType"),
             "date": a.get("startTimeLocal") or a.get("startTimeGMT"),
@@ -973,12 +974,78 @@ def sanitize_plan(plan):
     return {"title": str(plan.get("title") or "Plan de entrenamiento")[:80], "weeks": weeks}
 
 
+ACT_PATH = "/activitylist-service/activities/search/activities"
+
+
+def num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def raw_activities(key, limit=10):
+    data = garmin_get(key, ACT_PATH, {"start": 0, "limit": limit})
+    items = data if isinstance(data, list) else (find_key(data, ["activities", "activityList"]) or [])
+    return [a for a in items if isinstance(a, dict)]
+
+
+def build_actual(key, a):
+    distance, duration = num(a.get("distance")), num(a.get("duration"))
+    km = distance / 1000 if distance else None
+    pace = (duration / 60) / km if km and duration else None
+    avg_hr, max_hr, cal = num(a.get("averageHR")), num(a.get("maxHR")), num(a.get("calories"))
+    load = num(a.get("activityTrainingLoad"))
+    aid = a.get("activityId")
+    actual = {
+        "source": "garmin",
+        "activity_id": str(aid) if aid is not None else None,
+        "name": a.get("activityName"),
+        "date": a.get("startTimeLocal") or a.get("startTimeGMT"),
+        "distance_km": round(km, 2) if km else None,
+        "duration_min": round(duration / 60, 1) if duration else None,
+        "pace_min_km": round(pace, 2) if pace else None,
+        "avg_hr": round(avg_hr) if avg_hr else None,
+        "max_hr": round(max_hr) if max_hr else None,
+        "calories": round(cal) if cal else None,
+        "load": round(load, 1) if load else None,
+    }
+    if aid is not None:
+        zones = safe(lambda: garmin_get(key, "/activity-service/activity/" + str(aid) + "/hrTimeInZones"))
+        if isinstance(zones, list):
+            ordered = sorted([z for z in zones if isinstance(z, dict)], key=lambda z: z.get("zoneNumber") or 0)
+            values = [round((num(z.get("secsInZone")) or 0) / 60, 1) for z in ordered][:5]
+            if values and any(values):
+                actual["zones_min"] = values
+        splits = safe(lambda: garmin_get(key, "/activity-service/activity/" + str(aid) + "/splits"))
+        laps = find_key(splits, ["lapDTOs"]) if splits else None
+        if isinstance(laps, list):
+            out = []
+            for i, lap in enumerate(laps[:60]):
+                if not isinstance(lap, dict):
+                    continue
+                speed, hr = num(lap.get("averageSpeed")), num(lap.get("averageHR"))
+                out.append({"n": i + 1, "pace": round(1000 / 60 / speed, 2) if speed else None, "hr": round(hr) if hr else None})
+            if out and any(x["pace"] or x["hr"] for x in out):
+                actual["laps"] = out
+    return actual
+
+
+def logs_text(uid):
+    rows = safe(lambda: sb().table("session_logs").select("week_idx,day_idx,planned,actual,completed_at").eq("user_id", uid).order("completed_at", desc=True).limit(12).execute().data) or []
+    lines = []
+    for r in rows:
+        p, a = r.get("planned") or {}, r.get("actual") or {}
+        lines.append(
+            "Semana " + str(r["week_idx"] + 1) + " " + str(p.get("day", "")) + ": plan " + str(p.get("session", "")) + " " + str(p.get("duration_min") or "?") + " min " + str(p.get("intensity", ""))
+            + " -> real " + str(a.get("distance_km") or "?") + " km, " + str(a.get("duration_min") or "?") + " min, ritmo " + str(a.get("pace_min_km") or "?") + " min/km, FC media " + str(a.get("avg_hr") or "?") + ", FC máx " + str(a.get("max_hr") or "?")
+        )
+    return "\n".join(reversed(lines))
+
+
 def load_plan(uid):
     rows = sb().table("training_plans").select("title,plan,updated_at").eq("user_id", uid).limit(1).execute().data
     return rows[0] if rows else None
 
 
-def chat_prompt(message, turns, record, prefs, plan=None):
+def chat_prompt(message, turns, record, prefs, plan=None, logs=""):
     transcript = []
     for t in turns[-12:]:
         role = "Atleta" if t.get("role") == "user" else "Coach"
@@ -1004,6 +1071,7 @@ def chat_prompt(message, turns, record, prefs, plan=None):
         "ÚLTIMAS MÉTRICAS DE GARMIN" + (" (DEMOSTRACIÓN)" if (metrics or {}).get("demo") else "") + ":\n"
         + (json.dumps(metrics, ensure_ascii=False) if metrics else "Sin métricas todavía.") + "\n\n"
         "PLAN DE ENTRENAMIENTO ACTUAL (JSON):\n" + (json.dumps(plan, ensure_ascii=False) if plan else "Todavía no hay plan.") + "\n\n"
+        "SESIONES COMPLETADAS (plan vs real de Garmin; tenlas en cuenta para ajustar las semanas siguientes, mantén intactas las ya completadas y conserva la estructura de semanas y días):\n" + (logs or "Ninguna todavía.") + "\n\n"
         "RUTINA DE HOY ACTUAL:\n" + (((record or {}).get("workout_md")) or "Todavía no hay rutina.") + "\n"
         "Sensación registrada: " + str(((record or {}).get("feedback")) or "sin valorar") + "\n\n"
         "CONVERSACIÓN:\n" + "\n".join(transcript) + "\nAtleta: " + message
@@ -1054,7 +1122,7 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         prefs = (profile or {}).get("preferences") or {}
         record = last_record(uid)
         current_plan = safe(lambda: (load_plan(uid) or {}).get("plan"))
-        text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan), json_mode=True)
+        text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid)), json_mode=True)
         result = parse_chat_json(text)
         if result["updated_workout"] and record:
             sb().table("workout_history").update({"workout_md": result["updated_workout"]}).eq("id", record["id"]).eq("user_id", uid).execute()
@@ -1089,11 +1157,79 @@ def get_plan(authorization: Optional[str] = Header(None)):
         return JSONResponse({"error": str(e)}, status_code=400)
 
 
+class CompleteIn(BaseModel):
+    week: int = Field(..., ge=0, le=11)
+    day: int = Field(..., ge=0, le=6)
+    activity_id: Optional[str] = Field(None, max_length=40)
+    elapsed_min: Optional[float] = Field(None, ge=0, le=1000)
+    garmin_api_key: Optional[str] = Field(None, max_length=512)
+    garmin_bearer_token: Optional[str] = Field(None, max_length=20000)
+    garmin_token_expires_at: Optional[float] = None
+
+
+@app.post("/api/session/complete")
+def complete_session(body: CompleteIn, authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        rate_limit(uid, "metrics", limit_per_hour("METRICS_RATE_PER_HOUR", 120))
+        row = load_plan(uid)
+        plan = (row or {}).get("plan") or {}
+        try:
+            planned = plan["weeks"][body.week]["days"][body.day]
+        except Exception:
+            raise ApiError("Esa sesión ya no existe en tu plan.", 404)
+        actual, failure = None, None
+        try:
+            profile = load_profile(uid)
+            key = resolve_api_key(profile, (body.garmin_api_key or "").strip() or None, body.garmin_bearer_token, body.garmin_token_expires_at)
+            today = datetime.date.today().isoformat()
+            items = raw_activities(key, 10)
+            chosen = None
+            if body.activity_id:
+                chosen = next((a for a in items if str(a.get("activityId")) == body.activity_id), None)
+            else:
+                chosen = next((a for a in items if str(a.get("startTimeLocal") or a.get("startTimeGMT") or "").startswith(today)), None)
+            if chosen:
+                actual = build_actual(key, chosen)
+            else:
+                failure = "No hay ninguna actividad de hoy en Garmin. Sincroniza tu reloj con Garmin Connect e inténtalo de nuevo."
+        except ApiError as e:
+            failure = e.message
+        if actual is None:
+            if body.elapsed_min:
+                actual = {"source": "manual", "duration_min": round(body.elapsed_min, 1), "date": datetime.datetime.now().isoformat(timespec="seconds")}
+            else:
+                raise ApiError(failure or "No se pudo obtener la actividad de Garmin.")
+        record = {
+            "user_id": uid, "week_idx": body.week, "day_idx": body.day, "status": "completed",
+            "planned": planned, "actual": actual, "activity_id": actual.get("activity_id"), "completed_at": now_iso(),
+        }
+        saved = sb().table("session_logs").upsert(record, on_conflict="user_id,week_idx,day_idx").execute().data
+        return {"log": saved[0] if saved else record, "warning": failure if actual.get("source") == "manual" else None}
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.delete("/api/session/{week}/{day}")
+def undo_session(week: int, day: int, authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        sb().table("session_logs").delete().eq("user_id", uid).eq("week_idx", week).eq("day_idx", day).execute()
+        return {"ok": True}
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
 @app.delete("/api/plan")
 def clear_plan(authorization: Optional[str] = Header(None)):
     try:
         uid = current_user(authorization)
         sb().table("training_plans").delete().eq("user_id", uid).execute()
+        sb().table("session_logs").delete().eq("user_id", uid).execute()
         return {"ok": True}
     except ApiError:
         raise

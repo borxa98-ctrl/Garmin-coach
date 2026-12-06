@@ -150,6 +150,11 @@ select.field option{background:#0B132B;color:#EAF0FF}
 <div class="relative h-56 w-full min-w-0 overflow-hidden"><canvas id="chart" style="max-width:100%"></canvas></div>
 <p id="chartEmpty" class="hidden text-sm text-center py-8" style="color:var(--dim)">Sin datos todavía. Sincroniza o prueba el modo demo.</p>
 </div>
+<div class="glass p-4 mt-3">
+<p class="text-sm font-semibold mb-2">Sesiones completadas</p>
+<div class="relative h-48 w-full min-w-0 overflow-hidden"><canvas id="sessChart" style="max-width:100%"></canvas></div>
+<p id="sessEmpty" class="hidden text-sm text-center py-6" style="color:var(--dim)">Completa sesiones desde la pestaña Plan para ver aquí su duración y pulso medio.</p>
+</div>
 <details class="glass p-4 mt-3">
 <summary class="font-semibold cursor-pointer">Historial de rutinas</summary>
 <div id="hist" class="mt-3 space-y-2"></div>
@@ -159,6 +164,7 @@ select.field option{background:#0B132B;color:#EAF0FF}
 <section id="tab-plan" class="hidden">
 <h2 class="text-[28px] font-light mb-1">Plan</h2>
 <p id="planSub" class="text-sm mb-4" style="color:var(--dim)"></p>
+<div id="planSum" class="glass p-4 mb-3 hidden"><div class="flex justify-between items-center mb-2"><p class="text-sm font-semibold">Progreso semanal (min)</p><span id="planPct" class="text-xs" style="color:var(--dim)"></span></div><div class="relative h-36 w-full min-w-0 overflow-hidden"><canvas id="planChart" style="max-width:100%"></canvas></div></div>
 <div id="planBody" class="space-y-3"></div>
 <div id="planActs" class="grid grid-cols-2 gap-2 mt-4 hidden"><button id="planAsk" class="btn btn-ghost !text-slate-200 text-sm">Pedir actualización al Coach IA</button><button id="planClear" class="btn btn-ghost !text-slate-300 text-sm">Limpiar tabla</button></div>
 <div class="h-20"></div>
@@ -332,6 +338,7 @@ const g=k=>days.map(d=>{const v=byDay.get(d)[k];return v==null?null:v});
 const ds=(label,k,color)=>({label,data:g(k),borderColor:color,backgroundColor:color,tension:.4,spanGaps:true,pointRadius:3,borderWidth:2});
 chart=new Chart($("chart"),{type:"line",data:{labels:days.map(d=>d.slice(5)),datasets:[ds("VFC","hrv","#38BDF8"),ds("RHR","resting_hr","#f0abfc"),ds("Body Battery","body_battery","#818CF8")]},
 options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#cbd5e1",boxWidth:10}}},scales:{x:{ticks:{color:"#93A1C4"},grid:{color:"rgba(255,255,255,.06)"}},y:{ticks:{color:"#93A1C4"},grid:{color:"rgba(255,255,255,.06)"}}}}})}
+sessionChart();
 const box=$("hist");box.innerHTML="";
 if(!history.length)box.innerHTML='<p class="text-sm" style="color:var(--dim)">Aún no hay rutinas.</p>';
 for(const h of history){
@@ -343,26 +350,133 @@ function renderPrefs(){
 const n=prefs&&prefs.notas;
 $("prefs").textContent=n?n:"Aún no hay preferencias. Cuéntale a tu coach tus lesiones, horarios o material."}
 const TYPE_COL={Rodaje:"#38bdf8",Series:"#f472b6",Tempo:"#fbbf24",Largo:"#818cf8",Fuerza:"#34d399",Descanso:"#64748b"};
+let logs={},openKey=null,openWeeks=new Set([0]),planCharts=[],tmr=null,tmrInt=null,busyKey=null;
+try{tmr=JSON.parse(localStorage.getItem("gc_tmr")||"null")}catch(e){}
+const GRID={ticks:{color:"#93A1C4"},grid:{color:"rgba(255,255,255,.06)"}};
+const fmtPace=p=>{if(!p)return"--";const m=Math.floor(p),s=Math.round((p-m)*60);return m+":"+String(s===60?59:s).padStart(2,"0")+"/km"};
+const fmtClock=ms=>{const t=Math.floor(ms/1000),h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60;return(h?h+":":"")+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")};
+function mkChart(id,cfg){const el=$(id);if(!el||!window.Chart)return;cfg.options=Object.assign({responsive:true,maintainAspectRatio:false},cfg.options||{});planCharts.push(new Chart(el,cfg))}
+function killCharts(){planCharts.forEach(c=>{try{c.destroy()}catch(e){}});planCharts=[]}
+const kOf=(w,d)=>w+"-"+d;
+function statBox(l,v){return v==null||v===""?"":'<div class="rounded-xl bg-white/5 border border-white/10 p-2 text-center min-w-0"><div class="text-[10px] uppercase tracking-wide" style="color:var(--dim)">'+l+'</div><div class="text-sm font-semibold break-words">'+v+'</div></div>'}
+function detailHtml(w,d,day,log){
+const k=kOf(w,d),a=log&&log.actual||{},run=tmr&&tmr.k===k;
+let s='<div class="pdet mt-2 mb-1 rounded-2xl bg-white/5 border border-white/10 p-3 space-y-3" data-k="'+k+'">';
+s+='<div class="text-xs leading-relaxed" style="color:var(--dim)">Objetivo: <span class="text-slate-200">'+esc(day.session||day.type||"")+'</span>'+(day.intensity?' · <span style="color:#7dd3fc">'+esc(day.intensity)+'</span>':"")+(day.duration_min?" · "+day.duration_min+" min":"")+'</div>';
+if(log){
+const pm=day.duration_min,rm=a.duration_min,pct=pm&&rm?Math.round(rm/pm*100):null;
+s+='<div class="grid grid-cols-3 gap-2">'+statBox("Distancia",a.distance_km!=null?a.distance_km+" km":null)+statBox("Duración",rm!=null?rm+" min":null)+statBox("Ritmo",a.pace_min_km?fmtPace(a.pace_min_km):null)+statBox("FC media",a.avg_hr?a.avg_hr+" ppm":null)+statBox("FC máx",a.max_hr?a.max_hr+" ppm":null)+statBox("Calorías",a.calories?a.calories+" kcal":null)+statBox("Carga",a.load)+'</div>';
+if(pct!=null)s+='<div><div class="flex justify-between text-xs mb-1"><span style="color:var(--dim)">Cumplimiento del objetivo</span><span class="font-semibold">'+pct+'%</span></div><div class="h-2 rounded-full bg-white/10 overflow-hidden"><div class="h-2 rounded-full" style="width:'+Math.min(100,pct)+'%;background:linear-gradient(90deg,#38bdf8,#818cf8)"></div></div></div>';
+if(pm||rm)s+='<div><p class="text-xs mb-1" style="color:var(--dim)">Planificado vs Real (min)</p><div class="relative h-28 w-full min-w-0 overflow-hidden"><canvas id="cmp-'+k+'"></canvas></div></div>';
+if(a.zones_min)s+='<div><p class="text-xs mb-1" style="color:var(--dim)">Tiempo por zonas de pulso (min)</p><div class="relative h-32 w-full min-w-0 overflow-hidden"><canvas id="zn-'+k+'"></canvas></div></div>';
+if(a.laps)s+='<div><p class="text-xs mb-1" style="color:var(--dim)">Ritmo y pulso por vuelta</p><div class="relative h-36 w-full min-w-0 overflow-hidden"><canvas id="lp-'+k+'"></canvas></div></div>';
+if(a.source==="manual")s+='<p class="text-xs" style="color:var(--dim)">Registrada con el cronómetro (sin datos de Garmin).</p>'}
+s+='<div class="grid grid-cols-1 gap-2">';
+if(run)s+='<div class="text-center text-2xl font-light" data-clock="1">'+fmtClock(Date.now()-tmr.start)+'</div><button class="btn btn-grad text-sm" data-act="stop" data-k="'+k+'">Terminar y registrar</button>';
+else s+='<button class="btn btn-ghost !text-slate-200 text-sm" data-act="start" data-k="'+k+'">Empezar entrenamiento</button>';
+s+='<button class="btn btn-grad text-sm" data-act="sync" data-k="'+k+'"'+(busyKey===k?" disabled":"")+'>'+(busyKey===k?"Sincronizando...":(log?"Volver a sincronizar con Garmin":"Sincronizar y Completar con Garmin"))+'</button>';
+if(log)s+='<button class="text-xs underline" style="color:var(--dim)" data-act="undo" data-k="'+k+'">Marcar como pendiente</button>';
+return s+'</div></div>'}
+function drawDetail(k){
+const log=logs[k];if(!log)return;const a=log.actual||{},pm=(log.planned||{}).duration_min;
+const base={plugins:{legend:{display:false}},scales:{x:GRID,y:Object.assign({beginAtZero:true},GRID)}};
+if(pm||a.duration_min)mkChart("cmp-"+k,{type:"bar",data:{labels:["Planificado","Real"],datasets:[{data:[pm||0,a.duration_min||0],backgroundColor:["rgba(129,140,248,.6)","#38bdf8"],borderRadius:6}]},options:Object.assign({},base,{indexAxis:"y"})});
+if(a.zones_min)mkChart("zn-"+k,{type:"bar",data:{labels:["Z1","Z2","Z3","Z4","Z5"].slice(0,a.zones_min.length),datasets:[{data:a.zones_min,backgroundColor:["#64748b","#38bdf8","#34d399","#fbbf24","#f472b6"],borderRadius:6}]},options:base});
+if(a.laps)mkChart("lp-"+k,{type:"line",data:{labels:a.laps.map(l=>l.n),datasets:[{label:"Ritmo (min/km)",data:a.laps.map(l=>l.pace),borderColor:"#38bdf8",backgroundColor:"#38bdf8",tension:.35,spanGaps:true,pointRadius:2,borderWidth:2,yAxisID:"y"},{label:"FC (ppm)",data:a.laps.map(l=>l.hr),borderColor:"#f472b6",backgroundColor:"#f472b6",tension:.35,spanGaps:true,pointRadius:2,borderWidth:2,yAxisID:"y2"}]},options:{plugins:{legend:{labels:{color:"#cbd5e1",boxWidth:10}}},scales:{x:GRID,y:Object.assign({reverse:true},GRID),y2:{position:"right",ticks:{color:"#f9a8d4"},grid:{drawOnChartArea:false}}}}})}
+function drawSummary(){
+const ws=plan.weeks.map((w,i)=>{
+let pl=0,dn=0;
+w.days.forEach((d,j)=>{pl+=d.duration_min||0;const l=logs[kOf(i,j)];if(l)dn+=(l.actual&&l.actual.duration_min)||0});
+return{l:(w.label||("S"+(i+1))).replace(/semana\s*/i,"S"),pl,dn}});
+const tp=ws.reduce((a,x)=>a+x.pl,0),td=ws.reduce((a,x)=>a+x.dn,0);
+$("planSum").classList.remove("hidden");
+$("planPct").textContent=tp?Math.round(td/tp*100)+"% completado":"";
+mkChart("planChart",{type:"bar",data:{labels:ws.map(x=>x.l),datasets:[{label:"Planificado",data:ws.map(x=>x.pl),backgroundColor:"rgba(129,140,248,.45)",borderRadius:5},{label:"Completado",data:ws.map(x=>Math.round(x.dn)),backgroundColor:"#38bdf8",borderRadius:5}]},options:{plugins:{legend:{labels:{color:"#cbd5e1",boxWidth:10}}},scales:{x:GRID,y:Object.assign({beginAtZero:true},GRID)}}})}
 function renderPlan(){
 const box=$("planBody");
-$("planActs").classList.toggle("hidden",!(plan&&plan.weeks&&plan.weeks.length));
-if(!plan||!plan.weeks||!plan.weeks.length){$("planSub").textContent="";box.innerHTML='<div class="glass p-5 text-sm leading-relaxed" style="color:var(--dim)">Aún no tienes un plan. Pídele a tu Coach IA en el chat, por ejemplo: <span class="text-slate-200">"prepárame la tabla semanal para el medio maratón"</span>.</div>';return}
+killCharts();
+const has=!!(plan&&plan.weeks&&plan.weeks.length);
+$("planActs").classList.toggle("hidden",!has);
+$("planSum").classList.add("hidden");
+if(!has){$("planSub").textContent="";box.innerHTML='<div class="glass p-5 text-sm leading-relaxed" style="color:var(--dim)">Aún no tienes un plan. Pídele a tu Coach IA en el chat, por ejemplo: <span class="text-slate-200">"prepárame la tabla semanal para el medio maratón"</span>.</div>';return}
 $("planSub").textContent=(plan.title||"Plan de entrenamiento")+(planAt?" · actualizado "+new Date(planAt).toLocaleDateString("es-ES",{day:"numeric",month:"short"}):"");
 box.innerHTML=plan.weeks.map((w,i)=>{
 const total=w.days.reduce((a,d)=>a+(d.duration_min||0),0);
-const rows=w.days.map(d=>{
-const c=TYPE_COL[d.type]||"#94a3b8";
-return '<div class="grid gap-2 py-2.5 border-t border-white/10 items-start" style="grid-template-columns:3.2rem minmax(0,1fr) auto">'
+const done=w.days.filter((d,j)=>logs[kOf(i,j)]).length;
+const rows=w.days.map((d,j)=>{
+const k=kOf(i,j),log=logs[k],c=TYPE_COL[d.type]||"#94a3b8",isOpen=openKey===k;
+return '<div class="border-t border-white/10"><div class="prow grid gap-2 py-2.5 items-start cursor-pointer" data-k="'+k+'" style="grid-template-columns:3.2rem minmax(0,1fr) auto">'
 +'<div class="text-xs font-semibold" style="color:var(--dim)">'+esc((d.day||"").slice(0,3))+'</div>'
 +'<div class="min-w-0"><div class="text-sm font-medium break-words"><span class="inline-block h-2 w-2 rounded-full mr-1.5" style="background:'+c+'"></span>'+esc(d.session||d.type||"")+'</div>'
 +(d.intensity?'<div class="text-xs mt-0.5" style="color:#7dd3fc">'+esc(d.intensity)+'</div>':'')
 +(d.notes?'<div class="text-xs mt-0.5 break-words" style="color:var(--dim)">'+esc(d.notes)+'</div>':'')+'</div>'
-+'<div class="text-xs font-semibold whitespace-nowrap text-right">'+(d.duration_min?d.duration_min+" min":"—")+'</div></div>'}).join("");
-return '<details class="glass px-4 py-3"'+(i===0?" open":"")+'><summary class="flex justify-between items-center cursor-pointer"><span class="font-semibold">'+esc(w.label||("Semana "+(i+1)))+'</span><span class="text-xs" style="color:var(--dim)">'+(total?Math.round(total/60*10)/10+" h":"")+'</span></summary><div class="mt-2">'+rows+'</div></details>'}).join("")}
++'<div class="text-xs font-semibold whitespace-nowrap text-right">'+(log?'<span class="inline-flex items-center justify-center h-5 w-5 rounded-full" style="background:rgba(52,211,153,.2);color:#6ee7b7" title="Completado">&#10003;</span>':(d.duration_min?d.duration_min+" min":"—"))+'</div></div>'
++(isOpen?detailHtml(i,j,d,log):"")+'</div>'}).join("");
+const op=openWeeks.has(i)||(openKey&&openKey.split("-")[0]==String(i));
+return '<details class="glass px-4 py-3" data-w="'+i+'"'+(op?" open":"")+'><summary class="flex justify-between items-center cursor-pointer"><span class="font-semibold">'+esc(w.label||("Semana "+(i+1)))+'</span><span class="text-xs" style="color:var(--dim)">'+done+"/"+w.days.length+" · "+(total?Math.round(total/60*10)/10+" h":"")+'</span></summary><div class="mt-2">'+rows+'</div></details>'}).join("");
+drawSummary();
+if(openKey)drawDetail(openKey);
+startClock()}
+function startClock(){
+if(tmrInt){clearInterval(tmrInt);tmrInt=null}
+if(!tmr)return;
+tmrInt=setInterval(()=>{const el=document.querySelector("[data-clock]");if(el&&tmr)el.textContent=fmtClock(Date.now()-tmr.start)},1000)}
+async function completeSession(k,elapsed){
+const [w,d]=k.split("-").map(Number);
+busyKey=k;renderPlan();
+try{
+await ensureBearer();
+const j=await api("/api/session/complete",{method:"POST",body:JSON.stringify({week:w,day:d,elapsed_min:elapsed||undefined,...tokenBody()})});
+logs[k]=j.log;saveCache();
+if(j.warning)setStatus("Sesión registrada con el cronómetro: "+j.warning,true);else setStatus("Sesión completada con datos de Garmin · "+hhmm(new Date()))
+}catch(e){alert(e.message)}
+busyKey=null;renderPlan();if($("tab-met")&&!$("tab-met").classList.contains("hidden"))renderMetrics()}
+function wireInitPlan(){
+const box=$("planBody");
+box.addEventListener("toggle",e=>{const dt=e.target;if(dt&&dt.dataset&&dt.dataset.w!=null){const w=Number(dt.dataset.w);dt.open?openWeeks.add(w):openWeeks.delete(w)}},true);
+box.addEventListener("click",async e=>{
+const act=e.target.closest("[data-act]");
+if(act){
+const k=act.dataset.k,a=act.dataset.act;
+if(a==="start"){tmr={k,start:Date.now()};try{localStorage.setItem("gc_tmr",JSON.stringify(tmr))}catch(_){}renderPlan()}
+else if(a==="stop"){const min=Math.max(1,Math.round((Date.now()-tmr.start)/60000));tmr=null;try{localStorage.removeItem("gc_tmr")}catch(_){}await completeSession(k,min)}
+else if(a==="sync")await completeSession(k,null);
+else if(a==="undo"){const [w,d]=k.split("-");try{await api("/api/session/"+w+"/"+d,{method:"DELETE"});delete logs[k];saveCache();renderPlan()}catch(er){alert(er.message)}}
+return}
+const row=e.target.closest(".prow");
+if(row){openKey=openKey===row.dataset.k?null:row.dataset.k;renderPlan()}})}
+function sessionChart(){
+const el=$("sessChart");if(!el)return;
+if(window.__sess){window.__sess.destroy();window.__sess=null}
+const rows=Object.values(logs).filter(l=>l.actual).sort((a,b)=>String(a.completed_at).localeCompare(String(b.completed_at))).slice(-12);
+$("sessEmpty").classList.toggle("hidden",rows.length>0);
+el.parentElement.classList.toggle("hidden",rows.length===0);
+if(!rows.length||!window.Chart)return;
+window.__sess=new Chart(el,{data:{labels:rows.map(l=>String(l.completed_at).slice(5,10)),datasets:[{type:"bar",label:"Duración (min)",data:rows.map(l=>l.actual.duration_min||0),backgroundColor:"#38bdf8",borderRadius:5,yAxisID:"y"},{type:"line",label:"FC media",data:rows.map(l=>l.actual.avg_hr||null),borderColor:"#f472b6",backgroundColor:"#f472b6",tension:.35,spanGaps:true,pointRadius:3,borderWidth:2,yAxisID:"y2"}]},
+options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#cbd5e1",boxWidth:10}}},scales:{x:GRID,y:Object.assign({beginAtZero:true},GRID),y2:{position:"right",ticks:{color:"#f9a8d4"},grid:{drawOnChartArea:false}}}}})}
+async function loadLogs(){
+if(!sb||!session)return;
+try{const r=await sb.from("session_logs").select("week_idx,day_idx,planned,actual,activity_id,completed_at");
+if(!r.error&&r.data){logs={};r.data.forEach(l=>{logs[kOf(l.week_idx,l.day_idx)]=l});saveCache();renderPlan()}}catch(e){}}
+const normDay=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").slice(0,3);
+const linkTried=new Set();
+async function autoLink(m){
+if(!plan||!plan.weeks||!m||!m.activities||!m.activities.length)return;
+const a=m.activities[0],today=new Date().toLocaleDateString("sv-SE");
+if(!a.id||linkTried.has(a.id)||String(a.date||"").slice(0,10)!==today)return;
+linkTried.add(a.id);
+if(Object.values(logs).some(l=>l.activity_id===a.id))return;
+const dn=normDay(new Date().toLocaleDateString("es-ES",{weekday:"long"}));
+let k=null;
+plan.weeks.some((w,i)=>w.days.some((d,j)=>{if(!logs[kOf(i,j)]&&d.type!=="Descanso"&&normDay(d.day)===dn){k=kOf(i,j);return true}return false}));
+if(!k)return;
+const [w,d]=k.split("-").map(Number);
+try{const j=await api("/api/session/complete",{method:"POST",body:JSON.stringify({week:w,day:d,activity_id:a.id,...tokenBody()})});
+logs[k]=j.log;saveCache();renderPlan();setStatus("Sesión completada automáticamente con tu actividad de Garmin · "+hhmm(new Date()))}catch(e){}}
 function planAsk(){show("chat");ask("Revisa y actualiza mi tabla de entrenamientos según mi recuperación y mis últimas sesiones")}
 async function planClear(){
-if(!confirm("¿Borrar la tabla de entrenamientos?"))return;
-try{await api("/api/plan",{method:"DELETE"});plan=null;planAt=null;saveCache();renderPlan()}catch(e){alert(e.message)}}
+if(!confirm("¿Borrar la tabla de entrenamientos y las sesiones registradas?"))return;
+try{await api("/api/plan",{method:"DELETE"});plan=null;planAt=null;logs={};openKey=null;logs={};openKey=null;saveCache();renderPlan()}catch(e){alert(e.message)}}
 async function loadPlan(){
 if(!sb||!session)return;
 try{const r=await sb.from("training_plans").select("plan,updated_at").limit(1);
@@ -392,11 +506,11 @@ const i=daily.findIndex(d=>String(d.date)===m.fecha);
 if(i>=0)daily[i]=row;else{daily.unshift(row);daily.sort((a,b)=>String(b.date).localeCompare(String(a.date)));daily=daily.slice(0,14)}}
 const cacheKey=()=>session?("gc_cache_"+session.user.id):null;
 function saveCache(){
-try{const k=cacheKey();if(k)localStorage.setItem(k,JSON.stringify({history,daily,live,cur,prefs,plan,planAt,t:Date.now()}))}catch(e){}}
+try{const k=cacheKey();if(k)localStorage.setItem(k,JSON.stringify({history,daily,live,cur,prefs,plan,planAt,logs,t:Date.now()}))}catch(e){}}
 function loadCache(){
 try{const k=cacheKey();const c=k?JSON.parse(localStorage.getItem(k)||"null"):null;
 if(!c)return;
-history=c.history||[];daily=c.daily||[];live=c.live||null;cur=c.cur||null;prefs=c.prefs||null;plan=c.plan||null;planAt=c.planAt||null;
+history=c.history||[];daily=c.daily||[];live=c.live||null;cur=c.cur||null;prefs=c.prefs||null;plan=c.plan||null;planAt=c.planAt||null;logs=c.logs||{};
 if(cur)showRoutine();
 mfmt(live||(cur&&cur.metrics))}catch(e){}}
 function showRoutine(){
@@ -537,6 +651,7 @@ const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({actio
 live=j.metrics;lastSync=Date.now();upsertDaily(live);mfmt(live);saveCache();
 setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Mostrando los últimos datos guardados.":"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning);
 const pk=live.fecha+"|"+actKey(live.activities&&live.activities[0]);
+await autoLink(live);
 if(needsPlan(live)&&!tried.has(pk)){tried.add(pk);await autoPlan()}
 }catch(e){setStatus("Garmin: "+e.message,true)}
 syncing=false}
@@ -581,8 +696,8 @@ async function loadStatus(){
 try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint)}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan()]);startAuto();autoSync(true)}
-else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];prefs=null;plan=null;planAt=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
+if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs()]);startAuto();autoSync(true)}
+else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];prefs=null;plan=null;planAt=null;logs={};openKey=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();
 $("today").textContent=new Date().toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});
@@ -602,7 +717,7 @@ $("aSignup").onclick=()=>auth("up");
 $("btnReal").onclick=()=>sync("real");
 $("btnDemo").onclick=()=>sync("demo");
 $("btnIcs").onclick=ics;
-$("btnSave").onclick=save;$("planAsk").onclick=planAsk;$("planClear").onclick=planClear;$("mode1").onclick=()=>setMode(1);$("mode2").onclick=()=>setMode(2);
+$("btnSave").onclick=save;wireInitPlan();$("planAsk").onclick=planAsk;$("planClear").onclick=planClear;$("mode1").onclick=()=>setMode(1);$("mode2").onclick=()=>setMode(2);
 $("btnOut").onclick=()=>{bearer=null;srvExp=0;rememberKey(null);try{if(session)localStorage.removeItem("gc_cache_"+session.user.id)}catch(e){}$("sApiKey").value="";$("sGemini").value="";$("sToken").value="";sb.auth.signOut()};
 $("chatForm").onsubmit=e=>{e.preventDefault();ask($("chatIn").value)};
 document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>ask(b.textContent));

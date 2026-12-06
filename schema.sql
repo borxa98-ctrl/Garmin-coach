@@ -70,3 +70,24 @@ revoke all on public.training_plans from anon, authenticated;
 grant select on public.training_plans to authenticated;
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;
+
+create table if not exists public.session_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  week_idx int not null,
+  day_idx int not null,
+  status text not null default 'completed',
+  planned jsonb not null default '{}'::jsonb,
+  actual jsonb not null default '{}'::jsonb,
+  activity_id text,
+  completed_at timestamptz not null default now(),
+  unique (user_id, week_idx, day_idx)
+);
+create index if not exists session_logs_user_idx on public.session_logs(user_id, completed_at desc);
+alter table public.session_logs enable row level security;
+drop policy if exists "session_logs_select_own" on public.session_logs;
+create policy "session_logs_select_own" on public.session_logs for select to authenticated using (auth.uid() = user_id);
+revoke all on public.session_logs from anon, authenticated;
+grant select on public.session_logs to authenticated;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
