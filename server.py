@@ -43,6 +43,8 @@ class SettingsIn(BaseModel):
     gemini_key: Optional[str] = Field(None, max_length=256)
     garmin_bearer_token: Optional[str] = Field(None, max_length=20000)
     garmin_token_expires_at: Optional[float] = None
+    intervals_athlete_id: Optional[str] = Field(None, max_length=40)
+    intervals_api_key: Optional[str] = Field(None, max_length=120)
 
 
 class SyncIn(BaseModel):
@@ -737,21 +739,28 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
     garth = (bearer.strip() if is_garth(bearer) else None) or stored_garth(profile)
 
     if mode == "sync_metrics":
-        metrics, warning = get_metrics(uid, resolve_api_key(profile, api_key, bearer, bearer_exp), garth)
+        key = resolve_api_key(profile, api_key, bearer, bearer_exp)
+        metrics, warning = get_metrics(uid, key, garth)
         result = {"metrics": metrics}
         if warning:
             result["warning"] = warning
+        linked = [] if (warning or key.startswith("garth:")) else (safe(lambda: link_new_activities(uid, key, metrics.get("activities"))) or [])
+        if linked:
+            result["linked"] = linked
         return result
 
     demo = mode == "demo"
     warning = None
+    linked = []
     if demo:
         gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
         gemini_key = gemini_key or env_gemini_key()
         metrics = demo_metrics()
     else:
         gemini_key = get_gemini_key(profile)
-        metrics, warning = get_metrics(uid, resolve_api_key(profile, api_key, bearer, bearer_exp), garth)
+        key = resolve_api_key(profile, api_key, bearer, bearer_exp)
+        metrics, warning = get_metrics(uid, key, garth)
+        linked = [] if (warning or key.startswith("garth:")) else (safe(lambda: link_new_activities(uid, key, metrics.get("activities"))) or [])
 
     history = recent_history(uid, 7)
     daily = safe(lambda: load_daily(uid, 7)) or []
@@ -766,6 +775,8 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
     result = {"id": row["id"], "metrics": metrics, "workout": workout, "history": history}
     if warning:
         result["warning"] = warning
+    if linked:
+        result["linked"] = linked
     return result
 
 
@@ -785,8 +796,16 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         uid = current_user(authorization)
         api_key = (body.garmin_api_key or "").strip()
         gemini_key = (body.gemini_key or "").strip()
-        if not (api_key or gemini_key or (body.garmin_bearer_token or "").strip()):
+        iv_id = (body.intervals_athlete_id or "").strip()
+        iv_key = (body.intervals_api_key or "").strip()
+        if not (api_key or gemini_key or iv_id or iv_key or (body.garmin_bearer_token or "").strip()):
             raise ApiError("No hay nada que guardar.")
+        if (iv_id or iv_key) and not (iv_id and iv_key):
+            raise ApiError("Intervals.icu necesita el Athlete ID y la API Key a la vez.")
+        if iv_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", iv_id):
+            raise ApiError("El Athlete ID de Intervals.icu no es válido (por ejemplo i12345).")
+        if iv_key and not re.fullmatch(r"[A-Za-z0-9_-]{8,120}", iv_key):
+            raise ApiError("La API Key de Intervals.icu no parece válida: sin espacios y de al menos 8 caracteres.")
         if api_key and (re.search(r"\s", api_key) or not 16 <= len(api_key) <= 512):
             raise ApiError("La Clave API de Garmin no parece válida: no debe tener espacios y debe tener al menos 16 caracteres.")
         if gemini_key and (re.search(r"\s", gemini_key) or not 20 <= len(gemini_key) <= 256):
@@ -829,6 +848,13 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
                 data["garmin_token_expires_at"] = datetime.datetime.fromtimestamp(exp, datetime.timezone.utc).isoformat()
         if gemini_key:
             data["gemini_key_enc"] = enc(gemini_key)
+        if iv_id and iv_key:
+            check = intervals_request("GET", iv_id, iv_key, "")
+            if check.status_code in (401, 403, 404):
+                raise ApiError("Intervals.icu rechazó el Athlete ID o la API Key. Revísalos en intervals.icu > Ajustes > Desarrollador.")
+            data["intervals_athlete_id"] = iv_id
+            data["intervals_key_enc"] = enc(iv_key)
+            result["intervals"] = True
         sb().table("user_profiles").upsert(data, on_conflict="user_id").execute()
         if api_key or token:
             if api_key:
@@ -836,7 +862,9 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
             result["has_token"] = bool(token or garth)
             return result
         if garth:
-            return {"status": "connected", "has_token": True}
+            return {"status": "connected", "has_token": True, **({"intervals": True} if iv_id else {})}
+        if iv_id:
+            return {"ok": True, "intervals": True}
         return {"ok": True}
     except ApiError:
         raise
@@ -856,6 +884,7 @@ def settings_status(authorization: Optional[str] = Header(None)):
             "hint": ("..." + key[-4:]) if key else None,
             "token_valid": bool(token),
             "token_expires_at": exp,
+            "intervals_id": profile.get("intervals_athlete_id") if profile.get("intervals_key_enc") else None,
         }
     except ApiError:
         raise
@@ -1252,6 +1281,7 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         else:
             result["updated_workout"] = None
         if result["updated_plan"]:
+            result["updated_plan"]["start_date"] = plan_start(current_plan, len(result["updated_plan"]["weeks"])).isoformat()
             sb().table("training_plans").upsert(
                 {"user_id": uid, "title": result["updated_plan"]["title"], "plan": result["updated_plan"], "updated_at": now_iso()}, on_conflict="user_id"
             ).execute()
@@ -1388,6 +1418,321 @@ def undo_session(week: int, day: int, authorization: Optional[str] = Header(None
         raise
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+
+
+WD_IDX = {"lun": 0, "mar": 1, "mie": 2, "jue": 3, "vie": 4, "sab": 5, "dom": 6}
+INTERVALS_API = os.environ.get("INTERVALS_API_BASE", "https://intervals.icu/api/v1")
+SPORT_TYPE = {"Running": "Run", "Ciclismo": "Ride", "Natación": "Swim", "Fuerza": "WeightTraining", "Triatlón": "Run", "Senderismo": "Hike"}
+FIT_SPORT = {"Running": 1, "Ciclismo": 2, "Natación": 5, "Fuerza": 10, "Triatlón": 1, "Senderismo": 17}
+
+
+def norm_day(name):
+    import unicodedata
+    text = unicodedata.normalize("NFD", str(name or "").lower())
+    return "".join(c for c in text if unicodedata.category(c) != "Mn")[:3]
+
+
+def monday_of(day):
+    return day - datetime.timedelta(days=day.weekday())
+
+
+def plan_start(old_plan, n_weeks):
+    today = datetime.date.today()
+    try:
+        old = datetime.date.fromisoformat((old_plan or {}).get("start_date") or "")
+        if 0 <= (today - old).days < 7 * max(n_weeks, 1):
+            return old
+    except Exception:
+        pass
+    return monday_of(today)
+
+
+def session_date(plan, week, day, roll=True):
+    wd = WD_IDX.get(norm_day(plan["weeks"][week]["days"][day].get("day")))
+    if wd is None:
+        raise ApiError("No se puede deducir la fecha de esa sesión: el día no tiene nombre de día de la semana.")
+    try:
+        start = datetime.date.fromisoformat(plan.get("start_date") or "")
+    except Exception:
+        start = monday_of(datetime.date.today())
+    target = start + datetime.timedelta(days=7 * week + wd)
+    today = datetime.date.today()
+    if roll and target < today:
+        target += datetime.timedelta(days=7 * (((today - target).days + 6) // 7))
+    return target
+
+
+def day_blocks(day):
+    blocks = day.get("blocks") or []
+    if blocks:
+        return blocks
+    total = day.get("duration_min") or 45
+    if day.get("type") == "Descanso":
+        return [{"name": "Descanso activo", "duration_min": total, "intensity": "Z1"}]
+    warm, cool = max(5, round(total * 0.15)), max(5, round(total * 0.1))
+    main = max(5, total - warm - cool)
+    m = re.search(r"(\d+)\s*[x×]\s*(\d+)", day.get("session") or "")
+    return [
+        {"name": "Calentamiento", "duration_min": warm, "intensity": "Z1-Z2"},
+        {"name": "Series" if day.get("type") == "Series" else "Bloque principal", "duration_min": main, "intensity": day.get("intensity") or "", "reps": int(m.group(1)) if m else None},
+        {"name": "Vuelta a la calma", "duration_min": cool, "intensity": "Z1"},
+    ]
+
+
+def make_step(name, kind, seconds=None, meters=None, intensity="", default_zone=2):
+    zones = [int(z) for z in re.findall(r"Z\s*([1-5])", intensity or "", re.I)]
+    pace = re.search(r"(\d{1,2}):(\d{2})\s*/\s*km", intensity or "")
+    return {
+        "name": name, "kind": kind, "seconds": seconds, "meters": meters,
+        "zone": zones[0] if zones else (None if pace else default_zone),
+        "pace": int(pace.group(1)) + int(pace.group(2)) / 60 if pace else None,
+    }
+
+
+def workout_items(day):
+    items = []
+    blocks = day_blocks(day)
+    for i, b in enumerate(blocks):
+        name = str(b.get("name") or "Bloque")
+        low = name.lower()
+        kind = "warmup" if "calent" in low else "cooldown" if ("calma" in low or "enfri" in low) else "active"
+        seconds = int(float(b.get("duration_min") or 10) * 60)
+        inten = b.get("intensity") or ""
+        default = 1 if kind != "active" else 2
+        reps = b.get("reps")
+        if reps and int(reps) > 1:
+            reps = int(reps)
+            dist = re.search(r"(\d+)\s*[x×]\s*(\d+)\s*(km|m)?", str(day.get("session") or "") + " " + name)
+            meters = None
+            if dist:
+                value = int(dist.group(2))
+                meters = value * 1000 if (dist.group(3) == "km" or value <= 20) else value
+            work_s = max(20, int(seconds / reps * 0.7))
+            rest_s = max(15, int(seconds / reps * 0.3))
+            work = make_step(name, "active", None if meters else work_s, meters, inten, default)
+            rest = make_step("Recuperacion", "rest", rest_s, None, "Z1", 1)
+            items.append({"repeat": reps, "steps": [work, rest]})
+        else:
+            items.append(make_step(name, kind, seconds, None, inten, default))
+    return items
+
+
+def fmt_dur(seconds):
+    if seconds % 60 == 0:
+        return str(seconds // 60) + "m"
+    return str(seconds) + "s"
+
+
+def step_text(s):
+    amount = (str(s["meters"]) + "m") if s.get("meters") else fmt_dur(int(s["seconds"] or 60))
+    if s.get("pace"):
+        mm, ss = int(s["pace"]), round((s["pace"] % 1) * 60)
+        return "- " + amount + " " + str(mm) + ":" + str(ss).zfill(2) + "/km Pace"
+    return "- " + amount + " Z" + str(s.get("zone") or 2) + " HR"
+
+
+def intervals_text(day):
+    lines = []
+    for it in workout_items(day):
+        if "repeat" in it:
+            lines += ["", "Series " + str(it["repeat"]) + "x"] + [step_text(s) for s in it["steps"]]
+        else:
+            lines += ["", it["name"]] + [step_text(it)]
+    return "\n".join(lines).strip()
+
+
+def intervals_creds(profile):
+    iid = ((profile or {}).get("intervals_athlete_id") or "").strip()
+    key = safe(lambda: dec((profile or {}).get("intervals_key_enc")))
+    if not iid or not key:
+        raise ApiError("Conecta Intervals.icu en Ajustes (opcional) o usa el botón Descargar .FIT.")
+    return iid, key
+
+
+def intervals_request(method, iid, key, path, payload=None):
+    try:
+        return requests.request(method, INTERVALS_API + "/athlete/" + iid + path, json=payload, auth=("API_KEY", key), timeout=25)
+    except Exception as e:
+        raise ApiError("No se pudo contactar con Intervals.icu: " + str(e)[:120], kind="network")
+
+
+def fit_crc(data, crc=0):
+    table = [0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400]
+    for b in data:
+        tmp = table[crc & 0xF]
+        crc = ((crc >> 4) & 0x0FFF) ^ tmp ^ table[b & 0xF]
+        tmp = table[crc & 0xF]
+        crc = ((crc >> 4) & 0x0FFF) ^ tmp ^ table[(b >> 4) & 0xF]
+    return crc
+
+
+def build_fit(name, sport, day):
+    import struct
+    BT = {"enum": 0x00, "u8": 0x02, "u16": 0x84, "u32": 0x86, "str": 0x07, "u32z": 0x8C}
+
+    def definition(local, gnum, fields):
+        return struct.pack("<BBBHB", 0x40 | local, 0, 0, gnum, len(fields)) + b"".join(struct.pack("<BBB", n, size, BT[t]) for n, size, t in fields)
+
+    def text(value, size):
+        return value.encode("ascii", "ignore")[: size - 1].ljust(size, b"\0")
+
+    flat = []
+    for it in workout_items(day):
+        if "repeat" in it:
+            first = len(flat)
+            flat += it["steps"]
+            flat.append({"repeat_from": first, "count": it["repeat"]})
+        else:
+            flat.append(it)
+    body = definition(0, 0, [(0, 1, "enum"), (1, 2, "u16"), (2, 2, "u16"), (3, 4, "u32z"), (4, 4, "u32")])
+    body += struct.pack("<BBHHII", 0, 5, 255, 0, 1, int(time.time()) - 631065600)
+    body += definition(1, 26, [(4, 1, "enum"), (6, 2, "u16"), (8, 32, "str")])
+    body += struct.pack("<BBH", 1, FIT_SPORT.get(sport, 1), len(flat)) + text(name, 32)
+    body += definition(2, 27, [(254, 2, "u16"), (0, 16, "str"), (1, 1, "enum"), (2, 4, "u32"), (3, 1, "enum"), (4, 4, "u32"), (5, 4, "u32"), (6, 4, "u32"), (7, 1, "enum")])
+    for idx, s in enumerate(flat):
+        if "repeat_from" in s:
+            body += struct.pack("<BH", 2, idx) + text("Repetir", 16) + struct.pack("<BIBIIIB", 6, s["repeat_from"], 2, s["count"], 0, 0, 0)
+            continue
+        dur_type, dur_val = (1, int(s["meters"] * 100)) if s.get("meters") else (0, int((s["seconds"] or 60) * 1000))
+        if s.get("pace"):
+            speed = 1000 / (s["pace"] * 60)
+            tgt = (0, 0, int(speed * 0.97 * 1000), int(speed * 1.03 * 1000))
+        else:
+            tgt = (1, int(s.get("zone") or 2), 0, 0)
+        intensity = {"active": 0, "rest": 1, "warmup": 2, "cooldown": 3}[s["kind"]]
+        body += struct.pack("<BH", 2, idx) + text(s["name"], 16) + struct.pack("<BIBIIIB", dur_type, dur_val, tgt[0], tgt[1], tgt[2], tgt[3], intensity)
+    header = struct.pack("<BBHI4s", 14, 0x20, 2132, len(body), b".FIT")
+    header += struct.pack("<H", fit_crc(header))
+    return header + body + struct.pack("<H", fit_crc(header + body))
+
+
+class WatchIn(BaseModel):
+    week: int = Field(..., ge=0, le=11)
+    day: int = Field(..., ge=0, le=6)
+    sport: Optional[str] = Field(None, max_length=30)
+
+
+def planned_day(uid, week, day):
+    row = load_plan(uid)
+    plan = (row or {}).get("plan") or {}
+    try:
+        return plan, plan["weeks"][week]["days"][day]
+    except Exception:
+        raise ApiError("Esa sesión ya no existe en tu plan.", 404)
+
+
+@app.post("/api/session/send-to-watch")
+def send_to_watch(body: WatchIn, authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        rate_limit(uid, "metrics", limit_per_hour("METRICS_RATE_PER_HOUR", 120))
+        plan, day = planned_day(uid, body.week, body.day)
+        if day.get("type") == "Descanso":
+            raise ApiError("Es un día de descanso: no hay entrenamiento que enviar.")
+        iid, key = intervals_creds(load_profile(uid))
+        when = session_date(plan, body.week, body.day)
+        name = str(day.get("session") or day.get("type") or "Entrenamiento")[:80]
+        description = intervals_text(day)
+        payload = {
+            "category": "WORKOUT", "start_date_local": when.isoformat() + "T00:00:00", "name": name,
+            "type": SPORT_TYPE.get(body.sport or "", "Run"), "description": description,
+        }
+        r = intervals_request("POST", iid, key, "/events", payload)
+        if r.status_code in (401, 403):
+            raise ApiError("Intervals.icu rechazó las credenciales. Revisa el Athlete ID y la API Key en Ajustes.")
+        if r.status_code >= 300:
+            raise ApiError("Intervals.icu respondió con el error " + str(r.status_code) + ": " + (r.text or "")[:160])
+        return {"date": when.isoformat(), "name": name, "text": description}
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.get("/api/session/fit")
+def session_fit(week: int, day: int, sport: str = "Running", authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        if not (0 <= week <= 11 and 0 <= day <= 6):
+            raise ApiError("Sesión no válida.")
+        plan, d = planned_day(uid, week, day)
+        name = str(d.get("session") or d.get("type") or "Entrenamiento")
+        data = build_fit(name, sport, d)
+        slug = re.sub(r"[^A-Za-z0-9]+", "_", name)[:30].strip("_") or "entreno"
+        return Response(content=data, media_type="application/octet-stream", headers={"Content-Disposition": 'attachment; filename="' + slug + '.fit"'})
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+def slot_for_date(plan, when, taken):
+    weeks = plan.get("weeks") or []
+    try:
+        start = datetime.date.fromisoformat(plan.get("start_date") or "")
+    except Exception:
+        start = None
+    if start:
+        w = (when - start).days // 7
+        if 0 <= w < len(weeks):
+            for j, d in enumerate(weeks[w]["days"]):
+                if WD_IDX.get(norm_day(d.get("day"))) == when.weekday():
+                    return (w, j)
+        return None
+    for w, wk in enumerate(weeks):
+        for j, d in enumerate(wk["days"]):
+            if (w, j) not in taken and WD_IDX.get(norm_day(d.get("day"))) == when.weekday():
+                return (w, j)
+    return None
+
+
+def link_new_activities(uid, key, summaries):
+    plan = (load_plan(uid) or {}).get("plan")
+    if not plan or not summaries:
+        return []
+    rows = sb().table("session_logs").select("week_idx,day_idx,activity_id,actual,live").eq("user_id", uid).execute().data or []
+    linked_ids = {r["activity_id"] for r in rows if r.get("activity_id")}
+    by_slot = {(r["week_idx"], r["day_idx"]): r for r in rows}
+    today, todo = datetime.date.today(), []
+    for a in summaries:
+        aid, ds = a.get("id"), str(a.get("date") or "")[:10]
+        if not aid or aid in linked_ids:
+            continue
+        try:
+            when = datetime.date.fromisoformat(ds)
+        except Exception:
+            continue
+        if when > today or (today - when).days > 3:
+            continue
+        slot = slot_for_date(plan, when, set(by_slot))
+        if not slot:
+            continue
+        existing = by_slot.get(slot)
+        if existing and (existing.get("actual") or {}).get("source") == "garmin":
+            continue
+        if plan["weeks"][slot[0]]["days"][slot[1]].get("type") == "Descanso":
+            continue
+        todo.append((aid, slot))
+    if not todo:
+        return []
+    items = raw_activities(key, 10)
+    out = []
+    for aid, slot in todo[:3]:
+        raw = next((x for x in items if str(x.get("activityId")) == aid), None)
+        if not raw:
+            continue
+        actual = build_actual(key, raw, with_samples=True)
+        safe(lambda: store_activity(uid, actual))
+        actual.pop("samples", None)
+        record = {
+            "user_id": uid, "week_idx": slot[0], "day_idx": slot[1], "status": "completed",
+            "planned": plan["weeks"][slot[0]]["days"][slot[1]], "actual": actual, "activity_id": aid, "completed_at": now_iso(),
+            "live": (by_slot.get(slot) or {}).get("live"),
+        }
+        saved = sb().table("session_logs").upsert(record, on_conflict="user_id,week_idx,day_idx").execute().data
+        out.append(saved[0] if saved else record)
+        by_slot[slot] = record
+    return out
 
 
 @app.delete("/api/plan")

@@ -114,3 +114,6 @@ grant select on public.activities to authenticated;
 alter table public.session_logs add column if not exists live jsonb;
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;
+
+alter table public.user_profiles add column if not exists intervals_athlete_id text;
+alter table public.user_profiles add column if not exists intervals_key_enc text;
