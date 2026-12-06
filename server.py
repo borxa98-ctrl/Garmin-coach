@@ -946,7 +946,39 @@ def last_record(uid):
     return rows[0] if rows else None
 
 
-def chat_prompt(message, turns, record, prefs):
+def sanitize_plan(plan):
+    if not isinstance(plan, dict):
+        return None
+    weeks = []
+    for w in (plan.get("weeks") or [])[:12]:
+        if not isinstance(w, dict):
+            continue
+        days = []
+        for d in (w.get("days") or [])[:7]:
+            if not isinstance(d, dict):
+                continue
+            minutes = d.get("duration_min")
+            days.append({
+                "day": str(d.get("day") or "")[:20],
+                "session": str(d.get("session") or "")[:120],
+                "type": str(d.get("type") or "")[:30],
+                "intensity": str(d.get("intensity") or "")[:80],
+                "duration_min": int(minutes) if isinstance(minutes, (int, float)) and 0 <= minutes <= 600 else None,
+                "notes": str(d.get("notes") or "")[:240],
+            })
+        if days:
+            weeks.append({"label": str(w.get("label") or "")[:40], "days": days})
+    if not weeks:
+        return None
+    return {"title": str(plan.get("title") or "Plan de entrenamiento")[:80], "weeks": weeks}
+
+
+def load_plan(uid):
+    rows = sb().table("training_plans").select("title,plan,updated_at").eq("user_id", uid).limit(1).execute().data
+    return rows[0] if rows else None
+
+
+def chat_prompt(message, turns, record, prefs, plan=None):
     transcript = []
     for t in turns[-12:]:
         role = "Atleta" if t.get("role") == "user" else "Coach"
@@ -958,16 +990,20 @@ def chat_prompt(message, turns, record, prefs):
         "Usa sus datos reales de Garmin cuando sean relevantes y no inventes métricas. "
         "No des diagnósticos médicos; ante dolor o síntomas preocupantes recomienda un profesional sanitario.\n\n"
         "Responde SIEMPRE con un único JSON válido con exactamente estas claves:\n"
-        '{"reply": string, "updated_workout": string o null, "updated_preferences": objeto o null, "quick_replies": lista de strings}\n'
+        '{"reply": string, "updated_workout": string o null, "updated_preferences": objeto o null, "updated_plan": objeto o null, "quick_replies": lista de strings}\n'
         "- reply: tu respuesta al atleta.\n"
         "- updated_workout: la rutina COMPLETA de hoy en Markdown (secciones ## Análisis de recuperación hoy, ## Calentamiento, ## Bloque principal, ## Vuelta a la calma) "
         "solo si el atleta pidió cambiar o adaptar el entreno de hoy; en cualquier otro caso null.\n"
         '- updated_preferences: {"notas": "..."} con las preferencias acumuladas del atleta (lesiones, horarios, material, objetivos), '
         "conservando lo ya guardado y añadiendo lo nuevo que haya dicho; null si no hay nada nuevo que recordar.\n\n"
+        "- updated_plan: SOLO si el atleta pide crear, modificar o actualizar su plan/tabla de entrenamientos (semanal o mensual): el plan COMPLETO resultante como "
+        '{"title": string, "weeks": [{"label": "Semana 1", "days": [{"day": "Lunes", "session": string, "type": "Rodaje|Series|Tempo|Largo|Fuerza|Descanso|Otro", "intensity": "ritmo o zona, ej. 5:30/km o Z2", "duration_min": numero o null, "notes": string}]}]} '
+        "(máximo 12 semanas y 7 días por semana, respetando lesiones y horarios guardados); en cualquier otro caso null.\n"
         "- quick_replies: si en reply le haces una pregunta al atleta, de 2 a 4 respuestas cortas posibles (máximo 6 palabras cada una) para elegir tipo test; si no preguntas nada, [].\n\n"
         "PREFERENCIAS GUARDADAS:\n" + prefs_text(prefs) + "\n\n"
         "ÚLTIMAS MÉTRICAS DE GARMIN" + (" (DEMOSTRACIÓN)" if (metrics or {}).get("demo") else "") + ":\n"
         + (json.dumps(metrics, ensure_ascii=False) if metrics else "Sin métricas todavía.") + "\n\n"
+        "PLAN DE ENTRENAMIENTO ACTUAL (JSON):\n" + (json.dumps(plan, ensure_ascii=False) if plan else "Todavía no hay plan.") + "\n\n"
         "RUTINA DE HOY ACTUAL:\n" + (((record or {}).get("workout_md")) or "Todavía no hay rutina.") + "\n"
         "Sensación registrada: " + str(((record or {}).get("feedback")) or "sin valorar") + "\n\n"
         "CONVERSACIÓN:\n" + "\n".join(transcript) + "\nAtleta: " + message
@@ -987,9 +1023,9 @@ def parse_chat_json(text):
         try:
             data = json.loads(raw[start:end + 1])
         except Exception:
-            return {"reply": text.strip(), "updated_workout": None, "updated_preferences": None, "quick_replies": []}
+            return {"reply": text.strip(), "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": []}
     if not isinstance(data, dict):
-        return {"reply": text.strip(), "updated_workout": None, "updated_preferences": None, "quick_replies": []}
+        return {"reply": text.strip(), "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": []}
     quick = data.get("quick_replies")
     quick = [str(q).strip()[:60] for q in quick if str(q).strip()][:4] if isinstance(quick, list) else []
     if len(quick) < 2:
@@ -1000,6 +1036,7 @@ def parse_chat_json(text):
         "reply": str(data.get("reply") or "").strip() or "Listo.",
         "updated_workout": workout.strip() if isinstance(workout, str) and workout.strip() else None,
         "updated_preferences": prefs if isinstance(prefs, dict) and prefs else None,
+        "updated_plan": sanitize_plan(data.get("updated_plan")),
         "quick_replies": quick,
     }
 
@@ -1016,12 +1053,17 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         gemini_key = get_gemini_key(profile)
         prefs = (profile or {}).get("preferences") or {}
         record = last_record(uid)
-        text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs), json_mode=True)
+        current_plan = safe(lambda: (load_plan(uid) or {}).get("plan"))
+        text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan), json_mode=True)
         result = parse_chat_json(text)
         if result["updated_workout"] and record:
             sb().table("workout_history").update({"workout_md": result["updated_workout"]}).eq("id", record["id"]).eq("user_id", uid).execute()
         else:
             result["updated_workout"] = None
+        if result["updated_plan"]:
+            sb().table("training_plans").upsert(
+                {"user_id": uid, "title": result["updated_plan"]["title"], "plan": result["updated_plan"], "updated_at": now_iso()}, on_conflict="user_id"
+            ).execute()
         if result["updated_preferences"] and result["updated_preferences"] != prefs:
             sb().table("user_profiles").upsert(
                 {"user_id": uid, "preferences": result["updated_preferences"], "updated_at": now_iso()}, on_conflict="user_id"
@@ -1029,6 +1071,18 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         else:
             result["updated_preferences"] = None
         return result
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.get("/api/plan")
+def get_plan(authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        row = load_plan(uid)
+        return {"plan": row["plan"] if row else None, "updated_at": row["updated_at"] if row else None}
     except ApiError:
         raise
     except Exception as e:

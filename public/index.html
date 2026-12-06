@@ -156,6 +156,12 @@ select.field option{background:#0B132B;color:#EAF0FF}
 </details>
 </section>
 
+<section id="tab-plan" class="hidden">
+<h2 class="text-[28px] font-light mb-1">Plan</h2>
+<p id="planSub" class="text-sm mb-4" style="color:var(--dim)"></p>
+<div id="planBody" class="space-y-3"></div>
+<div class="h-20"></div>
+</section>
 <section id="tab-chat" class="hidden">
 <h2 class="text-[28px] font-light mb-4">Coach IA</h2>
 <div id="chatBox" class="space-y-3 min-h-[38vh]"></div>
@@ -206,9 +212,10 @@ select.field option{background:#0B132B;color:#EAF0FF}
 </main>
 
 <nav id="nav" class="hidden fixed bottom-0 inset-x-0 z-20 border-t border-white/10 bg-[#0B132B]/60 backdrop-blur-2xl">
-<div class="max-w-md mx-auto grid grid-cols-4 gap-1 px-2 pt-2 pb-2">
+<div class="max-w-md mx-auto grid grid-cols-5 gap-1 px-2 pt-2 pb-2">
 <button data-tab="hoy" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Hoy</button>
 <button data-tab="met" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Métricas</button>
+<button data-tab="plan" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 10h18M8 2v4M16 2v4M9 15h6"/></svg>Plan</button>
 <button data-tab="chat" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z"/></svg>Coach IA</button>
 <button data-tab="set" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Ajustes</button>
 </div>
@@ -230,7 +237,8 @@ select.field option{background:#0B132B;color:#EAF0FF}
 </div>
 <script>
 const $=id=>document.getElementById(id);
-const TABS=["hoy","met","chat","set"];
+const TABS=["hoy","met","plan","chat","set"];
+let plan=null,planAt=null;
 let connected=false;
 let daily=[],live=null,lastSync=0,syncing=false,timer=null;
 const tried=new Set();
@@ -275,6 +283,7 @@ for(const t of TABS)$("tab-"+t).classList.toggle("hidden",t!==tab);
 document.querySelectorAll(".tb").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
 $("chatForm").classList.toggle("hidden",tab!=="chat");
 if(tab==="met")renderMetrics();
+if(tab==="plan")renderPlan();
 if(tab==="chat")renderChat();
 if(tab==="set")renderPrefs();
 window.scrollTo(0,0)}
@@ -332,6 +341,26 @@ box.appendChild(d)}}
 function renderPrefs(){
 const n=prefs&&prefs.notas;
 $("prefs").textContent=n?n:"Aún no hay preferencias. Cuéntale a tu coach tus lesiones, horarios o material."}
+const TYPE_COL={Rodaje:"#38bdf8",Series:"#f472b6",Tempo:"#fbbf24",Largo:"#818cf8",Fuerza:"#34d399",Descanso:"#64748b"};
+function renderPlan(){
+const box=$("planBody");
+if(!plan||!plan.weeks||!plan.weeks.length){$("planSub").textContent="";box.innerHTML='<div class="glass p-5 text-sm leading-relaxed" style="color:var(--dim)">Aún no tienes un plan. Pídele a tu Coach IA en el chat, por ejemplo: <span class="text-slate-200">"prepárame la tabla semanal para el medio maratón"</span>.</div>';return}
+$("planSub").textContent=(plan.title||"Plan de entrenamiento")+(planAt?" · actualizado "+new Date(planAt).toLocaleDateString("es-ES",{day:"numeric",month:"short"}):"");
+box.innerHTML=plan.weeks.map((w,i)=>{
+const total=w.days.reduce((a,d)=>a+(d.duration_min||0),0);
+const rows=w.days.map(d=>{
+const c=TYPE_COL[d.type]||"#94a3b8";
+return '<div class="grid gap-2 py-2.5 border-t border-white/10 items-start" style="grid-template-columns:3.2rem minmax(0,1fr) auto">'
++'<div class="text-xs font-semibold" style="color:var(--dim)">'+esc((d.day||"").slice(0,3))+'</div>'
++'<div class="min-w-0"><div class="text-sm font-medium break-words"><span class="inline-block h-2 w-2 rounded-full mr-1.5" style="background:'+c+'"></span>'+esc(d.session||d.type||"")+'</div>'
++(d.intensity?'<div class="text-xs mt-0.5" style="color:#7dd3fc">'+esc(d.intensity)+'</div>':'')
++(d.notes?'<div class="text-xs mt-0.5 break-words" style="color:var(--dim)">'+esc(d.notes)+'</div>':'')+'</div>'
++'<div class="text-xs font-semibold whitespace-nowrap text-right">'+(d.duration_min?d.duration_min+" min":"—")+'</div></div>'}).join("");
+return '<details class="glass px-4 py-3"'+(i===0?" open":"")+'><summary class="flex justify-between items-center cursor-pointer"><span class="font-semibold">'+esc(w.label||("Semana "+(i+1)))+'</span><span class="text-xs" style="color:var(--dim)">'+(total?Math.round(total/60*10)/10+" h":"")+'</span></summary><div class="mt-2">'+rows+'</div></details>'}).join("")}
+async function loadPlan(){
+if(!sb||!session)return;
+try{const r=await sb.from("training_plans").select("plan,updated_at").limit(1);
+if(!r.error&&r.data&&r.data[0]){plan=r.data[0].plan;planAt=r.data[0].updated_at;saveCache();renderPlan()}}catch(e){}}
 async function loadPrefs(){
 try{const j=await api("/api/preferences");prefs=j.preferences||{};renderPrefs()}catch(e){}}
 async function loadHistory(){
@@ -357,11 +386,11 @@ const i=daily.findIndex(d=>String(d.date)===m.fecha);
 if(i>=0)daily[i]=row;else{daily.unshift(row);daily.sort((a,b)=>String(b.date).localeCompare(String(a.date)));daily=daily.slice(0,14)}}
 const cacheKey=()=>session?("gc_cache_"+session.user.id):null;
 function saveCache(){
-try{const k=cacheKey();if(k)localStorage.setItem(k,JSON.stringify({history,daily,live,cur,prefs,t:Date.now()}))}catch(e){}}
+try{const k=cacheKey();if(k)localStorage.setItem(k,JSON.stringify({history,daily,live,cur,prefs,plan,planAt,t:Date.now()}))}catch(e){}}
 function loadCache(){
 try{const k=cacheKey();const c=k?JSON.parse(localStorage.getItem(k)||"null"):null;
 if(!c)return;
-history=c.history||[];daily=c.daily||[];live=c.live||null;cur=c.cur||null;prefs=c.prefs||null;
+history=c.history||[];daily=c.daily||[];live=c.live||null;cur=c.cur||null;prefs=c.prefs||null;plan=c.plan||null;planAt=c.planAt||null;
 if(cur)showRoutine();
 mfmt(live||(cur&&cur.metrics))}catch(e){}}
 function showRoutine(){
@@ -437,7 +466,7 @@ for(const m of chat){
 const d=document.createElement("div");
 if(m.role==="user"){d.className="bubble-u p-3.5 text-sm ml-10";d.textContent=m.content}
 else{d.className="bubble-a p-3.5 text-sm text-slate-200 mr-6";
-d.innerHTML='<div class="md">'+md(m.content)+"</div>"+(m.workout?'<div class="mt-2"><span class="badge-ok">&#10003; Rutina actualizada</span></div>':"")+(m.prefs?'<div class="mt-2"><span class="badge-soft">Preferencias guardadas</span></div>':"")}
+d.innerHTML='<div class="md">'+md(m.content)+"</div>"+(m.workout?'<div class="mt-2"><span class="badge-ok">&#10003; Rutina actualizada</span></div>':"")+(m.prefs?'<div class="mt-2"><span class="badge-soft">Preferencias guardadas</span></div>':"")+(m.plan?'<div class="mt-2"><span class="badge-ok">&#10003; Plan actualizado en la pestaña Plan</span></div>':"")}
 box.appendChild(d)
 if(m.quick&&m.quick.length&&m===chat[chat.length-1]&&!busy){
 const q=document.createElement("div");q.className="flex flex-wrap gap-2";
@@ -460,6 +489,7 @@ if(j.updated_workout!=null&&cur){
 cur.workout=j.updated_workout;
 const h=history.find(x=>x.id===cur.id);if(h)h.workout_md=j.updated_workout;
 updated=true;msg.workout=true;showRoutine()}
+if(j.updated_plan){plan=j.updated_plan;planAt=new Date().toISOString();msg.plan=true;renderPlan()}
 if(j.updated_preferences!=null){prefs=j.updated_preferences;msg.prefs=true;renderPrefs()}
 chat.push(msg);saveCache()
 }catch(e){chat.push({role:"assistant",content:"**Error:** "+e.message})}
@@ -544,8 +574,8 @@ async function loadStatus(){
 try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint)}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus()]);startAuto();autoSync(true)}
-else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];prefs=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
+if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan()]);startAuto();autoSync(true)}
+else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];prefs=null;plan=null;planAt=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();
 $("today").textContent=new Date().toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});

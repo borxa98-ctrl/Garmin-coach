@@ -56,3 +56,17 @@ grant select on public.daily_metrics to authenticated;
 
 alter table public.user_profiles add column if not exists garmin_token_enc text;
 alter table public.user_profiles add column if not exists garmin_token_expires_at timestamptz;
+
+create table if not exists public.training_plans (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  title text,
+  plan jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.training_plans enable row level security;
+drop policy if exists "plans_select_own" on public.training_plans;
+create policy "plans_select_own" on public.training_plans for select to authenticated using (auth.uid() = user_id);
+revoke all on public.training_plans from anon, authenticated;
+grant select on public.training_plans to authenticated;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
