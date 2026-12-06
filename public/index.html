@@ -160,6 +160,7 @@ select.field option{background:#0B132B;color:#EAF0FF}
 <h2 class="text-[28px] font-light mb-1">Plan</h2>
 <p id="planSub" class="text-sm mb-4" style="color:var(--dim)"></p>
 <div id="planBody" class="space-y-3"></div>
+<div id="planActs" class="grid grid-cols-2 gap-2 mt-4 hidden"><button id="planAsk" class="btn btn-ghost !text-slate-200 text-sm">Pedir actualización al Coach IA</button><button id="planClear" class="btn btn-ghost !text-slate-300 text-sm">Limpiar tabla</button></div>
 <div class="h-20"></div>
 </section>
 <section id="tab-chat" class="hidden">
@@ -344,6 +345,7 @@ $("prefs").textContent=n?n:"Aún no hay preferencias. Cuéntale a tu coach tus l
 const TYPE_COL={Rodaje:"#38bdf8",Series:"#f472b6",Tempo:"#fbbf24",Largo:"#818cf8",Fuerza:"#34d399",Descanso:"#64748b"};
 function renderPlan(){
 const box=$("planBody");
+$("planActs").classList.toggle("hidden",!(plan&&plan.weeks&&plan.weeks.length));
 if(!plan||!plan.weeks||!plan.weeks.length){$("planSub").textContent="";box.innerHTML='<div class="glass p-5 text-sm leading-relaxed" style="color:var(--dim)">Aún no tienes un plan. Pídele a tu Coach IA en el chat, por ejemplo: <span class="text-slate-200">"prepárame la tabla semanal para el medio maratón"</span>.</div>';return}
 $("planSub").textContent=(plan.title||"Plan de entrenamiento")+(planAt?" · actualizado "+new Date(planAt).toLocaleDateString("es-ES",{day:"numeric",month:"short"}):"");
 box.innerHTML=plan.weeks.map((w,i)=>{
@@ -357,6 +359,10 @@ return '<div class="grid gap-2 py-2.5 border-t border-white/10 items-start" styl
 +(d.notes?'<div class="text-xs mt-0.5 break-words" style="color:var(--dim)">'+esc(d.notes)+'</div>':'')+'</div>'
 +'<div class="text-xs font-semibold whitespace-nowrap text-right">'+(d.duration_min?d.duration_min+" min":"—")+'</div></div>'}).join("");
 return '<details class="glass px-4 py-3"'+(i===0?" open":"")+'><summary class="flex justify-between items-center cursor-pointer"><span class="font-semibold">'+esc(w.label||("Semana "+(i+1)))+'</span><span class="text-xs" style="color:var(--dim)">'+(total?Math.round(total/60*10)/10+" h":"")+'</span></summary><div class="mt-2">'+rows+'</div></details>'}).join("")}
+function planAsk(){show("chat");ask("Revisa y actualiza mi tabla de entrenamientos según mi recuperación y mis últimas sesiones")}
+async function planClear(){
+if(!confirm("¿Borrar la tabla de entrenamientos?"))return;
+try{await api("/api/plan",{method:"DELETE"});plan=null;planAt=null;saveCache();renderPlan()}catch(e){alert(e.message)}}
 async function loadPlan(){
 if(!sb||!session)return;
 try{const r=await sb.from("training_plans").select("plan,updated_at").limit(1);
@@ -466,7 +472,8 @@ for(const m of chat){
 const d=document.createElement("div");
 if(m.role==="user"){d.className="bubble-u p-3.5 text-sm ml-10";d.textContent=m.content}
 else{d.className="bubble-a p-3.5 text-sm text-slate-200 mr-6";
-d.innerHTML='<div class="md">'+md(m.content)+"</div>"+(m.workout?'<div class="mt-2"><span class="badge-ok">&#10003; Rutina actualizada</span></div>':"")+(m.prefs?'<div class="mt-2"><span class="badge-soft">Preferencias guardadas</span></div>':"")+(m.plan?'<div class="mt-2"><span class="badge-ok">&#10003; Plan actualizado en la pestaña Plan</span></div>':"")}
+d.innerHTML='<div class="md">'+md(m.content)+"</div>"+(m.workout?'<div class="mt-2"><span class="badge-ok">&#10003; Rutina actualizada</span></div>':"")+(m.prefs?'<div class="mt-2"><span class="badge-soft">Preferencias guardadas</span></div>':"")+(m.plan?'<div class="mt-2"><span class="badge-ok">&#10003; Tabla de entrenamientos actualizada</span> <button type="button" class="text-xs underline ml-1" style="color:#7dd3fc" data-go="plan">Ver en Plan</button></div>':"")}
+d.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>show(b.dataset.go));
 box.appendChild(d)
 if(m.quick&&m.quick.length&&m===chat[chat.length-1]&&!busy){
 const q=document.createElement("div");q.className="flex flex-wrap gap-2";
@@ -595,7 +602,7 @@ $("aSignup").onclick=()=>auth("up");
 $("btnReal").onclick=()=>sync("real");
 $("btnDemo").onclick=()=>sync("demo");
 $("btnIcs").onclick=ics;
-$("btnSave").onclick=save;$("mode1").onclick=()=>setMode(1);$("mode2").onclick=()=>setMode(2);
+$("btnSave").onclick=save;$("planAsk").onclick=planAsk;$("planClear").onclick=planClear;$("mode1").onclick=()=>setMode(1);$("mode2").onclick=()=>setMode(2);
 $("btnOut").onclick=()=>{bearer=null;srvExp=0;rememberKey(null);try{if(session)localStorage.removeItem("gc_cache_"+session.user.id)}catch(e){}$("sApiKey").value="";$("sGemini").value="";$("sToken").value="";sb.auth.signOut()};
 $("chatForm").onsubmit=e=>{e.preventDefault();ask($("chatIn").value)};
 document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>ask(b.textContent));

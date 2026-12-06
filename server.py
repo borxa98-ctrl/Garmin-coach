@@ -1089,6 +1089,18 @@ def get_plan(authorization: Optional[str] = Header(None)):
         return JSONResponse({"error": str(e)}, status_code=400)
 
 
+@app.delete("/api/plan")
+def clear_plan(authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        sb().table("training_plans").delete().eq("user_id", uid).execute()
+        return {"ok": True}
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
 @app.get("/api/preferences")
 def get_preferences(authorization: Optional[str] = Header(None)):
     try:
