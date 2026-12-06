@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from supabase import create_client
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL = "gemini-3.5-flash-lite"
+MODEL = "gemini-2.5-flash"
 
 app = FastAPI()
 
@@ -41,14 +41,14 @@ def api_error_handler(request, exc):
 class SettingsIn(BaseModel):
     garmin_api_key: Optional[str] = Field(None, max_length=512)
     gemini_key: Optional[str] = Field(None, max_length=256)
-    garmin_bearer_token: Optional[str] = Field(None, max_length=4096)
+    garmin_bearer_token: Optional[str] = Field(None, max_length=20000)
     garmin_token_expires_at: Optional[float] = None
 
 
 class SyncIn(BaseModel):
     action: Literal["demo", "real", "sync_metrics", "sync_and_plan"] = "sync_and_plan"
     garmin_api_key: Optional[str] = Field(None, max_length=512)
-    garmin_bearer_token: Optional[str] = Field(None, max_length=4096)
+    garmin_bearer_token: Optional[str] = Field(None, max_length=20000)
     garmin_token_expires_at: Optional[float] = None
     sport: str = Field("Running", max_length=40)
     goal: str = Field("Mejorar resistencia", max_length=60)
@@ -212,6 +212,10 @@ def norm_ts(value):
         return None
     value = float(value)
     return value / 1000 if value > 1e11 else value
+
+
+def is_garth(token):
+    return (token or "").strip()[:1] in ("{", "[")
 
 
 def parse_bearer(token, expires_at=None):
@@ -428,12 +432,21 @@ def get_activities(key):
     return result
 
 
+def env_gemini_key():
+    return (os.environ.get("GEMINI_API_KEY") or os.environ.get("DEFAULT_GEMINI_KEY") or "").strip()
+
+
 def get_gemini_key(profile):
-    own = dec(profile.get("gemini_key_enc")) if profile else None
-    key = own or os.environ.get("GEMINI_API_KEY") or os.environ.get("DEFAULT_GEMINI_KEY")
+    own = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
+    key = own or env_gemini_key()
     if not key:
         raise ApiError("El servidor no tiene API Key de Gemini configurada (GEMINI_API_KEY).")
     return key
+
+
+def stored_garth(profile):
+    raw = safe(lambda: dec((profile or {}).get("garmin_token_enc")))
+    return raw if is_garth(raw) else None
 
 
 def stored_token(profile):
@@ -450,9 +463,11 @@ def stored_token(profile):
 
 def resolve_api_key(profile, supplied=None, bearer=None, bearer_exp=None):
     key = (supplied or "").strip() or (dec((profile or {}).get("garmin_api_key_enc")) if profile else None)
-    token, exp = parse_bearer(bearer, bearer_exp) if (bearer or "").strip() else (None, None)
+    token, exp = parse_bearer(bearer, bearer_exp) if (bearer or "").strip() and not is_garth(bearer) else (None, None)
     if not token:
         token, exp = stored_token(profile)
+    if not key and not token and (is_garth(bearer) or stored_garth(profile)):
+        return "garth:" + (bearer.strip() if is_garth(bearer) else stored_garth(profile))
     if not key and not token:
         raise ApiError("Guarda tu Clave API personal de Garmin Connect en Ajustes.")
     if not key:
@@ -471,7 +486,64 @@ def store_bearer(uid, token, exp):
     }, on_conflict="user_id").execute()
 
 
-def fetch_metrics(api_key):
+def fetch_metrics_garth(dump):
+    from garminconnect import Garmin
+
+    client = Garmin()
+    client.garth.loads(dump)
+    today = datetime.date.today().isoformat()
+    sleep = safe(lambda: client.get_sleep_data(today)) or {}
+    dto = sleep.get("dailySleepDTO") or {}
+    seconds = dto.get("sleepTimeSeconds")
+    score = ((dto.get("sleepScores") or {}).get("overall") or {}).get("value")
+    rhr = safe(lambda: find_key(client.get_rhr_day(today), ["restingHeartRate", "value"]))
+    hrv = safe(lambda: client.get_hrv_data(today)) or {}
+    summary = hrv.get("hrvSummary") or {}
+    bb = safe(lambda: client.get_body_battery(today, today))
+    level = None
+    for day in bb or []:
+        for pair in day.get("bodyBatteryValuesArray") or []:
+            if len(pair) >= 2 and pair[1] is not None:
+                level = pair[1]
+    acts = []
+    for a in (safe(lambda: client.get_activities(0, 5)) or [])[:5]:
+        distance, duration, hr = a.get("distance"), a.get("duration"), a.get("averageHR")
+        acts.append({
+            "name": a.get("activityName"),
+            "type": (a.get("activityType") or {}).get("typeKey"),
+            "date": a.get("startTimeLocal"),
+            "distance_km": round(distance / 1000, 2) if isinstance(distance, (int, float)) else None,
+            "duration_min": round(duration / 60, 1) if isinstance(duration, (int, float)) else None,
+            "avg_hr": round(hr) if isinstance(hr, (int, float)) else None,
+        })
+    metrics = {
+        "fecha": today,
+        "sleep_hours": round(seconds / 3600, 1) if seconds else None,
+        "sleep_score": score,
+        "resting_hr": int(rhr) if isinstance(rhr, (int, float)) else None,
+        "hrv": summary.get("lastNightAvg"),
+        "hrv_status": summary.get("status"),
+        "body_battery": level,
+        "activities": acts,
+    }
+    if all(metrics[k] is None for k in ("sleep_hours", "resting_hr", "hrv", "body_battery")) and not acts:
+        raise ApiError("Garmin no ha devuelto datos con el token serializado.")
+    return metrics
+
+
+def fetch_metrics(api_key, garth=None):
+    if api_key.startswith("garth:"):
+        return fetch_metrics_garth(api_key[6:])
+    try:
+        return fetch_metrics_api(api_key)
+    except ApiError as e:
+        if garth and e.kind != "auth":
+            print("[garmin] API personal no disponible, usando token garth: " + e.message, flush=True)
+            return fetch_metrics_garth(garth)
+        raise
+
+
+def fetch_metrics_api(api_key):
     garmin_token(api_key)
     today = datetime.date.today().isoformat()
     yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
@@ -529,9 +601,9 @@ def store_metrics(uid, metrics):
     return row_to_metrics(merged)
 
 
-def get_metrics(uid, api_key):
+def get_metrics(uid, api_key, garth=None):
     try:
-        metrics = fetch_metrics(api_key)
+        metrics = fetch_metrics(api_key, garth)
     except Exception as e:
         rows = load_daily(uid, 1)
         if not rows:
@@ -610,7 +682,7 @@ def build_prompt(metrics, sport, goal, level, minutes, history, prefs=None, dail
     )
 
 
-MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"]
+MODELS = ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
 FALLBACK_CODES = ("503", "429", "404", "unavailable", "resource_exhausted", "not_found", "overloaded")
 
 
@@ -636,7 +708,14 @@ def generate_workout(gemini_key, prompt, json_mode=False):
 
     try:
         config = types.GenerateContentConfig(response_mime_type="application/json") if json_mode else None
-        response = call_gemini_with_fallback(gemini_key, prompt, config)
+        try:
+            response = call_gemini_with_fallback(gemini_key, prompt, config)
+        except Exception as first:
+            backup = env_gemini_key()
+            if not backup or backup == gemini_key:
+                raise
+            print("[gemini] fallo con la clave de Ajustes, usando la del servidor: " + str(first)[:200], flush=True)
+            response = call_gemini_with_fallback(backup, prompt, config)
     except Exception as e:
         text = str(e).lower()
         if any(k in text for k in ("api key", "api_key", "permission", "401", "403")):
@@ -653,9 +732,10 @@ def generate_workout(gemini_key, prompt, json_mode=False):
 def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, bearer_exp=None):
     minutes = max(15, min(120, int(minutes)))
     profile = load_profile(uid)
+    garth = (bearer.strip() if is_garth(bearer) else None) or stored_garth(profile)
 
     if mode == "sync_metrics":
-        metrics, warning = get_metrics(uid, resolve_api_key(profile, api_key, bearer, bearer_exp))
+        metrics, warning = get_metrics(uid, resolve_api_key(profile, api_key, bearer, bearer_exp), garth)
         result = {"metrics": metrics}
         if warning:
             result["warning"] = warning
@@ -664,11 +744,12 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
     demo = mode == "demo"
     warning = None
     if demo:
-        gemini_key = (dec(profile.get("gemini_key_enc")) if profile else None) or os.environ.get("GEMINI_API_KEY") or os.environ.get("DEFAULT_GEMINI_KEY")
+        gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
+        gemini_key = gemini_key or env_gemini_key()
         metrics = demo_metrics()
     else:
         gemini_key = get_gemini_key(profile)
-        metrics, warning = get_metrics(uid, resolve_api_key(profile, api_key, bearer, bearer_exp))
+        metrics, warning = get_metrics(uid, resolve_api_key(profile, api_key, bearer, bearer_exp), garth)
 
     history = recent_history(uid, 7)
     daily = safe(lambda: load_daily(uid, 7)) or []
@@ -710,7 +791,16 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
             raise ApiError("La API Key de Gemini no parece válida: no debe tener espacios y debe tener al menos 20 caracteres.")
         data = {"user_id": uid, "updated_at": now_iso()}
         result = {"status": "connected"}
-        token, exp = parse_bearer(body.garmin_bearer_token, body.garmin_token_expires_at) if (body.garmin_bearer_token or "").strip() else (None, None)
+        raw_token = (body.garmin_bearer_token or "").strip()
+        garth = raw_token if is_garth(raw_token) else None
+        token, exp = parse_bearer(raw_token, body.garmin_token_expires_at) if raw_token and not garth else (None, None)
+        if garth:
+            try:
+                json.loads(garth)
+            except Exception:
+                raise ApiError("El token serializado de garth no es un JSON válido.")
+            data["garmin_token_enc"] = enc(garth)
+            data["garmin_token_expires_at"] = None
         if api_key or token:
             profile = load_profile(uid)
             probe = api_key or (dec((profile or {}).get("garmin_api_key_enc")) if profile else None) or ("bearer:" + token)
@@ -741,8 +831,10 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         if api_key or token:
             if api_key:
                 result["hint"] = "..." + api_key[-4:]
-            result["has_token"] = bool(token)
+            result["has_token"] = bool(token or garth)
             return result
+        if garth:
+            return {"status": "connected", "has_token": True}
         return {"ok": True}
     except ApiError:
         raise
@@ -758,7 +850,7 @@ def settings_status(authorization: Optional[str] = Header(None)):
         key = safe(lambda: dec(profile.get("garmin_api_key_enc")))
         token, exp = stored_token(profile)
         return {
-            "connected": bool(profile.get("garmin_api_key_enc") or token),
+            "connected": bool(profile.get("garmin_api_key_enc") or token or stored_garth(profile)),
             "hint": ("..." + key[-4:]) if key else None,
             "token_valid": bool(token),
             "token_expires_at": exp,
@@ -812,11 +904,11 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
         return JSONResponse({"error": "No autorizado."}, status_code=401)
     try:
         new_db()
-        profiles = sb().table("user_profiles").select("user_id,garmin_api_key_enc").execute().data
+        profiles = sb().table("user_profiles").select("user_id,garmin_api_key_enc,garmin_token_enc").execute().data
         today = datetime.date.today().isoformat()
         synced, skipped, errors = 0, 0, []
         for p in profiles:
-            if not p.get("garmin_api_key_enc"):
+            if not (p.get("garmin_api_key_enc") or p.get("garmin_token_enc")):
                 continue
             uid = p["user_id"]
             try:
