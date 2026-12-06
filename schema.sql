@@ -91,3 +91,26 @@ revoke all on public.session_logs from anon, authenticated;
 grant select on public.session_logs to authenticated;
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;
+
+create table if not exists public.activities (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  activity_id text not null,
+  start_time text,
+  name text,
+  type text,
+  summary jsonb not null default '{}'::jsonb,
+  laps jsonb,
+  zones jsonb,
+  samples jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, activity_id)
+);
+create index if not exists activities_user_start_idx on public.activities(user_id, start_time desc);
+alter table public.activities enable row level security;
+drop policy if exists "activities_select_own" on public.activities;
+create policy "activities_select_own" on public.activities for select to authenticated using (auth.uid() = user_id);
+revoke all on public.activities from anon, authenticated;
+grant select on public.activities to authenticated;
+alter table public.session_logs add column if not exists live jsonb;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
