@@ -168,7 +168,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         return client
 
     def who(authorization, x_api_key):
-        want = os.environ.get("APP_API_KEY", "")
+        want = os.environ.get("API_SECRET_KEY") or os.environ.get("APP_API_KEY") or ""
         if want and not secrets.compare_digest(want.encode(), (x_api_key or "").encode()):
             raise deps.ApiError("Clave de acceso (X-API-Key) incorrecta o ausente. Introdúcela en Ajustes.", 401)
         return deps.current_user(authorization)

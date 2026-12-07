@@ -226,7 +226,7 @@ select.field option{background:#16181d;color:#fff}
 <p class="lbl">Calendario del reloj (cuenta Garmin Connect)</p>
 <p class="text-xs leading-relaxed" style="color:var(--dim)">El correo y la contraseña de Garmin viven solo en el servidor (variables de Render). Conecta una vez; si Garmin pide verificación, escribirás el código aquí. <span id="gcState" style="color:#fff"></span></p>
 <button type="button" id="btnGc" class="btn btn-ghost !text-slate-200 text-sm">Conectar cuenta Garmin</button>
-<input id="sAppKey" type="password" data-eye autocomplete="off" placeholder="Clave de acceso X-API-Key (APP_API_KEY de Render)" class="field">
+<input id="sAppKey" type="password" data-eye autocomplete="off" placeholder="Clave de acceso X-API-Key (API_SECRET_KEY de Render)" class="field">
 <button type="button" id="btnWake" class="btn btn-ghost !text-slate-200 text-sm">Despertar / verificar servidor</button>
 </div>
 <button id="btnSave" class="btn btn-grad">Guardar y Conectar Garmin</button>
@@ -734,7 +734,7 @@ const last=Object.values(wst).filter(w=>w.updated_at).sort((a,b)=>b.updated_at-a
 let h='<div class="flex items-center justify-between"><span class="lbl">Sincronización Garmin</span><span class="sec">'+os+'</span></div>';
 h+=last?'<p class="text-sm mt-2" style="color:'+t[0]+'">● '+esc(last.name||"Sesión")+" · "+t[1]+(last.status==="error"&&last.error?": "+esc(last.error):"")+'</p>':'<p class="sec mt-2">Aún no has enviado ninguna sesión al reloj.</p>';
 if(os!=="Escritorio")h+='<p class="text-xs mt-1" style="color:var(--dim)">Tras enviar, abre Garmin Connect en el móvil para que el reloj reciba el entreno.</p>';
-h+='<div class="grid grid-cols-2 gap-2 mt-3"><button id="gsOpen" class="btn btn-ghost !text-slate-200 text-sm !px-2">Abrir Garmin Connect</button><button id="gsChk" class="btn btn-grad text-sm !px-2"'+(gs.busy?" disabled":"")+'>'+(gs.busy?"Comprobando...":"Comprobar actividad")+'</button></div>';
+h+='<div class="grid grid-cols-3 gap-2 mt-3"><button id="gsConn" class="btn btn-ghost !text-slate-200 text-sm !px-2">Conectar / 2FA</button><button id="gsOpen" class="btn btn-ghost !text-slate-200 text-sm !px-2">Abrir Garmin Connect</button><button id="gsChk" class="btn btn-grad text-sm !px-2"'+(gs.busy?" disabled":"")+'>'+(gs.busy?"Comprobando...":"Comprobar actividad")+'</button></div>';
 if(gs.msg)h+='<p class="text-xs mt-2" style="color:var(--dim)">'+esc(gs.msg)+'</p>';
 for(const a of gs.recent.slice(0,4)){const m=a.metrics||{},pd=planForDate(a.date),pl=pd&&pd.duration_min,re=m.duracion_min;
 h+='<div class="mt-2 pt-2" style="border-top:1px solid #262932"><div class="text-sm font-semibold break-words">'+esc(a.name)+' <span class="sec">'+esc(a.date||"")+'</span></div>'
@@ -742,10 +742,14 @@ h+='<div class="mt-2 pt-2" style="border-top:1px solid #262932"><div class="text
 +(pd?'<div class="text-xs" style="color:#06b6d4">Planificado '+(pl||"N/D")+" min · Realizado "+re+" min"+(typeof re==="number"&&pl?" ("+(re>=pl?"+":"")+Math.round(re-pl)+")":"")+'</div>':'')+'</div>'}
 el.innerHTML=h;
 $("gsOpen").onclick=openGarmin;
-$("gsChk").onclick=async()=>{gs.busy=true;gs.msg="";renderSyncCard();
-try{const j=await api("/api/activities/sync");gs.recent=j.recent||[];gs.msg=j.new?j.new+" actividad(es) nueva(s) guardada(s).":"Sin actividades nuevas en los últimos 2 días."}
-catch(e){gs.msg=e.message}
-gs.busy=false;renderSyncCard()}}
+$("gsConn").onclick=()=>garminLogin();
+$("gsChk").onclick=()=>checkActs(false)}
+async function checkActs(auto){
+if(gs.busy)return;gs.busy=true;if(!auto)gs.msg="";renderSyncCard();
+try{const j=await api("/api/activities/sync");gs.recent=j.recent||[];gs.msg=j.new?j.new+" actividad(es) nueva(s) guardada(s).":"Sin actividades nuevas en los últimos 2 días.";try{localStorage.setItem("gc_acts_at",String(Date.now()))}catch(e){}}
+catch(e){if(!auto||e.kind!=="needs_login")gs.msg=e.message}
+gs.busy=false;renderSyncCard()}
+function autoActs(){let t=0;try{t=Number(localStorage.getItem("gc_acts_at"))||0}catch(e){}if(Date.now()-t>900000)checkActs(true)}
 renderSyncCard();
 async function loadWorkouts(){try{const j=await api("/api/workouts/status");wst=j.items||{};renderPlan();renderGoal(true);renderSyncCard()}catch(e){}}
 function askMfa(tokOnly){return new Promise(res=>{
@@ -1050,7 +1054,7 @@ async function loadStatus(){
 try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint);loadGc()}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts()]);startAuto();autoSync(true)}
+if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts()]);autoActs();startAuto();autoSync(true)}
 else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];prefs=null;plan=null;planAt=null;logs={};acts={};openKey=null;openAct=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();
