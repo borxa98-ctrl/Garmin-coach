@@ -689,7 +689,7 @@ el.innerHTML='<div class="flex items-center gap-2">'+ico+'<span class="lbl">Pró
 +'<div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:96px;height:96px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle class="ring" cx="50" cy="50" r="42" fill="none" stroke="#f59e0b" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="'+(263.9*(1-Math.max(0,Math.min(1,frac))))+'"/></svg><span class="big absolute inset-0 flex items-center justify-center '+(big.length>2?"text-[22px]":"text-[34px]")+'">'+big+'</span></div>'
 +'<div class="min-w-0 space-y-1"><div class="text-base font-semibold break-words">'+esc(n.d.session||n.d.type||"Sesión")+'</div><div class="sec">'+(off===0?"Hoy":off===1?"Mañana":off==null?"Pendiente":"En "+off+" días")+(n.d.duration_min?" · "+n.d.duration_min+" min":"")+'</div>'+(n.d.intensity?'<div class="sec" style="color:#f59e0b">'+esc(n.d.intensity)+'</div>':"")
 +'<div class="flex flex-wrap gap-2 mt-1"><button class="btn btn-grad !w-auto !py-2 !px-4 text-sm" data-goal="'+n.k+'">'+(run?"Sesión en curso":"Ver sesión")+'</button><button class="btn btn-ghost !w-auto !py-2 !px-3 text-sm" data-watch="'+n.k+'">'+wLabel(n.k)+'</button></div></div></div>'}
-setInterval(renderGoal,1500);renderGoal();renderSyncCard();
+setInterval(renderGoal,1500);renderGoal();
 document.addEventListener("click",async e=>{const w=e.target.closest("[data-watch]");if(w){await sendWatch(w.dataset.watch,w);return}const g=e.target.closest("[data-goal]");if(g){openKey=g.dataset.goal;show("plan");renderPlan()}});
 const MM={sleep:["sleep_score","#0099ff","Puntuación"],bb:["body_battery","#10b981","Body Battery"],hrv:["hrv","#0099ff","VFC (ms)"],rhr:["resting_hr","#ef4444","Pulso en reposo (ppm)"]};
 const openM=new Set(),mCharts={};
@@ -746,6 +746,7 @@ $("gsChk").onclick=async()=>{gs.busy=true;gs.msg="";renderSyncCard();
 try{const j=await api("/api/activities/sync");gs.recent=j.recent||[];gs.msg=j.new?j.new+" actividad(es) nueva(s) guardada(s).":"Sin actividades nuevas en los últimos 2 días."}
 catch(e){gs.msg=e.message}
 gs.busy=false;renderSyncCard()}}
+renderSyncCard();
 async function loadWorkouts(){try{const j=await api("/api/workouts/status");wst=j.items||{};renderPlan();renderGoal(true);renderSyncCard()}catch(e){}}
 function askMfa(tokOnly){return new Promise(res=>{
 const ov=$("mfaOv"),inp=$("mfaCode"),msg=$("mfaMsg"),ok=$("mfaOk"),no=$("mfaNo"),tb=$("mfaTokBtn"),tt=$("mfaTokTxt");
