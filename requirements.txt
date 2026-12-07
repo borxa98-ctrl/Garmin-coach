@@ -5,4 +5,5 @@ google-genai
 supabase
 cryptography
 pydantic
-garminconnect
+garminconnect>=0.3.21
+firebase-admin

@@ -43,8 +43,6 @@ class SettingsIn(BaseModel):
     gemini_key: Optional[str] = Field(None, max_length=256)
     garmin_bearer_token: Optional[str] = Field(None, max_length=20000)
     garmin_token_expires_at: Optional[float] = None
-    intervals_athlete_id: Optional[str] = Field(None, max_length=40)
-    intervals_api_key: Optional[str] = Field(None, max_length=120)
 
 
 class SyncIn(BaseModel):
@@ -796,16 +794,8 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         uid = current_user(authorization)
         api_key = (body.garmin_api_key or "").strip()
         gemini_key = (body.gemini_key or "").strip()
-        iv_id = (body.intervals_athlete_id or "").strip()
-        iv_key = (body.intervals_api_key or "").strip()
-        if not (api_key or gemini_key or iv_id or iv_key or (body.garmin_bearer_token or "").strip()):
+        if not (api_key or gemini_key or (body.garmin_bearer_token or "").strip()):
             raise ApiError("No hay nada que guardar.")
-        if (iv_id or iv_key) and not (iv_id and iv_key):
-            raise ApiError("Intervals.icu necesita el Athlete ID y la API Key a la vez.")
-        if iv_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", iv_id):
-            raise ApiError("El Athlete ID de Intervals.icu no es válido (por ejemplo i12345).")
-        if iv_key and not re.fullmatch(r"[A-Za-z0-9_-]{8,120}", iv_key):
-            raise ApiError("La API Key de Intervals.icu no parece válida: sin espacios y de al menos 8 caracteres.")
         if api_key and (re.search(r"\s", api_key) or not 16 <= len(api_key) <= 512):
             raise ApiError("La Clave API de Garmin no parece válida: no debe tener espacios y debe tener al menos 16 caracteres.")
         if gemini_key and (re.search(r"\s", gemini_key) or not 20 <= len(gemini_key) <= 256):
@@ -848,13 +838,6 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
                 data["garmin_token_expires_at"] = datetime.datetime.fromtimestamp(exp, datetime.timezone.utc).isoformat()
         if gemini_key:
             data["gemini_key_enc"] = enc(gemini_key)
-        if iv_id and iv_key:
-            check = intervals_request("GET", iv_id, iv_key, "")
-            if check.status_code in (401, 403, 404):
-                raise ApiError("Intervals.icu rechazó el Athlete ID o la API Key. Revísalos en intervals.icu > Ajustes > Desarrollador.")
-            data["intervals_athlete_id"] = iv_id
-            data["intervals_key_enc"] = enc(iv_key)
-            result["intervals"] = True
         sb().table("user_profiles").upsert(data, on_conflict="user_id").execute()
         if api_key or token:
             if api_key:
@@ -862,9 +845,7 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
             result["has_token"] = bool(token or garth)
             return result
         if garth:
-            return {"status": "connected", "has_token": True, **({"intervals": True} if iv_id else {})}
-        if iv_id:
-            return {"ok": True, "intervals": True}
+            return {"status": "connected", "has_token": True}
         return {"ok": True}
     except ApiError:
         raise
@@ -884,7 +865,6 @@ def settings_status(authorization: Optional[str] = Header(None)):
             "hint": ("..." + key[-4:]) if key else None,
             "token_valid": bool(token),
             "token_expires_at": exp,
-            "intervals_id": profile.get("intervals_athlete_id") if profile.get("intervals_key_enc") else None,
         }
     except ApiError:
         raise
@@ -1421,8 +1401,6 @@ def undo_session(week: int, day: int, authorization: Optional[str] = Header(None
 
 
 WD_IDX = {"lun": 0, "mar": 1, "mie": 2, "jue": 3, "vie": 4, "sab": 5, "dom": 6}
-INTERVALS_API = os.environ.get("INTERVALS_API_BASE", "https://intervals.icu/api/v1")
-SPORT_TYPE = {"Running": "Run", "Ciclismo": "Ride", "Natación": "Swim", "Fuerza": "WeightTraining", "Triatlón": "Run", "Senderismo": "Hike"}
 FIT_SPORT = {"Running": 1, "Ciclismo": 2, "Natación": 5, "Fuerza": 10, "Triatlón": 1, "Senderismo": 17}
 
 
@@ -1517,45 +1495,6 @@ def workout_items(day):
     return items
 
 
-def fmt_dur(seconds):
-    if seconds % 60 == 0:
-        return str(seconds // 60) + "m"
-    return str(seconds) + "s"
-
-
-def step_text(s):
-    amount = (str(s["meters"]) + "m") if s.get("meters") else fmt_dur(int(s["seconds"] or 60))
-    if s.get("pace"):
-        mm, ss = int(s["pace"]), round((s["pace"] % 1) * 60)
-        return "- " + amount + " " + str(mm) + ":" + str(ss).zfill(2) + "/km Pace"
-    return "- " + amount + " Z" + str(s.get("zone") or 2) + " HR"
-
-
-def intervals_text(day):
-    lines = []
-    for it in workout_items(day):
-        if "repeat" in it:
-            lines += ["", "Series " + str(it["repeat"]) + "x"] + [step_text(s) for s in it["steps"]]
-        else:
-            lines += ["", it["name"]] + [step_text(it)]
-    return "\n".join(lines).strip()
-
-
-def intervals_creds(profile):
-    iid = ((profile or {}).get("intervals_athlete_id") or "").strip()
-    key = safe(lambda: dec((profile or {}).get("intervals_key_enc")))
-    if not iid or not key:
-        raise ApiError("Conecta Intervals.icu en Ajustes (opcional) o usa el botón Descargar .FIT.")
-    return iid, key
-
-
-def intervals_request(method, iid, key, path, payload=None):
-    try:
-        return requests.request(method, INTERVALS_API + "/athlete/" + iid + path, json=payload, auth=("API_KEY", key), timeout=25)
-    except Exception as e:
-        raise ApiError("No se pudo contactar con Intervals.icu: " + str(e)[:120], kind="network")
-
-
 def fit_crc(data, crc=0):
     table = [0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400]
     for b in data:
@@ -1619,34 +1558,6 @@ def planned_day(uid, week, day):
         return plan, plan["weeks"][week]["days"][day]
     except Exception:
         raise ApiError("Esa sesión ya no existe en tu plan.", 404)
-
-
-@app.post("/api/session/send-to-watch")
-def send_to_watch(body: WatchIn, authorization: Optional[str] = Header(None)):
-    try:
-        uid = current_user(authorization)
-        rate_limit(uid, "metrics", limit_per_hour("METRICS_RATE_PER_HOUR", 120))
-        plan, day = planned_day(uid, body.week, body.day)
-        if day.get("type") == "Descanso":
-            raise ApiError("Es un día de descanso: no hay entrenamiento que enviar.")
-        iid, key = intervals_creds(load_profile(uid))
-        when = session_date(plan, body.week, body.day)
-        name = str(day.get("session") or day.get("type") or "Entrenamiento")[:80]
-        description = intervals_text(day)
-        payload = {
-            "category": "WORKOUT", "start_date_local": when.isoformat() + "T00:00:00", "name": name,
-            "type": SPORT_TYPE.get(body.sport or "", "Run"), "description": description,
-        }
-        r = intervals_request("POST", iid, key, "/events", payload)
-        if r.status_code in (401, 403):
-            raise ApiError("Intervals.icu rechazó las credenciales. Revisa el Athlete ID y la API Key en Ajustes.")
-        if r.status_code >= 300:
-            raise ApiError("Intervals.icu respondió con el error " + str(r.status_code) + ": " + (r.text or "")[:160])
-        return {"date": when.isoformat(), "name": name, "text": description}
-    except ApiError:
-        raise
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
 
 
 @app.get("/api/session/fit")
@@ -1816,3 +1727,14 @@ def icon():
 @app.get("/sw.js")
 def service_worker():
     return Response(SW_JS, media_type="application/javascript", headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
+
+
+from types import SimpleNamespace
+
+from backend.main import create_router
+
+app.include_router(create_router(SimpleNamespace(
+    current_user=current_user, rate_limit=rate_limit, enc=enc, dec=dec, ApiError=ApiError,
+    json=lambda body, status: JSONResponse(body, status_code=status),
+    planned_day=planned_day, session_date=session_date, workout_items=workout_items,
+)))
