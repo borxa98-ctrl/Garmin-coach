@@ -519,4 +519,16 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             return {"new": len(new), "recent": recent, "checked_at": now()}
         return run(go, True)
 
+    if store_factory is None and os.environ.get("FIREBASE_CREDENTIALS"):
+        import threading
+
+        def boot():
+            try:
+                from backend.seed import seed_placas
+                print("firestore seed ok:", seed_placas(store()), flush=True)
+            except Exception as e:
+                print("firestore seed error:", str(e)[:300], flush=True)
+
+        threading.Thread(target=boot, daemon=True).start()
+
     return router
