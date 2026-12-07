@@ -166,6 +166,7 @@ select.field option{background:#16181d;color:#fff}
 
 <div id="liveOv" class="hidden fixed inset-0 z-50 overflow-y-auto" style="background:#000"></div>
 <div id="wakeBar" class="hidden fixed top-0 inset-x-0 z-[70] text-center text-sm p-2" style="background:#0099ff;color:#fff">Despertando servidor en la nube, esto puede tardar unos 40 segundos la primera vez...</div>
+<div id="pauseBar" class="hidden fixed top-0 inset-x-0 z-[65] text-center text-sm p-2" style="background:#f59e0b;color:#000"></div>
 <div id="mfaOv" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-4" style="background:rgba(0,0,0,.85)">
 <div class="w-full max-w-sm rounded-2xl p-5 space-y-3" style="background:#16181d;border:1px solid #262932">
 <p class="text-base font-semibold">Verificación de Garmin</p>
@@ -293,6 +294,12 @@ out.push("<li>"+inl(m[2])+"</li>");continue}
 if(m=line.match(/^>\s?(.*)/)){close(0);out.push("<blockquote>"+inl(m[1])+"</blockquote>");continue}
 close(0);out.push("<p>"+inl(line)+"</p>")}
 close(0);return out.join("")}
+let pauseT=null;
+function showPause(u){const b=$("pauseBar");if(!b)return;clearTimeout(pauseT);
+if(!u||u*1000<=Date.now()){b.classList.add("hidden");return}
+const d=new Date(u*1000),m=Math.max(1,Math.round((u*1000-Date.now())/60000));
+b.textContent="Garmin ha limitado las peticiones. No se enviarán más hasta las "+d.toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"})+" (en "+Math.floor(m/60)+" h "+m%60+" min).";
+b.classList.remove("hidden");pauseT=setTimeout(()=>showPause(u),60000)}
 const appKey=()=>{try{return localStorage.getItem("gc_appkey")||""}catch(e){return""}};
 let wakeN=0;
 async function api(path,opts={}){
@@ -300,7 +307,7 @@ let shown=false;const wt=setTimeout(()=>{shown=true;wakeN++;$("wakeBar").classLi
 try{var r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{}),...(opts.headers||{})}});
 }finally{clearTimeout(wt);if(shown){wakeN--;if(wakeN<=0){wakeN=0;$("wakeBar").classList.add("hidden")}}}
 let j={};try{j=await r.json()}catch(e){}
-if(!r.ok||j.error){const er=new Error(j.error||j.detail||("Error "+r.status));er.kind=j.kind;er.status=r.status;throw er}
+if(!r.ok||j.error){const er=new Error(j.error||j.detail||("Error "+r.status));er.kind=j.kind;er.status=r.status;if(j.kind==="rate"&&j.retry_at)showPause(j.retry_at);throw er}
 return j}
 const EYE_ON='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 20C5 20 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 4.2A9.1 9.1 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/></svg>';
@@ -1055,7 +1062,7 @@ $("gcState").textContent="Servidor activo ("+sec+" s). "+(j.firestore?"Firestore
 catch(e){$("gcState").textContent="Servidor no disponible: "+e.message}
 b.disabled=false}
 async function loadStatus(){
-try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint);loadGc()}catch(e){setGarmin(false,null)}}
+try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint);showPause(j.paused_until);loadGc()}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
 if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts()]);autoActs();startAuto();autoSync(true)}
