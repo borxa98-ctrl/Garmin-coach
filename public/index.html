@@ -163,11 +163,16 @@ select.field option{background:#16181d;color:#fff}
 </section>
 
 <div id="liveOv" class="hidden fixed inset-0 z-50 overflow-y-auto" style="background:#000"></div>
+<div id="wakeBar" class="hidden fixed top-0 inset-x-0 z-[70] text-center text-sm p-2" style="background:#0099ff;color:#fff">Despertando servidor en la nube, esto puede tardar unos 40 segundos la primera vez...</div>
 <div id="mfaOv" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-4" style="background:rgba(0,0,0,.85)">
 <div class="w-full max-w-sm rounded-2xl p-5 space-y-3" style="background:#16181d;border:1px solid #262932">
 <p class="text-base font-semibold">Verificación de Garmin</p>
 <p class="text-sm" style="color:var(--dim)">Garmin te ha enviado un código por email o SMS. Escríbelo para terminar de conectar la cuenta.</p>
 <input id="mfaCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="123456" class="field text-center text-xl tracking-widest">
+<details id="mfaTok" class="rounded-xl p-2" style="border:1px solid #262932"><summary class="text-xs cursor-pointer" style="color:var(--dim)">¿Problemas con Cloudflare? Pegar token manual</summary>
+<p class="text-xs mt-2" style="color:var(--dim)">Genera el login una vez en otro sitio y pega aquí el contenido de garmin_tokens.json.</p>
+<textarea id="mfaTokTxt" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder='{"di_token": ...}' class="field mt-2 text-xs"></textarea>
+<button id="mfaTokBtn" type="button" class="btn btn-ghost !text-slate-200 text-sm mt-2">Importar token</button></details>
 <p id="mfaMsg" class="text-sm text-center min-h-[1.25rem]"></p>
 <div class="grid grid-cols-2 gap-2"><button id="mfaNo" type="button" class="btn btn-ghost !text-slate-200 text-sm">Cancelar</button><button id="mfaOk" type="button" class="btn btn-grad text-sm">Confirmar</button></div>
 </div></div>
@@ -283,8 +288,11 @@ out.push("<li>"+inl(m[2])+"</li>");continue}
 if(m=line.match(/^>\s?(.*)/)){close(0);out.push("<blockquote>"+inl(m[1])+"</blockquote>");continue}
 close(0);out.push("<p>"+inl(line)+"</p>")}
 close(0);return out.join("")}
+let wakeN=0;
 async function api(path,opts={}){
-const r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(opts.headers||{})}});
+let shown=false;const wt=setTimeout(()=>{shown=true;wakeN++;$("wakeBar").classList.remove("hidden")},3000);
+try{var r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(opts.headers||{})}});
+}finally{clearTimeout(wt);if(shown){wakeN--;if(wakeN<=0){wakeN=0;$("wakeBar").classList.add("hidden")}}}
 let j={};try{j=await r.json()}catch(e){}
 if(!r.ok||j.error){const er=new Error(j.error||j.detail||("Error "+r.status));er.kind=j.kind;er.status=r.status;throw er}
 return j}
@@ -706,10 +714,16 @@ const W_TXT={sincronizado:["#34d399","En el calendario de Garmin"],pendiente:["#
 function wLabel(k){const w=wst[k]&&wst[k].status;return w==="sincronizado"?"Sincronizado · reenviar":w==="error"||w==="pendiente"?"Reintentar sincronización":"Sincronizar con Garmin"}
 function wBadge(k){const w=wst[k];if(!w||!W_TXT[w.status])return'<p class="text-xs" style="color:var(--dim)">Sin sincronizar con el reloj</p>';const t=W_TXT[w.status];return'<p class="text-xs" style="color:'+t[0]+'">● '+t[1]+(w.date?" · "+w.date:"")+(w.status==="error"&&w.error?": "+esc(w.error):"")+'</p>'}
 async function loadWorkouts(){try{const j=await api("/api/workouts/status");wst=j.items||{};renderPlan();renderGoal()}catch(e){}}
-function askMfa(){return new Promise(res=>{
-const ov=$("mfaOv"),inp=$("mfaCode"),msg=$("mfaMsg"),ok=$("mfaOk"),no=$("mfaNo");
-ov.classList.remove("hidden");inp.value="";msg.textContent="";setTimeout(()=>inp.focus(),50);
-const done=v=>{ov.classList.add("hidden");ok.onclick=no.onclick=null;res(v)};
+function askMfa(tokOnly){return new Promise(res=>{
+const ov=$("mfaOv"),inp=$("mfaCode"),msg=$("mfaMsg"),ok=$("mfaOk"),no=$("mfaNo"),tb=$("mfaTokBtn"),tt=$("mfaTokTxt");
+ov.classList.remove("hidden");inp.value="";tt.value="";msg.textContent="";$("mfaTok").open=!!tokOnly;
+inp.classList.toggle("hidden",!!tokOnly);ok.classList.toggle("hidden",!!tokOnly);
+if(!tokOnly)setTimeout(()=>inp.focus(),50);else say(msg,"Garmin bloquea el login desde el servidor. Importa un token de respaldo.",false);
+const done=v=>{ov.classList.add("hidden");ok.onclick=no.onclick=tb.onclick=null;res(v)};
+tb.onclick=async()=>{const t=tt.value.trim();if(t.length<20)return say(msg,"Pega el JSON completo del token.",false);
+tb.disabled=true;say(msg,"Importando...",true);
+try{await api("/api/auth/import-token",{method:"POST",body:JSON.stringify({tokens:t})});tb.disabled=false;done(true)}
+catch(e){tb.disabled=false;say(msg,e.message,false)}};
 no.onclick=()=>done(false);
 ok.onclick=async()=>{const c=inp.value.replace(/\s/g,"");if(c.length<4)return say(msg,"Escribe el código completo.",false);
 ok.disabled=true;say(msg,"Verificando...",true);
@@ -720,7 +734,7 @@ setStatus("Conectando con la cuenta de Garmin...");
 try{const j=await api("/api/auth/login",{method:"POST"});
 if(j.status==="needs_mfa"){const ok=await askMfa();if(ok){setStatus("Cuenta de Garmin conectada.");loadGc()}else setStatus("Conexión con Garmin cancelada.",true);return ok}
 setStatus("Cuenta de Garmin conectada.");loadGc();return true
-}catch(e){setStatus(e.message,true);alert(e.message);return false}}
+}catch(e){setStatus(e.message,true);if(e.kind==="blocked"||e.kind==="rate_limited"){const ok=await askMfa(true);if(ok){setStatus("Sesión de respaldo importada.");loadGc()}return ok}alert(e.message);return false}}
 async function loadGc(){
 try{const j=await api("/api/auth/status");$("gcState").textContent=!j.configured?"Faltan GARMIN_EMAIL y GARMIN_PASSWORD en Render.":j.connected?"Cuenta conectada.":j.awaiting_mfa?"Esperando el código de verificación.":"Sin conectar.";$("btnGc").textContent=j.connected?"Reconectar cuenta Garmin":"Conectar cuenta Garmin"}catch(e){$("gcState").textContent=""}}
 async function sendWatch(k,btn,retry){

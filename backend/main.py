@@ -70,6 +70,10 @@ class MfaIn(BaseModel):
     code: str = Field(..., min_length=4, max_length=12)
 
 
+class TokenIn(BaseModel):
+    tokens: str = Field(..., min_length=20, max_length=60000)
+
+
 class SyncIn(BaseModel):
     week: int = Field(..., ge=0, le=11)
     day: int = Field(..., ge=0, le=6)
@@ -231,6 +235,32 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             save_tokens(uid, client)
             store().delete("garmin_mfa", uid)
             return {"status": "ok"}
+        return run(go)
+
+    @router.post("/api/auth/import-token")
+    def auth_import_token(body: TokenIn, authorization: Optional[str] = Header(None)):
+        uid = deps.current_user(authorization)
+        deps.rate_limit(uid, "garmin_import", 10, 3600)
+
+        def go():
+            raw = body.tokens.strip()
+            try:
+                data = json.loads(raw)
+                if not isinstance(data, (dict, list)) or not data:
+                    raise ValueError("vacío")
+            except ValueError:
+                raise Failure("El token no es un JSON válido. Pega el contenido completo de garmin_tokens.json.", 400, "token_invalid")
+            probe = new_garmin()
+            try:
+                probe.client.loads(raw)
+            except Exception:
+                raise Failure("El JSON no tiene el formato de tokens de python-garminconnect (v0.3.21+).", 400, "token_invalid")
+            store().set("garmin_auth", uid, {"tokens": deps.enc(raw), "updated_at": now(), "imported": True})
+            try:
+                store().delete("garmin_mfa", uid)
+            except Exception:
+                pass
+            return {"status": "ok", "imported": True}
         return run(go)
 
     def step_list(builder, items, kind):
