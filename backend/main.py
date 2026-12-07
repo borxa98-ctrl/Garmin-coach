@@ -162,12 +162,10 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
 
     @router.get("/api/health")
     def health(deep: int = 0):
-        info = {
-            "ok": True,
-            "garmin_env": bool(os.environ.get("GARMIN_EMAIL") and os.environ.get("GARMIN_PASSWORD")),
-            "firebase_env": bool(os.environ.get("FIREBASE_CREDENTIALS")),
-        }
+        info = {"status": "ok"}
         if deep:
+            info["garmin_env"] = bool(os.environ.get("GARMIN_EMAIL") and os.environ.get("GARMIN_PASSWORD"))
+            info["firebase_env"] = bool(os.environ.get("FIREBASE_CREDENTIALS"))
             try:
                 store().get("garmin_auth", "__health__")
                 info["firestore"] = True

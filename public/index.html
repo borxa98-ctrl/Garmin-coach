@@ -225,6 +225,7 @@ select.field option{background:#16181d;color:#fff}
 <p class="lbl">Calendario del reloj (cuenta Garmin Connect)</p>
 <p class="text-xs leading-relaxed" style="color:var(--dim)">El correo y la contraseña de Garmin viven solo en el servidor (variables de Render). Conecta una vez; si Garmin pide verificación, escribirás el código aquí. <span id="gcState" style="color:#fff"></span></p>
 <button type="button" id="btnGc" class="btn btn-ghost !text-slate-200 text-sm">Conectar cuenta Garmin</button>
+<button type="button" id="btnWake" class="btn btn-ghost !text-slate-200 text-sm">Despertar / verificar servidor</button>
 </div>
 <button id="btnSave" class="btn btn-grad">Guardar y Conectar Garmin</button>
 <p id="sMsg" class="text-sm text-center min-h-[1.25rem]"></p>
@@ -1006,6 +1007,11 @@ connected=!!on;
 $("gDot").className="inline-block h-2.5 w-2.5 rounded-full "+(on?"bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.8)]":"bg-slate-500");
 $("gTxt").textContent=on?"Conectado a Garmin"+(email?": "+email:""):"Sin conectar"}
 $("btnGc").onclick=()=>garminLogin();
+$("btnWake").onclick=async()=>{const b=$("btnWake");b.disabled=true;const t=Date.now();
+try{const j=await api("/api/health?deep=1");const sec=Math.round((Date.now()-t)/1000);
+$("gcState").textContent="Servidor activo ("+sec+" s). "+(j.garmin_env?"Garmin configurado. ":"Faltan GARMIN_EMAIL/GARMIN_PASSWORD. ")+(j.firestore?"Firestore OK.":j.firebase_env?"Firestore no responde: "+(j.firestore_error||""):"Falta FIREBASE_CREDENTIALS.")}
+catch(e){$("gcState").textContent="Servidor no disponible: "+e.message}
+b.disabled=false}
 async function loadStatus(){
 try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint);loadGc()}catch(e){setGarmin(false,null)}}
 async function onSession(s){
