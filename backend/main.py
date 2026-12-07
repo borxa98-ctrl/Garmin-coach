@@ -2,11 +2,14 @@ import base64
 import datetime
 import hashlib
 import json
+import math
 import os
+import re
+import secrets
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, BackgroundTasks, Header
 from pydantic import BaseModel, Field
 
 MFA_TTL = 600
@@ -59,11 +62,12 @@ class FirestoreStore:
 
 
 class Failure(Exception):
-    def __init__(self, message, status=400, kind="error"):
+    def __init__(self, message, status=400, kind="error", retry_after=None):
         super().__init__(message)
         self.message = message
         self.status = status
         self.kind = kind
+        self.retry_after = retry_after
 
 
 class MfaIn(BaseModel):
@@ -81,12 +85,26 @@ class SyncIn(BaseModel):
     force: bool = False
 
 
+def retry_after(exc):
+    seen = [exc, getattr(exc, "__cause__", None), getattr(exc, "__context__", None)]
+    for e in seen:
+        headers = getattr(getattr(e, "response", None), "headers", None) or {}
+        try:
+            v = headers.get("Retry-After")
+            if v and str(v).strip().isdigit():
+                return min(int(v), 21600)
+        except Exception:
+            pass
+    m = re.search(r"retry[- ]after\D{0,5}(\d+)", str(exc), re.I)
+    return min(int(m.group(1)), 21600) if m else 900
+
+
 def explain(exc):
     text = str(exc)
     low = text.lower()
     name = type(exc).__name__
     if "429" in low or "too many" in low or name == "GarminConnectTooManyRequestsError":
-        return Failure("Garmin ha limitado temporalmente los intentos (429). Espera 15-30 minutos y vuelve a intentarlo; el resto de la app sigue funcionando.", 429, "rate_limited")
+        return Failure("Garmin ha limitado temporalmente los intentos (429). Se pausan las peticiones a Garmin unos minutos; el resto de la app sigue funcionando.", 429, "rate_limited", retry_after(exc))
     if "403" in low or "cloudflare" in low or "forbidden" in low or "blocked" in low:
         return Failure("Garmin/Cloudflare ha bloqueado la IP del servidor (403). Reintenta en unos minutos; el resto de la app sigue funcionando.", 403, "blocked")
     if "mfa" in low or "verification" in low or "code" in low and "invalid" in low:
@@ -149,16 +167,39 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             pass
         return client
 
-    def run(fn):
+    def who(authorization, x_api_key):
+        want = os.environ.get("APP_API_KEY", "")
+        if want and not secrets.compare_digest(want.encode(), (x_api_key or "").encode()):
+            raise deps.ApiError("Clave de acceso (X-API-Key) incorrecta o ausente. Introdúcela en Ajustes.", 401)
+        return deps.current_user(authorization)
+
+    def check_pause():
+        d = store().get("garmin_meta", "pause")
+        if d and d.get("until", 0) > now():
+            raise Failure("Garmin pidió esperar (429). Se reanuda en " + str(math.ceil((d["until"] - now()) / 60)) + " min; mientras, la app sigue funcionando.", 429, "rate_limited")
+
+    def set_pause(f):
+        if f.kind == "rate_limited" and f.retry_after:
+            try:
+                store().set("garmin_meta", "pause", {"until": now() + f.retry_after})
+            except Exception:
+                pass
+
+    def reply(f):
+        set_pause(f)
+        return deps.json({"error": f.message, "kind": f.kind}, f.status)
+
+    def run(fn, garmin=False):
         try:
+            if garmin:
+                check_pause()
             return fn()
         except Failure as f:
-            return deps.json({"error": f.message, "kind": f.kind}, f.status)
+            return reply(f)
         except deps.ApiError:
             raise
         except Exception as e:
-            f = explain(e)
-            return deps.json({"error": f.message, "kind": f.kind}, f.status)
+            return reply(explain(e))
 
     @router.get("/api/health")
     def health(deep: int = 0):
@@ -175,8 +216,8 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         return info
 
     @router.get("/api/auth/status")
-    def auth_status(authorization: Optional[str] = Header(None)):
-        uid = deps.current_user(authorization)
+    def auth_status(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+        uid = who(authorization, x_api_key)
 
         def go():
             doc = store().get("garmin_auth", uid)
@@ -189,8 +230,8 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         return run(go)
 
     @router.post("/api/auth/login")
-    def auth_login(authorization: Optional[str] = Header(None)):
-        uid = deps.current_user(authorization)
+    def auth_login(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+        uid = who(authorization, x_api_key)
         deps.rate_limit(uid, "garmin_login", 6, 3600)
 
         def go():
@@ -209,11 +250,11 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             except Exception:
                 pass
             return {"status": "ok"}
-        return run(go)
+        return run(go, True)
 
     @router.post("/api/auth/mfa")
-    def auth_mfa(body: MfaIn, authorization: Optional[str] = Header(None)):
-        uid = deps.current_user(authorization)
+    def auth_mfa(body: MfaIn, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+        uid = who(authorization, x_api_key)
         deps.rate_limit(uid, "garmin_mfa", 10, 3600)
 
         def go():
@@ -236,8 +277,8 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         return run(go)
 
     @router.post("/api/auth/import-token")
-    def auth_import_token(body: TokenIn, authorization: Optional[str] = Header(None)):
-        uid = deps.current_user(authorization)
+    def auth_import_token(body: TokenIn, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+        uid = who(authorization, x_api_key)
         deps.rate_limit(uid, "garmin_import", 10, 3600)
 
         def go():
@@ -318,12 +359,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         return kind, workout
 
     def uploader(client, kind):
-        return {
-            "running": client.upload_running_workout,
-            "cycling": client.upload_cycling_workout,
-            "swimming": client.upload_swimming_workout,
-            "strength": client.upload_strength_workout,
-        }[kind]
+        return getattr(client, "upload_" + kind + "_workout")
 
     def fingerprint(day, sport, when):
         raw = json.dumps([day, sport, when], sort_keys=True, ensure_ascii=False)
@@ -337,18 +373,69 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             return None
         return {k: doc.get(k) for k in ("status", "workoutId", "date", "name", "error", "week", "day", "updated_at")}
 
+    def is_pending(client, wid):
+        dump = json.dumps(client.get_device_messages(), default=str)
+        return bool(re.search(r"(workout/FIT/|metaDataId\"?: ?)" + re.escape(str(wid)) + r"\b", dump))
+
     @router.get("/api/workouts/status")
-    def workouts_status(authorization: Optional[str] = Header(None)):
-        uid = deps.current_user(authorization)
+    def workouts_status(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+        uid = who(authorization, x_api_key)
 
         def go():
             docs = store().where("garmin_workouts", "uid", uid)
+            for k, d in docs.items():
+                if d.get("status") == "enviando" and now() - d.get("updated_at", 0) > 300:
+                    d.update(status="error", error="El envío no terminó (el servidor se reinició). Pulsa reintentar.", updated_at=now())
+                    store().set("garmin_workouts", k, d)
+            pend = {k: d for k, d in docs.items() if d.get("status") == "envio_solicitado_reloj" and d.get("workoutId")}
+            if pend:
+                try:
+                    check_pause()
+                    client = connected_client(uid)
+                    for k, d in pend.items():
+                        if not is_pending(client, d["workoutId"]):
+                            d.update(status="sincronizado_reloj", updated_at=now())
+                            store().set("garmin_workouts", k, d)
+                except Failure as f:
+                    set_pause(f)
+                except Exception as e:
+                    set_pause(explain(e))
             return {"items": {str(d["week"]) + "-" + str(d["day"]): public(d) for d in docs.values()}}
         return run(go)
 
+    def pipeline(uid, key, base, sport, day, when, wid, scheduled):
+        def save(status, **kw):
+            store().set("garmin_workouts", key, {**base, "status": status, "workoutId": wid, "scheduled": scheduled, "updated_at": now(), **kw})
+
+        try:
+            check_pause()
+            client = connected_client(uid)
+            if wid is None:
+                kind, workout = build_workout(base["name"], sport, day)
+                created = uploader(client, kind)(workout)
+                wid = (created or {}).get("workoutId")
+                if not wid:
+                    raise Failure("Garmin no devolvió el identificador del entrenamiento.", 502, "garmin")
+                save("enviando")
+            if not scheduled:
+                client.schedule_workout(wid, when)
+                scheduled = True
+                save("enviando")
+            device = client.get_device_last_used() or {}
+            did = device.get("userDeviceId") or device.get("deviceId")
+            if not did:
+                raise Failure("Garmin no indica ningún reloj usado recientemente. Sincroniza el reloj con la app Garmin Connect y reintenta.", 404, "device")
+            client.push_workout_to_device(wid, did)
+            save("envio_solicitado_reloj" if is_pending(client, wid) else "sincronizado_reloj", deviceId=did, error=None)
+        except Exception as e:
+            f = e if isinstance(e, Failure) else explain(e)
+            set_pause(f)
+            extra = " El entrenamiento ya está creado" + (" y programado" if scheduled else "") + ": al reintentar no se duplicará." if wid else ""
+            save("error", error=f.message + extra)
+
     @router.post("/api/workouts/sync")
-    def workouts_sync(body: SyncIn, authorization: Optional[str] = Header(None)):
-        uid = deps.current_user(authorization)
+    def workouts_sync(body: SyncIn, bg: BackgroundTasks, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+        uid = who(authorization, x_api_key)
         deps.rate_limit(uid, "garmin_sync", 60, 3600)
 
         def go():
@@ -365,34 +452,71 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             fp = fingerprint(day, sport, when)
             key = doc_id(uid, body.week, body.day)
             prev = store().get("garmin_workouts", key)
+            same = bool(prev and prev.get("fingerprint") == fp)
+            done = ("sincronizado", "sincronizado_reloj", "envio_solicitado_reloj")
+            if same and prev.get("status") in done and not body.force:
+                return {"status": prev["status"], "workoutId": prev.get("workoutId"), "date": when, "already": True}
+            if same and prev.get("status") == "enviando" and now() - prev.get("updated_at", 0) < 120:
+                return {"status": "enviando", "date": when, "already": True}
+            auth = store().get("garmin_auth", uid)
+            if not auth or not auth.get("tokens"):
+                raise Failure("Garmin no está conectado todavía. Pulsa conectar e introduce el código de verificación si te lo piden.", 401, "needs_login")
+            check_pause()
+            wid = prev.get("workoutId") if same and prev.get("workoutId") else None
+            scheduled = bool(wid and prev.get("date") == when and (prev.get("scheduled") or prev.get("status") in done))
             base = {"uid": uid, "week": body.week, "day": body.day, "date": when, "name": name, "sport": sport, "fingerprint": fp}
-            if prev and prev.get("status") == "sincronizado" and prev.get("fingerprint") == fp and not body.force:
-                return {"status": "sincronizado", "workoutId": prev.get("workoutId"), "date": when, "already": True}
-            reuse = prev.get("workoutId") if prev and prev.get("fingerprint") == fp and prev.get("workoutId") else None
-            client = connected_client(uid)
-            workout_id = reuse
-            if workout_id is None:
-                store().set("garmin_workouts", key, {**base, "status": "pendiente", "workoutId": None, "updated_at": now()})
-                kind, workout = build_workout(name, sport, day)
-                try:
-                    created = uploader(client, kind)(workout)
-                except Exception as e:
-                    err = explain(e)
-                    store().set("garmin_workouts", key, {**base, "status": "error", "workoutId": None, "error": err.message, "updated_at": now()})
-                    raise err
-                workout_id = (created or {}).get("workoutId")
-                if not workout_id:
-                    store().set("garmin_workouts", key, {**base, "status": "error", "workoutId": None, "error": "Garmin no devolvió el identificador del entrenamiento.", "updated_at": now()})
-                    raise Failure("Garmin no devolvió el identificador del entrenamiento.", 502, "garmin")
-                store().set("garmin_workouts", key, {**base, "status": "pendiente", "workoutId": workout_id, "updated_at": now()})
-            try:
-                client.schedule_workout(workout_id, when)
-            except Exception as e:
-                err = explain(e)
-                store().set("garmin_workouts", key, {**base, "status": "error", "workoutId": workout_id, "error": err.message, "updated_at": now()})
-                raise Failure(err.message + " El entrenamiento ya está creado: al reintentar solo se programará en el calendario.", err.status, err.kind)
-            store().set("garmin_workouts", key, {**base, "status": "sincronizado", "workoutId": workout_id, "updated_at": now()})
-            return {"status": "sincronizado", "workoutId": workout_id, "date": when, "retried_schedule": reuse is not None}
+            store().set("garmin_workouts", key, {**base, "status": "enviando", "workoutId": wid, "scheduled": scheduled, "updated_at": now()})
+            bg.add_task(pipeline, uid, key, base, sport, day, when, wid, scheduled)
+            return {"status": "enviando", "date": when}
         return run(go)
+
+    def metrics_of(a):
+        def num(v, nd=0):
+            return round(float(v), nd) if isinstance(v, (int, float)) and not isinstance(v, bool) else "N/D"
+
+        typ = ((a.get("activityType") or {}).get("typeKey") or "").lower()
+        sp = a.get("averageSpeed")
+        speed = "N/D"
+        if isinstance(sp, (int, float)) and sp > 0:
+            if typ in ("running", "trail_running", "walking", "hiking", "treadmill_running"):
+                sec = 1000 / sp
+                speed = str(int(sec // 60)) + ":" + str(int(round(sec % 60)) % 60).zfill(2) + " /km"
+            else:
+                speed = str(round(sp * 3.6, 1)) + " km/h"
+        dist, dur = a.get("distance"), a.get("duration")
+        cad = a.get("averageRunningCadenceInStepsPerMinute")
+        if cad is None:
+            cad = a.get("averageBikingCadenceInRevPerMinute")
+        return {
+            "distancia_km": num(dist / 1000, 2) if isinstance(dist, (int, float)) else "N/D",
+            "duracion_min": num(dur / 60, 1) if isinstance(dur, (int, float)) else "N/D",
+            "ritmo_velocidad": speed,
+            "fc_media": num(a.get("averageHR")), "fc_max": num(a.get("maxHR")),
+            "calorias": num(a.get("calories")), "desnivel_m": num(a.get("elevationGain")),
+            "potencia_w": num(a.get("avgPower")), "cadencia": num(cad),
+        }
+
+    @router.get("/api/activities/sync")
+    def activities_sync(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+        uid = who(authorization, x_api_key)
+        deps.rate_limit(uid, "garmin_acts", 30, 3600)
+
+        def go():
+            client = connected_client(uid)
+            today = datetime.date.today()
+            acts = client.get_activities_by_date((today - datetime.timedelta(days=2)).isoformat(), today.isoformat())
+            new = []
+            for a in acts or []:
+                aid = a.get("activityId")
+                if not aid or store().get("garmin_activities", uid + "_" + str(aid)):
+                    continue
+                start = str(a.get("startTimeLocal") or "")
+                doc = {"uid": uid, "activityId": aid, "name": str(a.get("activityName") or "Actividad")[:80], "type": ((a.get("activityType") or {}).get("typeKey") or ""),
+                       "start": start, "date": start[:10], "metrics": metrics_of(a), "saved_at": now()}
+                store().set("garmin_activities", uid + "_" + str(aid), doc)
+                new.append(doc)
+            recent = sorted(store().where("garmin_activities", "uid", uid).values(), key=lambda d: d.get("start", ""), reverse=True)[:10]
+            return {"new": len(new), "recent": recent, "checked_at": now()}
+        return run(go, True)
 
     return router

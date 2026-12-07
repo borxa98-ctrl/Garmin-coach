@@ -105,6 +105,7 @@ select.field option{background:#16181d;color:#fff}
 <div class="grid grid-cols-2 gap-3 mb-3">
 <div class="card p-3"><div class="flex items-center gap-1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span class="lbl">Sueño</span></div><div class="relative mx-auto mt-2" style="width:92px;height:92px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="hrSl" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="hvSl" class="big absolute inset-0 flex items-center justify-center text-[28px]">--</span></div><p id="hsSl" class="sec text-center mt-2">--</p></div><div class="card p-3"><div class="flex items-center gap-1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M10 9l-2 3h4l-2 3"/></svg><span class="lbl !text-[10px] !tracking-normal whitespace-nowrap">Body Battery</span></div><div class="relative mx-auto mt-2" style="width:92px;height:92px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="hrBB" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#10b981" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="hvBB" class="big absolute inset-0 flex items-center justify-center text-[28px]">--</span></div><p id="hsBB" class="sec text-center mt-2">de 100</p></div><div class="card p-3"><div class="flex items-center gap-1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="lbl">VFC</span></div><div class="relative mx-auto mt-2" style="width:92px;height:92px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="hrHRV" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="hvHRV" class="big absolute inset-0 flex items-center justify-center text-[28px]">--</span></div><p id="hsHRV" class="sec text-center mt-2">ms</p></div><div class="card p-3"><div class="flex items-center gap-1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><span class="lbl !text-[10px] !tracking-normal whitespace-nowrap">Pulso</span></div><div class="relative mx-auto mt-2" style="width:92px;height:92px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="hrRHR" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#ef4444" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="hvRHR" class="big absolute inset-0 flex items-center justify-center text-[28px]">--</span></div><p id="hsRHR" class="sec text-center mt-2">ppm</p></div></div>
 <div id="goalCard" class="card p-4 mb-3"></div>
+<div id="syncCard" class="card p-4 mb-3"></div>
 <div class="glass p-4">
 <div class="grid grid-cols-2 gap-3">
 <label class="lbl">Deporte
@@ -225,6 +226,7 @@ select.field option{background:#16181d;color:#fff}
 <p class="lbl">Calendario del reloj (cuenta Garmin Connect)</p>
 <p class="text-xs leading-relaxed" style="color:var(--dim)">El correo y la contraseña de Garmin viven solo en el servidor (variables de Render). Conecta una vez; si Garmin pide verificación, escribirás el código aquí. <span id="gcState" style="color:#fff"></span></p>
 <button type="button" id="btnGc" class="btn btn-ghost !text-slate-200 text-sm">Conectar cuenta Garmin</button>
+<input id="sAppKey" type="password" data-eye autocomplete="off" placeholder="Clave de acceso X-API-Key (APP_API_KEY de Render)" class="field">
 <button type="button" id="btnWake" class="btn btn-ghost !text-slate-200 text-sm">Despertar / verificar servidor</button>
 </div>
 <button id="btnSave" class="btn btn-grad">Guardar y Conectar Garmin</button>
@@ -289,10 +291,11 @@ out.push("<li>"+inl(m[2])+"</li>");continue}
 if(m=line.match(/^>\s?(.*)/)){close(0);out.push("<blockquote>"+inl(m[1])+"</blockquote>");continue}
 close(0);out.push("<p>"+inl(line)+"</p>")}
 close(0);return out.join("")}
+const appKey=()=>{try{return localStorage.getItem("gc_appkey")||""}catch(e){return""}};
 let wakeN=0;
 async function api(path,opts={}){
 let shown=false;const wt=setTimeout(()=>{shown=true;wakeN++;$("wakeBar").classList.remove("hidden")},3000);
-try{var r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(opts.headers||{})}});
+try{var r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{}),...(opts.headers||{})}});
 }finally{clearTimeout(wt);if(shown){wakeN--;if(wakeN<=0){wakeN=0;$("wakeBar").classList.add("hidden")}}}
 let j={};try{j=await r.json()}catch(e){}
 if(!r.ok||j.error){const er=new Error(j.error||j.detail||("Error "+r.status));er.kind=j.kind;er.status=r.status;throw er}
@@ -686,7 +689,7 @@ el.innerHTML='<div class="flex items-center gap-2">'+ico+'<span class="lbl">Pró
 +'<div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:96px;height:96px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle class="ring" cx="50" cy="50" r="42" fill="none" stroke="#f59e0b" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="'+(263.9*(1-Math.max(0,Math.min(1,frac))))+'"/></svg><span class="big absolute inset-0 flex items-center justify-center '+(big.length>2?"text-[22px]":"text-[34px]")+'">'+big+'</span></div>'
 +'<div class="min-w-0 space-y-1"><div class="text-base font-semibold break-words">'+esc(n.d.session||n.d.type||"Sesión")+'</div><div class="sec">'+(off===0?"Hoy":off===1?"Mañana":off==null?"Pendiente":"En "+off+" días")+(n.d.duration_min?" · "+n.d.duration_min+" min":"")+'</div>'+(n.d.intensity?'<div class="sec" style="color:#f59e0b">'+esc(n.d.intensity)+'</div>':"")
 +'<div class="flex flex-wrap gap-2 mt-1"><button class="btn btn-grad !w-auto !py-2 !px-4 text-sm" data-goal="'+n.k+'">'+(run?"Sesión en curso":"Ver sesión")+'</button><button class="btn btn-ghost !w-auto !py-2 !px-3 text-sm" data-watch="'+n.k+'">'+wLabel(n.k)+'</button></div></div></div>'}
-setInterval(renderGoal,1500);renderGoal();
+setInterval(renderGoal,1500);renderGoal();renderSyncCard();
 document.addEventListener("click",async e=>{const w=e.target.closest("[data-watch]");if(w){await sendWatch(w.dataset.watch,w);return}const g=e.target.closest("[data-goal]");if(g){openKey=g.dataset.goal;show("plan");renderPlan()}});
 const MM={sleep:["sleep_score","#0099ff","Puntuación"],bb:["body_battery","#10b981","Body Battery"],hrv:["hrv","#0099ff","VFC (ms)"],rhr:["resting_hr","#ef4444","Pulso en reposo (ppm)"]};
 const openM=new Set(),mCharts={};
@@ -711,10 +714,39 @@ const k=c.dataset.m,box=c.querySelector(".mchart"),open=box.classList.toggle("hi
 c.classList.toggle("open",open);
 if(open){openM.add(k);drawMetric(k)}else{openM.delete(k);if(mCharts[k]){mCharts[k].destroy();delete mCharts[k]}}});
 
-const W_TXT={sincronizado:["#34d399","En el calendario de Garmin"],pendiente:["#f59e0b","Creado en Garmin, falta programarlo"],error:["#fca5a5","Error al sincronizar"]};
-function wLabel(k){const w=wst[k]&&wst[k].status;return w==="sincronizado"?"Sincronizado · reenviar":w==="error"||w==="pendiente"?"Reintentar sincronización":"Sincronizar con Garmin"}
-function wBadge(k){const w=wst[k];if(!w||!W_TXT[w.status])return'<p class="text-xs" style="color:var(--dim)">Sin sincronizar con el reloj</p>';const t=W_TXT[w.status];return'<p class="text-xs" style="color:'+t[0]+'">● '+t[1]+(w.date?" · "+w.date:"")+(w.status==="error"&&w.error?": "+esc(w.error):"")+'</p>'}
-async function loadWorkouts(){try{const j=await api("/api/workouts/status");wst=j.items||{};renderPlan();renderGoal()}catch(e){}}
+const W_TXT={enviando:["#06b6d4","Enviando a Garmin..."],envio_solicitado_reloj:["#f59e0b","Solicitado al reloj: abre Garmin Connect para que llegue por Bluetooth/WiFi"],sincronizado_reloj:["#34d399","En el reloj"],sincronizado:["#34d399","En el calendario de Garmin"],pendiente:["#f59e0b","Creado en Garmin, falta programarlo"],error:["#fca5a5","Error al enviar"]};
+function wLabel(k){const w=wst[k]&&wst[k].status;return w==="enviando"?"Enviando...":w==="sincronizado_reloj"||w==="sincronizado"||w==="envio_solicitado_reloj"?"Reenviar al reloj":w==="error"||w==="pendiente"?"Reintentar envío":"Enviar al reloj Garmin"}
+function wBadge(k){const w=wst[k];if(!w||!W_TXT[w.status])return'<p class="text-xs" style="color:var(--dim)">Sin enviar al reloj</p>';const t=W_TXT[w.status];return'<p class="text-xs" style="color:'+t[0]+'">● '+t[1]+(w.date?" · "+w.date:"")+(w.status==="error"&&w.error?": "+esc(w.error):"")+'</p>'}
+let pollN=0;
+function pollW(){if(pollN)return;pollN=1;const t=setInterval(async()=>{await loadWorkouts();const act=Object.values(wst).some(w=>w.status==="enviando"||w.status==="envio_solicitado_reloj");if(!act||++pollN>10){clearInterval(t);pollN=0}},8000)}
+const gs={recent:[],busy:false,msg:""};
+function planForDate(ds){if(!plan||!plan.weeks||!plan.start_date)return null;const st=new Date(plan.start_date+"T12:00:00");
+for(let i=0;i<plan.weeks.length;i++)for(const d of plan.weeks[i].days){const di=DAYIDX[normDay(d.day)];if(di==null)continue;const t=new Date(st);t.setDate(t.getDate()+7*i+(di+6)%7);if(t.toISOString().slice(0,10)===ds&&d.type!=="Descanso")return d}return null}
+function openGarmin(){const ua=navigator.userAgent,ios=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),and=/Android/.test(ua),web="https://connect.garmin.com/modern/";
+if(!ios&&!and){window.open(web,"_blank");return}
+let hid=false;const f=()=>{if(document.hidden)hid=true};document.addEventListener("visibilitychange",f);
+location.href="garminconnect://";
+setTimeout(()=>{document.removeEventListener("visibilitychange",f);if(!hid)window.open(web,"_blank")},1500)}
+function renderSyncCard(){
+const el=$("syncCard");if(!el)return;
+const ua=navigator.userAgent,os=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)?"iOS":/Android/.test(ua)?"Android":"Escritorio";
+const last=Object.values(wst).filter(w=>w.updated_at).sort((a,b)=>b.updated_at-a.updated_at)[0],t=last&&W_TXT[last.status];
+let h='<div class="flex items-center justify-between"><span class="lbl">Sincronización Garmin</span><span class="sec">'+os+'</span></div>';
+h+=last?'<p class="text-sm mt-2" style="color:'+t[0]+'">● '+esc(last.name||"Sesión")+" · "+t[1]+(last.status==="error"&&last.error?": "+esc(last.error):"")+'</p>':'<p class="sec mt-2">Aún no has enviado ninguna sesión al reloj.</p>';
+if(os!=="Escritorio")h+='<p class="text-xs mt-1" style="color:var(--dim)">Tras enviar, abre Garmin Connect en el móvil para que el reloj reciba el entreno.</p>';
+h+='<div class="grid grid-cols-2 gap-2 mt-3"><button id="gsOpen" class="btn btn-ghost !text-slate-200 text-sm !px-2">Abrir Garmin Connect</button><button id="gsChk" class="btn btn-grad text-sm !px-2"'+(gs.busy?" disabled":"")+'>'+(gs.busy?"Comprobando...":"Comprobar actividad")+'</button></div>';
+if(gs.msg)h+='<p class="text-xs mt-2" style="color:var(--dim)">'+esc(gs.msg)+'</p>';
+for(const a of gs.recent.slice(0,4)){const m=a.metrics||{},pd=planForDate(a.date),pl=pd&&pd.duration_min,re=m.duracion_min;
+h+='<div class="mt-2 pt-2" style="border-top:1px solid #262932"><div class="text-sm font-semibold break-words">'+esc(a.name)+' <span class="sec">'+esc(a.date||"")+'</span></div>'
++'<div class="sec">'+m.distancia_km+" km · "+re+" min · "+m.ritmo_velocidad+" · FC "+m.fc_media+"/"+m.fc_max+" · "+m.calorias+" kcal · +"+m.desnivel_m+" m · "+m.potencia_w+" W · cad "+m.cadencia+'</div>'
++(pd?'<div class="text-xs" style="color:#06b6d4">Planificado '+(pl||"N/D")+" min · Realizado "+re+" min"+(typeof re==="number"&&pl?" ("+(re>=pl?"+":"")+Math.round(re-pl)+")":"")+'</div>':'')+'</div>'}
+el.innerHTML=h;
+$("gsOpen").onclick=openGarmin;
+$("gsChk").onclick=async()=>{gs.busy=true;gs.msg="";renderSyncCard();
+try{const j=await api("/api/activities/sync");gs.recent=j.recent||[];gs.msg=j.new?j.new+" actividad(es) nueva(s) guardada(s).":"Sin actividades nuevas en los últimos 2 días."}
+catch(e){gs.msg=e.message}
+gs.busy=false;renderSyncCard()}}
+async function loadWorkouts(){try{const j=await api("/api/workouts/status");wst=j.items||{};renderPlan();renderGoal(true);renderSyncCard()}catch(e){}}
 function askMfa(tokOnly){return new Promise(res=>{
 const ov=$("mfaOv"),inp=$("mfaCode"),msg=$("mfaMsg"),ok=$("mfaOk"),no=$("mfaNo"),tb=$("mfaTokBtn"),tt=$("mfaTokTxt");
 ov.classList.remove("hidden");inp.value="";tt.value="";msg.textContent="";$("mfaTok").open=!!tokOnly;
@@ -740,17 +772,16 @@ async function loadGc(){
 try{const j=await api("/api/auth/status");$("gcState").textContent=!j.configured?"Faltan GARMIN_EMAIL y GARMIN_PASSWORD en Render.":j.connected?"Cuenta conectada.":j.awaiting_mfa?"Esperando el código de verificación.":"Sin conectar.";$("btnGc").textContent=j.connected?"Reconectar cuenta Garmin":"Conectar cuenta Garmin"}catch(e){$("gcState").textContent=""}}
 async function sendWatch(k,btn,retry){
 const [w,d]=k.split("-").map(Number),old=btn.textContent;
-btn.disabled=true;btn.textContent="Sincronizando...";
+btn.disabled=true;btn.textContent="Enviando...";
 try{
 const j=await api("/api/workouts/sync",{method:"POST",body:JSON.stringify({week:w,day:d,sport:pick("sport")})});
 if(j.status==="no_soportado"){setStatus(j.warning,true);alert(j.warning)}
-else{const f=new Date(j.date+"T12:00:00").toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"short"});
-wst[k]={status:"sincronizado",workoutId:j.workoutId,date:j.date};
-setStatus((j.already?"Ya estaba sincronizado":"Entrenamiento programado en Garmin Connect")+" para el "+f+". Aparecerá en el reloj al sincronizarlo.")}
+else{wst[k]={status:j.status,workoutId:j.workoutId,date:j.date,updated_at:Date.now()/1000,name:(plan&&plan.weeks[w]&&plan.weeks[w].days[d]&&plan.weeks[w].days[d].session)||"Sesión"};
+setStatus(j.already?"Esa sesión ya estaba enviada.":"Enviando en segundo plano a Garmin...");pollW()}
 }catch(e){
 if(e.kind==="needs_login"&&!retry){btn.textContent=old;btn.disabled=false;if(await garminLogin())return sendWatch(k,btn,true);return}
 await loadWorkouts();setStatus(e.message,true);alert(e.message)}
-btn.textContent=old;btn.disabled=false;renderPlan();renderGoal()}
+btn.textContent=old;btn.disabled=false;renderPlan();renderGoal(true);renderSyncCard()}
 async function downloadFit(k,btn){
 const [w,d]=k.split("-").map(Number),old=btn.textContent;
 btn.disabled=true;btn.textContent="Generando...";
@@ -1006,6 +1037,8 @@ function setGarmin(on,email){
 connected=!!on;
 $("gDot").className="inline-block h-2.5 w-2.5 rounded-full "+(on?"bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.8)]":"bg-slate-500");
 $("gTxt").textContent=on?"Conectado a Garmin"+(email?": "+email:""):"Sin conectar"}
+$("sAppKey").value=appKey();
+$("sAppKey").onchange=()=>{try{localStorage.setItem("gc_appkey",$("sAppKey").value.trim())}catch(e){}setStatus("Clave de acceso guardada en este dispositivo.")};
 $("btnGc").onclick=()=>garminLogin();
 $("btnWake").onclick=async()=>{const b=$("btnWake");b.disabled=true;const t=Date.now();
 try{const j=await api("/api/health?deep=1");const sec=Math.round((Date.now()-t)/1000);
