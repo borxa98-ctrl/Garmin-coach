@@ -291,6 +291,7 @@ out.push("<li>"+inl(m[2])+"</li>");continue}
 if(m=line.match(/^>\s?(.*)/)){close(0);out.push("<blockquote>"+inl(m[1])+"</blockquote>");continue}
 close(0);out.push("<p>"+inl(line)+"</p>")}
 close(0);return out.join("")}
+try{const m=/[#&]k=([^&]+)/.exec(location.hash);if(m){localStorage.setItem("gc_appkey",decodeURIComponent(m[1]));history.replaceState(null,"",location.pathname+location.search)}}catch(e){}
 const appKey=()=>{try{return localStorage.getItem("gc_appkey")||""}catch(e){return""}};
 let wakeN=0;
 async function api(path,opts={}){
