@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+<script>try{const m=/[#&]k=([^&]+)/.exec(location.hash);if(m){localStorage.setItem("gc_appkey",decodeURIComponent(m[1]));history.replaceState(null,"",location.pathname+location.search)}}catch(e){}</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Garmin AI Coach</title>
@@ -223,10 +224,11 @@ select.field option{background:#16181d;color:#fff}
 <label class="block lbl">API Key de Gemini (opcional)
 <input id="sGemini" type="password" data-eye autocomplete="off" placeholder="Opcional" class="field mt-1"></label>
 <div class="space-y-2 rounded-xl border border-[#262932] p-3">
-<p class="lbl">Calendario del reloj (cuenta Garmin Connect)</p>
-<p class="text-xs leading-relaxed" style="color:var(--dim)">El correo y la contraseña de Garmin viven solo en el servidor (variables de Render). Conecta una vez; si Garmin pide verificación, escribirás el código aquí. <span id="gcState" style="color:#fff"></span></p>
-<button type="button" id="btnGc" class="btn btn-ghost !text-slate-200 text-sm">Conectar cuenta Garmin</button>
-<input id="sAppKey" type="password" data-eye autocomplete="off" placeholder="Clave de acceso X-API-Key (API_SECRET_KEY de Render)" class="field">
+<p class="lbl">Tu cuenta de Garmin Connect</p>
+<p class="text-xs leading-relaxed" style="color:var(--dim)">Tu contraseña se envía una sola vez al servidor para iniciar sesión y no se guarda; solo se conserva tu sesión, cifrada y ligada a tu usuario. <span id="gcState" style="color:#fff"></span></p>
+<input id="gcEmail" type="email" autocomplete="username" placeholder="Correo de Garmin Connect" class="field">
+<input id="gcPass" type="password" data-eye autocomplete="current-password" placeholder="Contraseña de Garmin Connect" class="field">
+<div class="grid grid-cols-2 gap-2"><button type="button" id="btnGc" class="btn btn-grad text-sm">Conectar con Garmin</button><button type="button" id="btnGcOff" class="btn btn-ghost !text-slate-200 text-sm">Desconectar</button></div>
 <button type="button" id="btnWake" class="btn btn-ghost !text-slate-200 text-sm">Despertar / verificar servidor</button>
 </div>
 <button id="btnSave" class="btn btn-grad">Guardar y Conectar Garmin</button>
@@ -291,7 +293,6 @@ out.push("<li>"+inl(m[2])+"</li>");continue}
 if(m=line.match(/^>\s?(.*)/)){close(0);out.push("<blockquote>"+inl(m[1])+"</blockquote>");continue}
 close(0);out.push("<p>"+inl(line)+"</p>")}
 close(0);return out.join("")}
-try{const m=/[#&]k=([^&]+)/.exec(location.hash);if(m){localStorage.setItem("gc_appkey",decodeURIComponent(m[1]));history.replaceState(null,"",location.pathname+location.search)}}catch(e){}
 const appKey=()=>{try{return localStorage.getItem("gc_appkey")||""}catch(e){return""}};
 let wakeN=0;
 async function api(path,opts={}){
@@ -743,7 +744,7 @@ h+='<div class="mt-2 pt-2" style="border-top:1px solid #262932"><div class="text
 +(pd?'<div class="text-xs" style="color:#06b6d4">Planificado '+(pl||"N/D")+" min · Realizado "+re+" min"+(typeof re==="number"&&pl?" ("+(re>=pl?"+":"")+Math.round(re-pl)+")":"")+'</div>':'')+'</div>'}
 el.innerHTML=h;
 $("gsOpen").onclick=openGarmin;
-$("gsConn").onclick=()=>garminLogin();
+$("gsConn").onclick=gotoGarmin;
 $("gsChk").onclick=()=>checkActs(false)}
 async function checkActs(auto){
 if(gs.busy)return;gs.busy=true;if(!auto)gs.msg="";renderSyncCard();
@@ -768,14 +769,17 @@ ok.onclick=async()=>{const c=inp.value.replace(/\s/g,"");if(c.length<4)return sa
 ok.disabled=true;say(msg,"Verificando...",true);
 try{await api("/api/auth/mfa",{method:"POST",body:JSON.stringify({code:c})});ok.disabled=false;done(true)}
 catch(e){ok.disabled=false;say(msg,e.message,false);if(e.kind==="mfa_expired"||e.status===429||e.status===403)done(false)}}})}
-async function garminLogin(){
+function gotoGarmin(){const t=document.querySelector('[data-tab="set"]');if(t)t.click();setStatus("Conecta tu cuenta de Garmin en Ajustes.",true);setTimeout(()=>{try{$("gcEmail").focus()}catch(e){}},300)}
+async function garminLogin(email,pass){
+if(!email||!pass){gotoGarmin();return false}
 setStatus("Conectando con la cuenta de Garmin...");
-try{const j=await api("/api/auth/login",{method:"POST"});
+try{const j=await api("/api/auth/login",{method:"POST",body:JSON.stringify({email,password:pass})});
+$("gcPass").value="";
 if(j.status==="needs_mfa"){const ok=await askMfa();if(ok){setStatus("Cuenta de Garmin conectada.");loadGc()}else setStatus("Conexión con Garmin cancelada.",true);return ok}
 setStatus("Cuenta de Garmin conectada.");loadGc();return true
 }catch(e){setStatus(e.message,true);if(e.kind==="blocked"||e.kind==="rate_limited"){const ok=await askMfa(true);if(ok){setStatus("Sesión de respaldo importada.");loadGc()}return ok}alert(e.message);return false}}
 async function loadGc(){
-try{const j=await api("/api/auth/status");$("gcState").textContent=!j.configured?"Faltan GARMIN_EMAIL y GARMIN_PASSWORD en Render.":j.connected?"Cuenta conectada.":j.awaiting_mfa?"Esperando el código de verificación.":"Sin conectar.";$("btnGc").textContent=j.connected?"Reconectar cuenta Garmin":"Conectar cuenta Garmin"}catch(e){$("gcState").textContent=""}}
+try{const j=await api("/api/auth/status");$("gcState").textContent=j.connected?"Conectada"+(j.email?" como "+j.email:"")+".":j.awaiting_mfa?"Esperando el código de verificación.":"Sin conectar.";$("btnGc").textContent=j.connected?"Reconectar con Garmin":"Conectar con Garmin"}catch(e){$("gcState").textContent=""}}
 async function sendWatch(k,btn,retry){
 const [w,d]=k.split("-").map(Number),old=btn.textContent;
 btn.disabled=true;btn.textContent="Enviando...";
@@ -785,7 +789,7 @@ if(j.status==="no_soportado"){setStatus(j.warning,true);alert(j.warning)}
 else{wst[k]={status:j.status,workoutId:j.workoutId,date:j.date,updated_at:Date.now()/1000,name:(plan&&plan.weeks[w]&&plan.weeks[w].days[d]&&plan.weeks[w].days[d].session)||"Sesión"};
 setStatus(j.already?"Esa sesión ya estaba enviada.":"Enviando en segundo plano a Garmin...");pollW()}
 }catch(e){
-if(e.kind==="needs_login"&&!retry){btn.textContent=old;btn.disabled=false;if(await garminLogin())return sendWatch(k,btn,true);return}
+if(e.kind==="needs_login"&&!retry){btn.textContent=old;btn.disabled=false;gotoGarmin();return}
 await loadWorkouts();setStatus(e.message,true);alert(e.message)}
 btn.textContent=old;btn.disabled=false;renderPlan();renderGoal(true);renderSyncCard()}
 async function downloadFit(k,btn){
@@ -1043,12 +1047,11 @@ function setGarmin(on,email){
 connected=!!on;
 $("gDot").className="inline-block h-2.5 w-2.5 rounded-full "+(on?"bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.8)]":"bg-slate-500");
 $("gTxt").textContent=on?"Conectado a Garmin"+(email?": "+email:""):"Sin conectar"}
-$("sAppKey").value=appKey();
-$("sAppKey").onchange=()=>{try{localStorage.setItem("gc_appkey",$("sAppKey").value.trim())}catch(e){}setStatus("Clave de acceso guardada en este dispositivo.")};
-$("btnGc").onclick=()=>garminLogin();
+$("btnGc").onclick=()=>{const e=$("gcEmail").value.trim(),p=$("gcPass").value;if(!e||!p)return setStatus("Escribe el correo y la contraseña de Garmin Connect.",true);garminLogin(e,p)};
+$("btnGcOff").onclick=async()=>{try{await api("/api/auth/session",{method:"DELETE"});setStatus("Cuenta de Garmin desconectada.");loadGc()}catch(e){setStatus(e.message,true)}};
 $("btnWake").onclick=async()=>{const b=$("btnWake");b.disabled=true;const t=Date.now();
 try{const j=await api("/api/health?deep=1");const sec=Math.round((Date.now()-t)/1000);
-$("gcState").textContent="Servidor activo ("+sec+" s). "+(j.garmin_env?"Garmin configurado. ":"Faltan GARMIN_EMAIL/GARMIN_PASSWORD. ")+(j.firestore?"Firestore OK.":j.firebase_env?"Firestore no responde: "+(j.firestore_error||""):"Falta FIREBASE_CREDENTIALS.")}
+$("gcState").textContent="Servidor activo ("+sec+" s). "+(j.firestore?"Firestore OK.":j.firebase_env?"Firestore no responde: "+(j.firestore_error||""):"Falta FIREBASE_CREDENTIALS.")}
 catch(e){$("gcState").textContent="Servidor no disponible: "+e.message}
 b.disabled=false}
 async function loadStatus(){

@@ -70,6 +70,11 @@ class Failure(Exception):
         self.retry_after = retry_after
 
 
+class LoginIn(BaseModel):
+    email: str = Field(..., min_length=5, max_length=120)
+    password: str = Field(..., min_length=1, max_length=200)
+
+
 class MfaIn(BaseModel):
     code: str = Field(..., min_length=4, max_length=12)
 
@@ -110,7 +115,7 @@ def explain(exc):
     if "mfa" in low or "verification" in low or "code" in low and "invalid" in low:
         return Failure("Código de verificación incorrecto o caducado. Inicia la conexión de nuevo.", 400, "mfa_invalid")
     if name == "GarminConnectAuthenticationError" or "401" in low or "credential" in low or "password" in low or "unauthorized" in low:
-        return Failure("Garmin rechazó las credenciales o la sesión caducó. Revisa GARMIN_EMAIL y GARMIN_PASSWORD en Render y reconecta.", 401, "auth")
+        return Failure("Garmin rechazó las credenciales o la sesión caducó. Revisa tu correo y contraseña de Garmin y vuelve a conectar.", 401, "auth")
     if name == "GarminConnectConnectionError" or "timeout" in low or "connection" in low:
         return Failure("No se pudo contactar con Garmin. Inténtalo de nuevo en un momento.", 502, "network")
     return Failure("Garmin respondió con un error: " + text[:200], 502, "garmin")
@@ -135,15 +140,15 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         from garminconnect import Garmin
         return Garmin(**kw)
 
-    def creds():
-        email, password = os.environ.get("GARMIN_EMAIL", "").strip(), os.environ.get("GARMIN_PASSWORD", "")
-        if not email or not password:
-            raise Failure("Faltan GARMIN_EMAIL y GARMIN_PASSWORD en las variables de entorno de Render.", 503, "config")
-        return email, password
-
-    def save_tokens(uid, client):
+    def save_tokens(uid, client, email=None):
         dumped = client.client.dumps()
-        store().set("garmin_auth", uid, {"tokens": deps.enc(dumped), "updated_at": now()})
+        prev = store().get("garmin_auth", uid) or {}
+        doc = {"tokens": deps.enc(dumped), "updated_at": now(), "uid": uid}
+        if email:
+            doc["email"] = deps.enc(email)
+        elif prev.get("email"):
+            doc["email"] = prev["email"]
+        store().set("garmin_auth", uid, doc)
         return dumped
 
     def connected_client(uid):
@@ -170,7 +175,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
     def who(authorization, x_api_key):
         want = os.environ.get("API_SECRET_KEY") or os.environ.get("APP_API_KEY") or ""
         if want and not secrets.compare_digest(want.encode(), (x_api_key or "").encode()):
-            raise deps.ApiError("Clave de acceso (X-API-Key) incorrecta o ausente. Introdúcela en Ajustes.", 401)
+            raise deps.ApiError("Enlace de acceso inválido o caducado. Pide un enlace nuevo a quien te lo envió.", 401)
         return deps.current_user(authorization)
 
     def check_pause():
@@ -205,7 +210,6 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
     def health(deep: int = 0):
         info = {"status": "ok"}
         if deep:
-            info["garmin_env"] = bool(os.environ.get("GARMIN_EMAIL") and os.environ.get("GARMIN_PASSWORD"))
             info["firebase_env"] = bool(os.environ.get("FIREBASE_CREDENTIALS"))
             try:
                 store().get("garmin_auth", "__health__")
@@ -225,26 +229,36 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             return {
                 "connected": bool(doc and doc.get("tokens")),
                 "awaiting_mfa": bool(pending and now() - pending.get("created_at", 0) < MFA_TTL),
-                "configured": bool(os.environ.get("GARMIN_EMAIL") and os.environ.get("GARMIN_PASSWORD")),
+                "email": deps.dec(doc["email"]) if doc and doc.get("email") else None,
             }
         return run(go)
 
+    @router.delete("/api/auth/session")
+    def auth_disconnect(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+        uid = who(authorization, x_api_key)
+
+        def go():
+            for col in ("garmin_auth", "garmin_mfa"):
+                store().delete(col, uid)
+            return {"status": "ok"}
+        return run(go)
+
     @router.post("/api/auth/login")
-    def auth_login(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+    def auth_login(body: LoginIn, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
         uid = who(authorization, x_api_key)
         deps.rate_limit(uid, "garmin_login", 6, 3600)
 
         def go():
-            email, password = creds()
-            client = new_garmin(email=email, password=password, return_on_mfa=True)
+            email = body.email.strip()
+            client = new_garmin(email=email, password=body.password, return_on_mfa=True)
             try:
                 status, state = client.login()
             except Exception as e:
                 raise explain(e)
             if status == "needs_mfa":
-                store().set("garmin_mfa", uid, {"state": deps.enc(json.dumps(state)), "created_at": now()})
+                store().set("garmin_mfa", uid, {"uid": uid, "state": deps.enc(json.dumps(state)), "email": deps.enc(email), "created_at": now()})
                 return {"status": "needs_mfa"}
-            save_tokens(uid, client)
+            save_tokens(uid, client, email)
             try:
                 store().delete("garmin_mfa", uid)
             except Exception:
@@ -258,12 +272,11 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         deps.rate_limit(uid, "garmin_mfa", 10, 3600)
 
         def go():
-            email, password = creds()
             pending = store().get("garmin_mfa", uid)
             if not pending or now() - pending.get("created_at", 0) > MFA_TTL:
                 raise Failure("No hay ninguna verificación pendiente o ha caducado (10 min). Vuelve a pulsar conectar.", 400, "mfa_expired")
             state = json.loads(deps.dec(pending["state"]))
-            client = new_garmin(email=email, password=password, return_on_mfa=True)
+            client = new_garmin(return_on_mfa=True)
             try:
                 client.resume_login(state, body.code.strip())
             except Exception as e:
@@ -271,7 +284,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 if "429" in low or "403" in low or "too many" in low or "cloudflare" in low:
                     raise explain(e)
                 raise Failure("Código incorrecto o caducado. Comprueba el código e inténtalo de nuevo.", 400, "mfa_invalid")
-            save_tokens(uid, client)
+            save_tokens(uid, client, deps.dec(pending["email"]) if pending.get("email") else None)
             store().delete("garmin_mfa", uid)
             return {"status": "ok"}
         return run(go)

@@ -9,10 +9,6 @@ services:
     envVars:
       - key: PORT
         value: "7860"
-      - key: GARMIN_EMAIL
-        sync: false
-      - key: GARMIN_PASSWORD
-        sync: false
       - key: FIREBASE_CREDENTIALS
         sync: false
       - key: API_SECRET_KEY
