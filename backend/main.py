@@ -6,11 +6,13 @@ import math
 import os
 import re
 import secrets
+import threading
 import time
+import zoneinfo
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Header
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 MFA_TTL = 600
 UNSUPPORTED = {"Senderismo", "Caminata", "Andar", "Caminar", "Hiking", "Walking"}
@@ -74,9 +76,19 @@ class LoginIn(BaseModel):
     email: str = Field(..., min_length=5, max_length=120)
     password: str = Field(..., min_length=1, max_length=200)
 
+    @field_validator("email", "password", mode="before")
+    @classmethod
+    def trim(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
 
 class MfaIn(BaseModel):
     code: str = Field(..., min_length=4, max_length=12)
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def clean(cls, v):
+        return re.sub(r"\s+", "", v) if isinstance(v, str) else v
 
 
 class TokenIn(BaseModel):
@@ -88,6 +100,7 @@ class SyncIn(BaseModel):
     day: int = Field(..., ge=0, le=6)
     sport: Optional[str] = Field("Running", max_length=30)
     force: bool = False
+    tz: Optional[str] = Field(None, max_length=64)
 
 
 def retry_after(exc):
@@ -125,6 +138,22 @@ def now():
     return time.time()
 
 
+def utcnow():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def local_today(tz):
+    try:
+        return datetime.datetime.now(zoneinfo.ZoneInfo(tz or "Europe/Madrid")).date()
+    except Exception:
+        return datetime.datetime.now(zoneinfo.ZoneInfo("Europe/Madrid")).date()
+
+
+_inflight = {}
+_last_login = {}
+_gate = threading.Lock()
+
+
 def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmin_factory: Optional[Callable[..., Any]] = None):
     router = APIRouter()
     holder = {}
@@ -154,7 +183,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
     def connected_client(uid):
         doc = store().get("garmin_auth", uid)
         if not doc or not doc.get("tokens"):
-            raise Failure("Garmin no está conectado todavía. Pulsa conectar e introduce el código de verificación si te lo piden.", 401, "needs_login")
+            raise Failure("Sesión no iniciada, conecta en Ajustes", 401, "needs_login")
         tokens = deps.dec(doc["tokens"])
         client = new_garmin()
         try:
@@ -162,15 +191,24 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         except Exception as e:
             err = explain(e)
             if err.kind == "auth":
-                err = Failure("La sesión de Garmin caducó. Vuelve a conectar la cuenta.", 401, "needs_login")
+                try:
+                    store().delete("garmin_auth", uid)
+                except Exception:
+                    pass
+                err = Failure("Sesión no iniciada, conecta en Ajustes (la sesión de Garmin caducó)", 401, "needs_login")
             raise err
+        client._loaded_tokens = tokens
+        persist(uid, client)
+        return client
+
+    def persist(uid, client):
         try:
             fresh = client.client.dumps()
-            if fresh != tokens:
+            if fresh and fresh != getattr(client, "_loaded_tokens", None):
                 save_tokens(uid, client)
+                client._loaded_tokens = fresh
         except Exception:
             pass
-        return client
 
     def who(authorization, x_api_key):
         want = os.environ.get("API_SECRET_KEY") or os.environ.get("APP_API_KEY") or ""
@@ -180,13 +218,32 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
 
     def check_pause():
         d = store().get("garmin_meta", "pause")
-        if d and d.get("until", 0) > now():
-            raise Failure("Garmin pidió esperar (429). Se reanuda en " + str(math.ceil((d["until"] - now()) / 60)) + " min; mientras, la app sigue funcionando.", 429, "rate_limited")
+        if not d:
+            return
+        until = datetime.datetime.fromisoformat(d["until_iso"]) if d.get("until_iso") else datetime.datetime.fromtimestamp(d.get("until", 0), datetime.timezone.utc)
+        if utcnow() >= until:
+            try:
+                store().delete("garmin_meta", "pause")
+            except Exception:
+                pass
+            return
+        mins = max(1, math.ceil((until - utcnow()).total_seconds() / 60))
+        raise Failure("Garmin pidió esperar (429). Se reanuda en " + str(mins // 60) + " h " + str(mins % 60) + " min; mientras, la app sigue funcionando.", 429, "rate_limited")
+
+    def pause_info():
+        d = store().get("garmin_meta", "pause")
+        if not d:
+            return None
+        until = datetime.datetime.fromisoformat(d["until_iso"]) if d.get("until_iso") else datetime.datetime.fromtimestamp(d.get("until", 0), datetime.timezone.utc)
+        return until.timestamp() if utcnow() < until else None
 
     def set_pause(f):
         if f.kind == "rate_limited" and f.retry_after:
             try:
-                store().set("garmin_meta", "pause", {"until": now() + f.retry_after})
+                if pause_info():
+                    return
+                until = utcnow() + datetime.timedelta(seconds=f.retry_after)
+                store().set("garmin_meta", "pause", {"until": until.timestamp(), "until_iso": until.isoformat()})
             except Exception:
                 pass
 
@@ -230,7 +287,19 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 "connected": bool(doc and doc.get("tokens")),
                 "awaiting_mfa": bool(pending and now() - pending.get("created_at", 0) < MFA_TTL),
                 "email": deps.dec(doc["email"]) if doc and doc.get("email") else None,
+                "paused_until": pause_info(),
             }
+        return run(go)
+
+    @router.delete("/api/auth/pause")
+    def auth_clear_pause(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+        uid = who(authorization, x_api_key)
+
+        def go():
+            store().delete("garmin_meta", "pause")
+            if getattr(deps, "clear_personal_pause", None):
+                deps.clear_personal_pause(uid)
+            return {"status": "ok"}
         return run(go)
 
     @router.delete("/api/auth/session")
@@ -249,6 +318,21 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         deps.rate_limit(uid, "garmin_login", 6, 3600)
 
         def go():
+            existing = store().get("garmin_auth", uid)
+            if existing and existing.get("tokens"):
+                raise Failure("Ya estás conectado", 409, "already_connected")
+            with _gate:
+                last = _last_login.get(uid, 0)
+                if uid in _inflight or now() - last < 10:
+                    raise Failure("Ya hay un inicio de sesión en curso. Espera unos segundos.", 429, "busy")
+                _inflight[uid] = True
+                _last_login[uid] = now()
+            try:
+                return do_login()
+            finally:
+                _inflight.pop(uid, None)
+
+        def do_login():
             email = body.email.strip()
             client = new_garmin(email=email, password=body.password, return_on_mfa=True)
             try:
@@ -272,6 +356,16 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         deps.rate_limit(uid, "garmin_mfa", 10, 3600)
 
         def go():
+            with _gate:
+                if uid in _inflight:
+                    raise Failure("Ya hay una verificación en curso. Espera unos segundos.", 429, "busy")
+                _inflight[uid] = True
+            try:
+                return do_mfa()
+            finally:
+                _inflight.pop(uid, None)
+
+        def do_mfa():
             pending = store().get("garmin_mfa", uid)
             if not pending or now() - pending.get("created_at", 0) > MFA_TTL:
                 raise Failure("No hay ninguna verificación pendiente o ha caducado (10 min). Vuelve a pulsar conectar.", 400, "mfa_expired")
@@ -409,6 +503,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                         if not is_pending(client, d["workoutId"]):
                             d.update(status="sincronizado_reloj", updated_at=now())
                             store().set("garmin_workouts", k, d)
+                    persist(uid, client)
                 except Failure as f:
                     set_pause(f)
                 except Exception as e:
@@ -440,6 +535,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 raise Failure("Garmin no indica ningún reloj usado recientemente. Sincroniza el reloj con la app Garmin Connect y reintenta.", 404, "device")
             client.push_workout_to_device(wid, did)
             save("envio_solicitado_reloj" if is_pending(client, wid) else "sincronizado_reloj", deviceId=did, error=None)
+            persist(uid, client)
         except Exception as e:
             f = e if isinstance(e, Failure) else explain(e)
             set_pause(f)
@@ -460,7 +556,9 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 return {"status": "no_soportado", "warning": "Garmin no admite entrenamientos estructurados de caminata o senderismo. La sesión no se ha enviado; regístrala como actividad en el reloj."}
             if sport not in KINDS:
                 raise Failure("Deporte no soportado para sincronizar: " + sport, 400, "sport")
-            when = deps.session_date(plan, body.week, body.day).isoformat()
+            when = deps.session_date(plan, body.week, body.day, today=local_today(body.tz)).isoformat()
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", when):
+                raise Failure("Fecha de sesión no válida.", 400, "date")
             name = str(day.get("session") or day.get("type") or "Entrenamiento")[:80]
             fp = fingerprint(day, sport, when)
             key = doc_id(uid, body.week, body.day)
@@ -473,7 +571,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 return {"status": "enviando", "date": when, "already": True}
             auth = store().get("garmin_auth", uid)
             if not auth or not auth.get("tokens"):
-                raise Failure("Garmin no está conectado todavía. Pulsa conectar e introduce el código de verificación si te lo piden.", 401, "needs_login")
+                raise Failure("Sesión no iniciada, conecta en Ajustes", 401, "needs_login")
             check_pause()
             wid = prev.get("workoutId") if same and prev.get("workoutId") else None
             scheduled = bool(wid and prev.get("date") == when and (prev.get("scheduled") or prev.get("status") in done))
@@ -510,13 +608,13 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         }
 
     @router.get("/api/activities/sync")
-    def activities_sync(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+    def activities_sync(tz: Optional[str] = None, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
         uid = who(authorization, x_api_key)
         deps.rate_limit(uid, "garmin_acts", 30, 3600)
 
         def go():
             client = connected_client(uid)
-            today = datetime.date.today()
+            today = local_today(tz)
             acts = client.get_activities_by_date((today - datetime.timedelta(days=2)).isoformat(), today.isoformat())
             new = []
             for a in acts or []:
@@ -528,6 +626,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                        "start": start, "date": start[:10], "metrics": metrics_of(a), "saved_at": now()}
                 store().set("garmin_activities", uid + "_" + str(aid), doc)
                 new.append(doc)
+            persist(uid, client)
             recent = sorted(store().where("garmin_activities", "uid", uid).values(), key=lambda d: d.get("start", ""), reverse=True)[:10]
             return {"new": len(new), "recent": recent, "checked_at": now()}
         return run(go, True)

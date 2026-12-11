@@ -75,7 +75,47 @@ def pause_until(ident):
         except Exception as e:
             print("[garmin] no se pudo leer la pausa: " + str(e)[:120], flush=True)
     _pause_cache[pid] = (until, time.time())
+    if until and until <= time.time():
+        _pause_mem.pop(pid, None)
+        if fs:
+            try:
+                fs.delete("garmin_meta", pid)
+            except Exception:
+                pass
     return until if until > time.time() else 0
+
+
+def clear_personal_pause(uid):
+    profile = load_profile(uid) or {}
+    key = safe(lambda: dec(profile.get("garmin_api_key_enc")))
+    token, _ = stored_token(profile)
+    fs = pause_store()
+    for ident in (key, ("bearer:" + token) if token else None):
+        if not ident:
+            continue
+        pid = pause_id(ident)
+        _pause_mem.pop(pid, None)
+        _pause_cache.pop(pid, None)
+        if fs:
+            safe(lambda pid=pid: fs.delete("garmin_meta", pid))
+
+
+def mirror_token(uid, raw, garth, token, exp):
+    fs = pause_store()
+    if not fs:
+        return
+    try:
+        if garth:
+            try:
+                from garminconnect import Garmin
+                Garmin().client.loads(garth)
+                fs.set("garmin_auth", uid, {"tokens": enc(garth), "updated_at": time.time(), "uid": uid, "imported": True})
+            except Exception:
+                fs.set("garmin_manual", uid, {"uid": uid, "tokens": enc(garth), "updated_at": time.time()})
+        elif token:
+            fs.set("garmin_bearer", uid, {"uid": uid, "token": enc(token), "expires_at": exp, "updated_at": time.time()})
+    except Exception as e:
+        print("[garmin] no se pudo copiar el token a Firestore: " + str(e)[:120], flush=True)
 
 
 def pause_message(until):
@@ -884,6 +924,8 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         if gemini_key:
             data["gemini_key_enc"] = enc(gemini_key)
         sb().table("user_profiles").upsert(data, on_conflict="user_id").execute()
+        if garth or token:
+            mirror_token(uid, raw_token, garth, token, exp)
         if api_key or token:
             if api_key:
                 result["hint"] = "..." + api_key[-4:]
@@ -1471,7 +1513,7 @@ def plan_start(old_plan, n_weeks):
     return monday_of(today)
 
 
-def session_date(plan, week, day, roll=True):
+def session_date(plan, week, day, roll=True, today=None):
     wd = WD_IDX.get(norm_day(plan["weeks"][week]["days"][day].get("day")))
     if wd is None:
         raise ApiError("No se puede deducir la fecha de esa sesión: el día no tiene nombre de día de la semana.")
@@ -1480,7 +1522,7 @@ def session_date(plan, week, day, roll=True):
     except Exception:
         start = monday_of(datetime.date.today())
     target = start + datetime.timedelta(days=7 * week + wd)
-    today = datetime.date.today()
+    today = today or datetime.date.today()
     if roll and target < today:
         target += datetime.timedelta(days=7 * (((today - target).days + 6) // 7))
     return target
@@ -1782,5 +1824,5 @@ from backend.main import create_router
 app.include_router(create_router(SimpleNamespace(
     current_user=current_user, rate_limit=rate_limit, enc=enc, dec=dec, ApiError=ApiError,
     json=lambda body, status: JSONResponse(body, status_code=status),
-    planned_day=planned_day, session_date=session_date, workout_items=workout_items,
+    planned_day=planned_day, session_date=session_date, workout_items=workout_items, clear_personal_pause=clear_personal_pause,
 )))

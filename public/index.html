@@ -226,10 +226,18 @@ select.field option{background:#16181d;color:#fff}
 <input id="sGemini" type="password" data-eye autocomplete="off" placeholder="Opcional" class="field mt-1"></label>
 <div class="space-y-2 rounded-xl border border-[#262932] p-3">
 <p class="lbl">Tu cuenta de Garmin Connect</p>
+<div id="gcOk" class="hidden rounded-xl p-3" style="background:rgba(16,185,129,.15);border:1px solid #10b981">
+<p class="text-sm font-semibold" style="color:#34d399">✅ Cuenta Garmin ya conectada (Sesión activa)</p>
+<p id="gcOkMail" class="text-xs break-all" style="color:var(--dim)"></p>
+<button type="button" id="btnGcOff" class="text-xs underline mt-2" style="color:var(--dim)">Desconectar / Cambiar cuenta</button>
+</div>
+<div id="gcForm" class="space-y-2">
 <p class="text-xs leading-relaxed" style="color:var(--dim)">Tu contraseña se envía una sola vez al servidor para iniciar sesión y no se guarda; solo se conserva tu sesión, cifrada y ligada a tu usuario. <span id="gcState" style="color:#fff"></span></p>
-<input id="gcEmail" type="email" autocomplete="username" placeholder="Correo de Garmin Connect" class="field">
-<input id="gcPass" type="password" data-eye autocomplete="current-password" placeholder="Contraseña de Garmin Connect" class="field">
-<div class="grid grid-cols-2 gap-2"><button type="button" id="btnGc" class="btn btn-grad text-sm">Conectar con Garmin</button><button type="button" id="btnGcOff" class="btn btn-ghost !text-slate-200 text-sm">Desconectar</button></div>
+<input id="gcEmail" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Correo de Garmin Connect" class="field">
+<input id="gcPass" type="password" data-eye autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Contraseña de Garmin Connect" class="field">
+<button type="button" id="btnGc" class="btn btn-grad text-sm w-full">Conectar con Garmin</button>
+</div>
+<button type="button" id="btnPauseClr" class="text-xs underline" style="color:var(--dim)">Limpiar estado de bloqueo</button>
 <button type="button" id="btnWake" class="btn btn-ghost !text-slate-200 text-sm">Despertar / verificar servidor</button>
 </div>
 <button id="btnSave" class="btn btn-grad">Guardar y Conectar Garmin</button>
@@ -302,6 +310,7 @@ b.textContent="Garmin ha limitado las peticiones. No se enviarán más hasta las
 b.classList.remove("hidden");pauseT=setTimeout(()=>showPause(u),60000)}
 const appKey=()=>{try{return localStorage.getItem("gc_appkey")||""}catch(e){return""}};
 let wakeN=0;
+const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"Europe/Madrid"}catch(e){return"Europe/Madrid"}})();
 async function api(path,opts={}){
 let shown=false;const wt=setTimeout(()=>{shown=true;wakeN++;$("wakeBar").classList.remove("hidden")},3000);
 try{var r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{}),...(opts.headers||{})}});
@@ -328,7 +337,7 @@ $("chatForm").classList.toggle("hidden",tab!=="chat");
 if(tab==="met")renderMetrics();
 if(tab==="plan")renderPlan();
 if(tab==="chat")renderChat();
-if(tab==="set")renderPrefs();
+if(tab==="set"){renderPrefs();loadGc()}
 window.scrollTo(0,0)}
 function setAuthed(on){
 $("boot").classList.add("hidden");
@@ -755,7 +764,7 @@ $("gsConn").onclick=gotoGarmin;
 $("gsChk").onclick=()=>checkActs(false)}
 async function checkActs(auto){
 if(gs.busy)return;gs.busy=true;if(!auto)gs.msg="";renderSyncCard();
-try{const j=await api("/api/activities/sync");gs.recent=j.recent||[];gs.msg=j.new?j.new+" actividad(es) nueva(s) guardada(s).":"Sin actividades nuevas en los últimos 2 días.";try{localStorage.setItem("gc_acts_at",String(Date.now()))}catch(e){}}
+try{const j=await api("/api/activities/sync?tz="+encodeURIComponent(TZ));gs.recent=j.recent||[];gs.msg=j.new?j.new+" actividad(es) nueva(s) guardada(s).":"Sin actividades nuevas en los últimos 2 días.";try{localStorage.setItem("gc_acts_at",String(Date.now()))}catch(e){}}
 catch(e){if(!auto||e.kind!=="needs_login")gs.msg=e.message}
 gs.busy=false;renderSyncCard()}
 function autoActs(){let t=0;try{t=Number(localStorage.getItem("gc_acts_at"))||0}catch(e){}if(Date.now()-t>900000)checkActs(true)}
@@ -777,21 +786,56 @@ ok.disabled=true;say(msg,"Verificando...",true);
 try{await api("/api/auth/mfa",{method:"POST",body:JSON.stringify({code:c})});ok.disabled=false;done(true)}
 catch(e){ok.disabled=false;say(msg,e.message,false);if(e.kind==="mfa_expired"||e.status===429||e.status===403)done(false)}}})}
 function gotoGarmin(){const t=document.querySelector('[data-tab="set"]');if(t)t.click();setStatus("Conecta tu cuenta de Garmin en Ajustes.",true);setTimeout(()=>{try{$("gcEmail").focus()}catch(e){}},300)}
+function celebrate(){
+const c=document.createElement("canvas");c.style.cssText="position:fixed;inset:0;width:100%;height:100%;z-index:80;pointer-events:none";document.body.appendChild(c);
+const W=c.width=innerWidth,H=c.height=innerHeight,x=c.getContext("2d"),cols=["#0099ff","#10b981","#f59e0b","#ef4444","#06b6d4","#ffffff"];
+const ps=Array.from({length:150},()=>({x:W/2,y:H*.4,vx:(Math.random()-.5)*14,vy:-Math.random()*14-4,r:3+Math.random()*4,c:cols[Math.random()*6|0],a:Math.random()*6,va:(Math.random()-.5)*.4}));
+const card=document.createElement("div");card.textContent="¡Conectado!";
+card.style.cssText="position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:81;padding:22px 34px;border-radius:20px;background:#16181d;border:2px solid #10b981;color:#34d399;font-size:34px;font-weight:800;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.6);transition:opacity .4s";
+document.body.appendChild(card);
+const t0=performance.now();
+(function f(t){const e=t-t0;x.clearRect(0,0,W,H);
+for(const p of ps){p.vy+=.3;p.x+=p.vx;p.y+=p.vy;p.a+=p.va;x.save();x.globalAlpha=Math.max(0,1-e/3000);x.translate(p.x,p.y);x.rotate(p.a);x.fillStyle=p.c;x.fillRect(-p.r,-p.r/2,p.r*2,p.r);x.restore()}
+if(e>2600)card.style.opacity=0;
+if(e<3000)requestAnimationFrame(f);else{c.remove();card.remove()}})(t0)}
+async function warm(){
+const bar=$("wakeBar");let shown=false;const t=setTimeout(()=>{shown=true;bar.classList.remove("hidden")},2000);
+try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),70000);await fetch("/api/health",{signal:ac.signal,cache:"no-store"});clearTimeout(to)}catch(e){}
+clearTimeout(t);if(shown&&wakeN<=0)bar.classList.add("hidden")}
+let connBusy=false;
 async function garminLogin(email,pass){
+if(connBusy)return false;
+email=(email||"").trim();pass=(pass||"").trim();
 if(!email||!pass){gotoGarmin();return false}
+connBusy=true;const b=$("btnGc"),old=b.textContent;b.disabled=true;b.textContent="Conectando...";
+try{
+await warm();
 setStatus("Conectando con la cuenta de Garmin...");
-try{const j=await api("/api/auth/login",{method:"POST",body:JSON.stringify({email,password:pass})});
+const j=await api("/api/auth/login",{method:"POST",body:JSON.stringify({email,password:pass})});
 $("gcPass").value="";
-if(j.status==="needs_mfa"){const ok=await askMfa();if(ok){setStatus("Cuenta de Garmin conectada.");loadGc()}else setStatus("Conexión con Garmin cancelada.",true);return ok}
-setStatus("Cuenta de Garmin conectada.");loadGc();return true
-}catch(e){setStatus(e.message,true);if(e.kind==="blocked"||e.kind==="rate_limited"){const ok=await askMfa(true);if(ok){setStatus("Sesión de respaldo importada.");loadGc()}return ok}alert(e.message);return false}}
+let ok=true;
+if(j.status==="needs_mfa")ok=await askMfa();
+if(ok){setStatus("Cuenta de Garmin conectada.");await loadGc();celebrate()}else setStatus("Conexión con Garmin cancelada.",true);
+return ok
+}catch(e){
+if(e.kind==="already_connected"){setStatus("Ya estás conectado.");loadGc();return true}
+setStatus(e.message,true);
+if(e.kind==="blocked"||e.kind==="rate_limited"){const ok=await askMfa(true);if(ok){setStatus("Sesión de respaldo importada.");await loadGc();celebrate()}return ok}
+alert(e.message);return false
+}finally{connBusy=false;b.disabled=false;if(b.textContent==="Conectando...")b.textContent=old}}
 async function loadGc(){
-try{const j=await api("/api/auth/status");$("gcState").textContent=j.connected?"Conectada"+(j.email?" como "+j.email:"")+".":j.awaiting_mfa?"Esperando el código de verificación.":"Sin conectar.";$("btnGc").textContent=j.connected?"Reconectar con Garmin":"Conectar con Garmin"}catch(e){$("gcState").textContent=""}}
+try{const j=await api("/api/auth/status");
+$("gcOk").classList.toggle("hidden",!j.connected);$("gcForm").classList.toggle("hidden",!!j.connected);
+$("gcOkMail").textContent=j.email||"";
+$("gcState").textContent=j.awaiting_mfa?"Esperando el código de verificación.":"Sin conectar.";
+if(j.paused_until)showPause(j.paused_until)}catch(e){}}
 async function sendWatch(k,btn,retry){
+if(btn.disabled)return;
 const [w,d]=k.split("-").map(Number),old=btn.textContent;
 btn.disabled=true;btn.textContent="Enviando...";
 try{
-const j=await api("/api/workouts/sync",{method:"POST",body:JSON.stringify({week:w,day:d,sport:pick("sport")})});
+await warm();
+const j=await api("/api/workouts/sync",{method:"POST",body:JSON.stringify({week:w,day:d,sport:pick("sport"),tz:TZ})});
 if(j.status==="no_soportado"){setStatus(j.warning,true);alert(j.warning)}
 else{wst[k]={status:j.status,workoutId:j.workoutId,date:j.date,updated_at:Date.now()/1000,name:(plan&&plan.weeks[w]&&plan.weeks[w].days[d]&&plan.weeks[w].days[d].session)||"Sesión"};
 setStatus(j.already?"Esa sesión ya estaba enviada.":"Enviando en segundo plano a Garmin...");pollW()}
@@ -1055,14 +1099,15 @@ connected=!!on;
 $("gDot").className="inline-block h-2.5 w-2.5 rounded-full "+(on?"bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.8)]":"bg-slate-500");
 $("gTxt").textContent=on?"Conectado a Garmin"+(email?": "+email:""):"Sin conectar"}
 $("btnGc").onclick=()=>{const e=$("gcEmail").value.trim(),p=$("gcPass").value;if(!e||!p)return setStatus("Escribe el correo y la contraseña de Garmin Connect.",true);garminLogin(e,p)};
-$("btnGcOff").onclick=async()=>{try{await api("/api/auth/session",{method:"DELETE"});setStatus("Cuenta de Garmin desconectada.");loadGc()}catch(e){setStatus(e.message,true)}};
+$("btnGcOff").onclick=async()=>{if(!confirm("¿Desconectar la cuenta de Garmin? Para volver a conectar tendrás que iniciar sesión otra vez (puede pedir código 2FA)."))return;try{await api("/api/auth/session",{method:"DELETE"});setStatus("Cuenta de Garmin desconectada.");loadGc()}catch(e){setStatus(e.message,true)}};
+$("btnPauseClr").onclick=async()=>{if(!confirm("Si Garmin sigue bloqueando, pedir datos antes de tiempo puede alargar el bloqueo. ¿Limpiar el estado de bloqueo de todos modos?"))return;try{await api("/api/auth/pause",{method:"DELETE"});showPause(0);setStatus("Estado de bloqueo limpiado.")}catch(e){setStatus(e.message,true)}};
 $("btnWake").onclick=async()=>{const b=$("btnWake");b.disabled=true;const t=Date.now();
 try{const j=await api("/api/health?deep=1");const sec=Math.round((Date.now()-t)/1000);
 $("gcState").textContent="Servidor activo ("+sec+" s). "+(j.firestore?"Firestore OK.":j.firebase_env?"Firestore no responde: "+(j.firestore_error||""):"Falta FIREBASE_CREDENTIALS.")}
 catch(e){$("gcState").textContent="Servidor no disponible: "+e.message}
 b.disabled=false}
 async function loadStatus(){
-try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint);showPause(j.paused_until);loadGc()}catch(e){setGarmin(false,null)}}
+try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint);if(j.paused_until)showPause(j.paused_until);loadGc()}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
 if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts()]);autoActs();startAuto();autoSync(true)}
