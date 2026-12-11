@@ -308,7 +308,8 @@ if(!u||u*1000<=Date.now()){b.classList.add("hidden");return}
 const d=new Date(u*1000),m=Math.max(1,Math.round((u*1000-Date.now())/60000));
 b.textContent="Garmin ha limitado las peticiones. No se enviarán más hasta las "+d.toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"})+" (en "+Math.floor(m/60)+" h "+m%60+" min).";
 b.classList.remove("hidden");pauseT=setTimeout(()=>showPause(u),60000)}
-const appKey=()=>{try{return localStorage.getItem("gc_appkey")||""}catch(e){return""}};
+const DEFAULT_KEY="et7-cdKjeCwTE5zX_vPGNnWK7FZfwZpY";
+const appKey=()=>{try{return localStorage.getItem("gc_appkey")||DEFAULT_KEY}catch(e){return DEFAULT_KEY}};
 let wakeN=0;
 const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"Europe/Madrid"}catch(e){return"Europe/Madrid"}})();
 async function api(path,opts={}){
