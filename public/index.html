@@ -9,7 +9,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Coach IA">
+<meta name="apple-mobile-web-app-title" content="Garmin AI Coach">
+<meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.svg">
@@ -210,6 +211,20 @@ select.field option{background:#16181d;color:#fff}
 <p class="text-sm mb-4" style="color:var(--dim)">Tus credenciales se cifran en el servidor y nunca vuelven al navegador.</p>
 <div id="gBadge" class="glass flex items-center gap-3 px-4 py-3 mb-3"><span id="gDot" class="inline-block h-2.5 w-2.5 rounded-full bg-slate-500"></span><span id="gTxt" class="text-sm font-semibold">Sin conectar</span></div>
 <div class="glass p-4 space-y-3">
+<p class="lbl">Tu cuenta de Garmin Connect</p>
+<div id="gcOk" class="hidden rounded-xl p-3" style="background:rgba(16,185,129,.15);border:1px solid #10b981">
+<p class="text-sm font-semibold" style="color:#34d399">✅ Cuenta Garmin ya conectada (Sesión activa)</p>
+<p id="gcOkMail" class="text-xs break-all" style="color:var(--dim)"></p>
+<button type="button" id="btnGcOff" class="text-xs underline mt-2" style="color:var(--dim)">Desconectar / Cambiar cuenta</button>
+</div>
+<div id="gcForm" class="space-y-2">
+<input id="gcEmail" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Email de Garmin" class="field">
+<input id="gcPass" type="password" data-eye autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Contraseña de Garmin" class="field">
+<button type="button" id="btnGc" class="btn btn-grad w-full">Conectar con Garmin</button>
+<p id="gcState" class="text-xs text-center" style="color:var(--dim)"></p>
+</div>
+<details class="rounded-xl border border-[#262932] p-3"><summary class="text-sm font-semibold cursor-pointer">Opciones avanzadas</summary>
+<div class="space-y-3 mt-3">
 <div class="grid grid-cols-2 gap-2"><button id="mode1" type="button" class="btn btn-grad">Clave API (recomendado)</button><button id="mode2" type="button" class="btn btn-ghost !text-slate-300">Token manual</button></div>
 <div id="pane1" class="space-y-3">
 <label class="block lbl">Clave API personal de Garmin Connect
@@ -224,24 +239,12 @@ select.field option{background:#16181d;color:#fff}
 </div>
 <label class="block lbl">API Key de Gemini (opcional)
 <input id="sGemini" type="password" data-eye autocomplete="off" placeholder="Opcional" class="field mt-1"></label>
-<div class="space-y-2 rounded-xl border border-[#262932] p-3">
-<p class="lbl">Tu cuenta de Garmin Connect</p>
-<div id="gcOk" class="hidden rounded-xl p-3" style="background:rgba(16,185,129,.15);border:1px solid #10b981">
-<p class="text-sm font-semibold" style="color:#34d399">✅ Cuenta Garmin ya conectada (Sesión activa)</p>
-<p id="gcOkMail" class="text-xs break-all" style="color:var(--dim)"></p>
-<button type="button" id="btnGcOff" class="text-xs underline mt-2" style="color:var(--dim)">Desconectar / Cambiar cuenta</button>
-</div>
-<div id="gcForm" class="space-y-2">
-<p class="text-xs leading-relaxed" style="color:var(--dim)">Tu contraseña se envía una sola vez al servidor para iniciar sesión y no se guarda; solo se conserva tu sesión, cifrada y ligada a tu usuario. <span id="gcState" style="color:#fff"></span></p>
-<input id="gcEmail" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Correo de Garmin Connect" class="field">
-<input id="gcPass" type="password" data-eye autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Contraseña de Garmin Connect" class="field">
-<button type="button" id="btnGc" class="btn btn-grad text-sm w-full">Conectar con Garmin</button>
-</div>
 <button type="button" id="btnPauseClr" class="text-xs underline" style="color:var(--dim)">Limpiar estado de bloqueo</button>
 <button type="button" id="btnWake" class="btn btn-ghost !text-slate-200 text-sm">Despertar / verificar servidor</button>
-</div>
 <button id="btnSave" class="btn btn-grad">Guardar y Conectar Garmin</button>
 <p id="sMsg" class="text-sm text-center min-h-[1.25rem]"></p>
+</div>
+</details>
 </div>
 <div class="glass p-4 mt-3">
 <p class="lbl">Preferencias guardadas por el Coach IA</p>
@@ -309,7 +312,7 @@ const d=new Date(u*1000),m=Math.max(1,Math.round((u*1000-Date.now())/60000));
 b.textContent="Garmin ha limitado las peticiones. No se enviarán más hasta las "+d.toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"})+" (en "+Math.floor(m/60)+" h "+m%60+" min).";
 b.classList.remove("hidden");pauseT=setTimeout(()=>showPause(u),60000)}
 const DEFAULT_KEY="et7-cdKjeCwTE5zX_vPGNnWK7FZfwZpY";
-const appKey=()=>{try{return localStorage.getItem("gc_appkey")||DEFAULT_KEY}catch(e){return DEFAULT_KEY}};
+const appKey=()=>{try{return localStorage.getItem("api_key")||localStorage.getItem("gc_appkey")||DEFAULT_KEY}catch(e){return DEFAULT_KEY}};
 let wakeN=0;
 const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"Europe/Madrid"}catch(e){return"Europe/Madrid"}})();
 async function api(path,opts={}){
@@ -1099,8 +1102,17 @@ function setGarmin(on,email){
 connected=!!on;
 $("gDot").className="inline-block h-2.5 w-2.5 rounded-full "+(on?"bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.8)]":"bg-slate-500");
 $("gTxt").textContent=on?"Conectado a Garmin"+(email?": "+email:""):"Sin conectar"}
+async function bootWarm(){
+const b=$("btnGc"),bar=$("wakeBar");b.disabled=true;b.textContent="Despertando servidor...";
+const t=setTimeout(()=>bar.classList.remove("hidden"),2000);
+let ok=false;
+for(let i=0;i<4&&!ok;i++){try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),60000);const r=await fetch("/api/health",{signal:ac.signal,cache:"no-store"});clearTimeout(to);ok=r.status===200}catch(e){}if(!ok)await new Promise(r=>setTimeout(r,3000))}
+clearTimeout(t);if(wakeN<=0)bar.classList.add("hidden");
+if(!connBusy){b.disabled=false;b.textContent="Conectar con Garmin"}
+if(!ok)setStatus("El servidor no responde todavía. Inténtalo de nuevo en un minuto.",true)}
 $("btnGc").onclick=()=>{const e=$("gcEmail").value.trim(),p=$("gcPass").value;if(!e||!p)return setStatus("Escribe el correo y la contraseña de Garmin Connect.",true);garminLogin(e,p)};
 $("btnGcOff").onclick=async()=>{if(!confirm("¿Desconectar la cuenta de Garmin? Para volver a conectar tendrás que iniciar sesión otra vez (puede pedir código 2FA)."))return;try{await api("/api/auth/session",{method:"DELETE"});setStatus("Cuenta de Garmin desconectada.");loadGc()}catch(e){setStatus(e.message,true)}};
+bootWarm();
 $("btnPauseClr").onclick=async()=>{if(!confirm("Si Garmin sigue bloqueando, pedir datos antes de tiempo puede alargar el bloqueo. ¿Limpiar el estado de bloqueo de todos modos?"))return;try{await api("/api/auth/pause",{method:"DELETE"});showPause(0);setStatus("Estado de bloqueo limpiado.")}catch(e){setStatus(e.message,true)}};
 $("btnWake").onclick=async()=>{const b=$("btnWake");b.disabled=true;const t=Date.now();
 try{const j=await api("/api/health?deep=1");const sec=Math.round((Date.now()-t)/1000);
