@@ -173,6 +173,7 @@ body.srv-wait .btn:not(#liveOv .btn){opacity:.45;pointer-events:none}
 </section>
 
 <div id="liveOv" class="hidden fixed inset-0 z-50 overflow-y-auto" style="background:#000"></div>
+<div id="liveInd" class="hidden fixed top-1 left-2 z-[75] text-[11px] px-2 py-1 rounded-full" style="background:#0f172a;border:1px solid #334155;color:#cbd5e1"></div>
 <div id="srvInd" class="hidden fixed top-1 right-2 z-[75] text-[11px] px-2 py-1 rounded-full" style="background:#0f172a;border:1px solid #334155;color:#cbd5e1"></div>
 <div id="cacheBar" class="hidden text-center text-xs py-1" style="background:#1e293b;color:#fbbf24">Mostrando últimos datos guardados</div>
 <div id="wakeBar" class="hidden fixed top-0 inset-x-0 z-[70] text-center text-sm p-2" style="background:#0099ff;color:#fff">Despertando servidor en la nube, esto puede tardar unos 40 segundos la primera vez...</div>
@@ -1108,15 +1109,17 @@ setStatus("Rutina actualizada automáticamente · "+hhmm(new Date()))
 async function autoSync(force){
 if(!session||syncing)return;
 if(!connected&&!gcConn)return;
-if(!force&&Date.now()-lastSync<60000)return;
+if(!force&&Date.now()-lastSync<540000)return;
+if(pauseUntil*1000>Date.now()){renderLive();return}
 syncing=true;setStatus("Cargando datos...");
 try{
 let j;
 if(gcConn)j=await api("/api/metrics/sync?tz="+encodeURIComponent(TZ)+(force?"&force=1":""));
 else{await ensureBearer();j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_metrics",force:!!force,...tokenBody()})})}
 if(j.last_synced_at)lastSync=Math.max(0,j.last_synced_at*1000);
+if(j.new_activities&&j.recent){gs.recent=j.recent;gs.msg=j.new_activities+" entreno(s) nuevo(s) detectado(s) en tu reloj.";renderSyncCard()}
 setCached(!!j.cached);live=j.metrics;if(!j.last_synced_at)lastSync=Date.now();upsertDaily(live);mfmt(live);saveCache();applyLinked(j);loadActs();loadPerf();
-setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Mostrando los últimos datos guardados.":j.fresh?"Datos guardados (caché de 2 h) · Última sincronización: "+hhmm(new Date(lastSync)):"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning);
+setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Mostrando los últimos datos guardados.":j.fresh?"En vivo · Datos guardados, próxima actualización automática en unos minutos":"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning);
 const pk=live.fecha+"|"+actKey(live.activities&&live.activities[0]);
 await autoLink(live);
 if(needsPlan(live)&&!tried.has(pk)){tried.add(pk);await autoPlan()}
@@ -1124,8 +1127,16 @@ if(needsPlan(live)&&!tried.has(pk)){tried.add(pk);await autoPlan()}
 syncing=false}
 function startAuto(){
 stopAuto();
-timer=setInterval(()=>{if(document.visibilityState==="visible")autoSync(false)},15*60*1000)}
+timer=setInterval(()=>{if(document.visibilityState==="visible")autoSync(false)},10*60*1000);renderLive()}
 function stopAuto(){if(timer){clearInterval(timer);timer=null}}
+function renderLive(){const e=$("liveInd");if(!e)return;
+if(!session||(!connected&&!gcConn)){e.classList.add("hidden");return}
+e.classList.remove("hidden");
+if(pauseUntil*1000>Date.now()){const left=Math.max(0,Math.round(pauseUntil-Date.now()/1000)),h=Math.floor(left/3600),m=Math.floor(left%3600/60),sc=left%60;e.style.color="#fbbf24";e.textContent="Bloqueo hasta "+hmm(pauseUntil)+" · "+(h?h+" h ":"")+m+" min "+String(sc).padStart(2,"0")+" s";return}
+if(!lastSync){e.style.color="#cbd5e1";e.textContent="Conectando...";return}
+const mins=Math.max(0,Math.floor((Date.now()-lastSync)/60000));
+e.style.color="#34d399";e.textContent="● En vivo · Actualizado hace "+(mins<1?"menos de 1":mins)+" min"}
+setInterval(renderLive,1000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")autoSync(false)});
 let gmode=1;
 function setMode(n){gmode=n;
