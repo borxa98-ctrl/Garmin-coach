@@ -292,7 +292,7 @@ body.srv-wait .btn:not(#liveOv .btn){opacity:.45;pointer-events:none}
 const $=id=>document.getElementById(id);
 const TABS=["hoy","met","plan","chat","set"];
 let plan=null,planAt=null;
-let connected=false;
+let connected=false,gcConn=false;
 let daily=[],live=null,lastSync=0,syncing=false,timer=null;
 const tried=new Set();
 let sb=null,session=null,cur=null,chart=null,history=[],chat=[],busy=false,prefs=null,updated=false;
@@ -820,10 +820,10 @@ $("gsConn").onclick=gotoGarmin;
 $("gsChk").onclick=()=>checkActs(false)}
 async function checkActs(auto){
 if(gs.busy)return;gs.busy=true;if(!auto)gs.msg="";renderSyncCard();
-try{const j=await api("/api/activities/sync?tz="+encodeURIComponent(TZ));gs.recent=j.recent||[];gs.msg=j.new?j.new+" actividad(es) nueva(s) guardada(s).":"Sin actividades nuevas en los últimos 2 días.";try{localStorage.setItem("gc_acts_at",String(Date.now()))}catch(e){}}
+try{const j=await api("/api/activities/sync?tz="+encodeURIComponent(TZ)+(auto?"":"&force=1"));gs.recent=j.recent||[];gs.msg=j.new?j.new+" actividad(es) nueva(s) guardada(s).":"Sin actividades nuevas en los últimos 2 días.";try{localStorage.setItem("gc_acts_at",String(Date.now()))}catch(e){}}
 catch(e){if(!auto||e.kind!=="needs_login")gs.msg=e.message}
 gs.busy=false;renderSyncCard()}
-function autoActs(){let t=0;try{t=Number(localStorage.getItem("gc_acts_at"))||0}catch(e){}if(Date.now()-t>900000)checkActs(true)}
+function autoActs(){let t=0;try{t=Number(localStorage.getItem("gc_acts_at"))||0}catch(e){}if(Date.now()-t>7200000)checkActs(true)}
 renderSyncCard();
 async function loadWorkouts(){try{const j=await api("/api/workouts/status");wst=j.items||{};renderPlan();renderGoal(true);renderSyncCard()}catch(e){}}
 function askMfa(tokOnly){return new Promise(res=>{
@@ -883,7 +883,7 @@ alert(e.message);return false
 }finally{connBusy=false;applyGcBtn()}}
 async function loadGc(){
 try{const j=await api("/api/auth/status");
-$("gcOk").classList.toggle("hidden",!j.connected);$("gcForm").classList.toggle("hidden",!!j.connected);
+gcConn=!!j.connected;$("gcOk").classList.toggle("hidden",!j.connected);$("gcForm").classList.toggle("hidden",!!j.connected);
 $("gcOkMail").textContent=j.email||"";
 $("gcState").textContent=j.awaiting_mfa?"Esperando el código de verificación.":"Sin conectar.";
 if(j.paused_until)showPause(j.paused_until)}catch(e){}}
@@ -1008,11 +1008,11 @@ async function sync(action){
 $("err").classList.add("hidden");
 $("routine").classList.add("hidden");
 $("loader").classList.remove("hidden");
-await ensureBearer();
+if(action!=="demo"&&gcConn){try{await api("/api/metrics/sync?tz="+encodeURIComponent(TZ)+"&force=1")}catch(e){}}else await ensureBearer();
 $("loaderTxt").textContent=action==="demo"?"Generando rutina de ejemplo...":"Sincronizando con Garmin y creando tu rutina...";
 $("btnReal").disabled=$("btnDemo").disabled=true;
 try{
-const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action,...prefsBody(),...tokenBody()})});
+const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action,force:action==="real"&&!gcConn,...prefsBody(),...tokenBody()})});
 cur={id:j.id,metrics:j.metrics,workout:j.workout};
 updated=false;
 history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
@@ -1107,14 +1107,16 @@ setStatus("Rutina actualizada automáticamente · "+hhmm(new Date()))
 }catch(e){setStatus("No se pudo actualizar la rutina: "+e.message,true)}}
 async function autoSync(force){
 if(!session||syncing)return;
-if(!connected)return;
+if(!connected&&!gcConn)return;
 if(!force&&Date.now()-lastSync<60000)return;
-syncing=true;setStatus("Sincronizando con Garmin...");
+syncing=true;setStatus("Cargando datos...");
 try{
-await ensureBearer();
-const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_metrics",...tokenBody()})});
-setCached(!!j.cached);live=j.metrics;lastSync=Date.now();upsertDaily(live);mfmt(live);saveCache();applyLinked(j);loadActs();loadPerf();
-setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Mostrando los últimos datos guardados.":"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning);
+let j;
+if(gcConn)j=await api("/api/metrics/sync?tz="+encodeURIComponent(TZ)+(force?"&force=1":""));
+else{await ensureBearer();j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_metrics",force:!!force,...tokenBody()})})}
+if(j.last_synced_at)lastSync=Math.max(0,j.last_synced_at*1000);
+setCached(!!j.cached);live=j.metrics;if(!j.last_synced_at)lastSync=Date.now();upsertDaily(live);mfmt(live);saveCache();applyLinked(j);loadActs();loadPerf();
+setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Mostrando los últimos datos guardados.":j.fresh?"Datos guardados (caché de 2 h) · Última sincronización: "+hhmm(new Date(lastSync)):"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning);
 const pk=live.fecha+"|"+actKey(live.activities&&live.activities[0]);
 await autoLink(live);
 if(needsPlan(live)&&!tried.has(pk)){tried.add(pk);await autoPlan()}
@@ -1122,7 +1124,7 @@ if(needsPlan(live)&&!tried.has(pk)){tried.add(pk);await autoPlan()}
 syncing=false}
 function startAuto(){
 stopAuto();
-timer=setInterval(()=>{if(document.visibilityState==="visible")autoSync(true)},15*60*1000)}
+timer=setInterval(()=>{if(document.visibilityState==="visible")autoSync(false)},15*60*1000)}
 function stopAuto(){if(timer){clearInterval(timer);timer=null}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")autoSync(false)});
 let gmode=1;
@@ -1179,7 +1181,7 @@ async function loadStatus(){
 try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint);if(j.paused_until)showPause(j.paused_until);loadGc()}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts(),loadPerf()]);flushQueue();autoActs();startAuto();autoSync(true)}
+if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts(),loadPerf(),loadGc()]);flushQueue();autoActs();startAuto();autoSync(false)}
 else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];prefs=null;plan=null;planAt=null;logs={};acts={};openKey=null;openAct=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();

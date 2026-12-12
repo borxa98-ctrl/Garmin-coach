@@ -170,6 +170,7 @@ class SettingsIn(BaseModel):
 
 class SyncIn(BaseModel):
     action: Literal["demo", "real", "sync_metrics", "sync_and_plan"] = "sync_and_plan"
+    force: bool = False
     garmin_api_key: Optional[str] = Field(None, max_length=512)
     garmin_bearer_token: Optional[str] = Field(None, max_length=20000)
     garmin_token_expires_at: Optional[float] = None
@@ -716,6 +717,33 @@ def get_metrics(uid, api_key, garth=None):
         return metrics, None
 
 
+CACHE_TTL = 7200
+
+
+def latest_metrics(uid):
+    rows = safe(lambda: sb().table("daily_metrics").select(DAILY_COLUMNS + ",updated_at").eq("user_id", uid).order("date", desc=True).limit(1).execute().data) or []
+    if not rows:
+        return None, None
+    ts = None
+    try:
+        ts = datetime.datetime.fromisoformat(str(rows[0].get("updated_at")).replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=datetime.timezone.utc)
+        ts = ts.timestamp()
+    except Exception:
+        ts = None
+    return row_to_metrics(rows[0]), ts
+
+
+def fresh_cache(uid, force):
+    if force:
+        return None, None
+    cached, ts = latest_metrics(uid)
+    if cached and ts and time.time() - ts < CACHE_TTL:
+        return cached, ts
+    return None, None
+
+
 def demo_metrics():
     now = datetime.datetime.now()
     stamp = lambda days: (now - datetime.timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
@@ -1116,12 +1144,16 @@ def contingency_workout(metrics, daily, sport="Running", minutes=45):
     )
 
 
-def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, bearer_exp=None):
+def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, bearer_exp=None, force=False):
     minutes = max(15, min(120, int(minutes)))
     profile = load_profile(uid)
     garth = (bearer.strip() if is_garth(bearer) else None) or stored_garth(profile)
 
+    fresh, fresh_ts = fresh_cache(uid, force) if mode != "demo" else (None, None)
+
     if mode == "sync_metrics":
+        if fresh:
+            return {"metrics": fresh, "fresh": True, "last_synced_at": fresh_ts, "ttl": CACHE_TTL}
         key = resolve_api_key(profile, api_key, bearer, bearer_exp)
         metrics, warning = get_metrics(uid, key, garth)
         result = {"metrics": metrics}
@@ -1142,9 +1174,12 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
         metrics = demo_metrics()
     else:
         gemini_key = ((safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else "") or env_gemini_key()
-        key = resolve_api_key(profile, api_key, bearer, bearer_exp)
-        metrics, warning = get_metrics(uid, key, garth)
-        linked = [] if (warning or key.startswith("garth:")) else (safe(lambda: link_new_activities(uid, key, metrics.get("activities"))) or [])
+        if fresh:
+            metrics, warning, linked = fresh, None, []
+        else:
+            key = resolve_api_key(profile, api_key, bearer, bearer_exp)
+            metrics, warning = get_metrics(uid, key, garth)
+            linked = [] if (warning or key.startswith("garth:")) else (safe(lambda: link_new_activities(uid, key, metrics.get("activities"))) or [])
 
     history = recent_history(uid, 7)
     daily = safe(lambda: load_daily(uid, 28)) or []
@@ -1267,7 +1302,7 @@ def sync_and_plan(body: SyncIn, authorization: Optional[str] = Header(None)):
             rate_limit(uid, "metrics", limit_per_hour("METRICS_RATE_PER_HOUR", 120))
         else:
             rate_limit(uid, "gemini", limit_per_hour("GEMINI_RATE_PER_HOUR", 30))
-        return run_sync(uid, mode, sport, goal, level, body.minutes, (body.garmin_api_key or "").strip() or None, body.garmin_bearer_token, body.garmin_token_expires_at)
+        return run_sync(uid, mode, sport, goal, level, body.minutes, (body.garmin_api_key or "").strip() or None, body.garmin_bearer_token, body.garmin_token_expires_at, body.force)
     except ApiError:
         raise
     except Exception as e:
@@ -2138,4 +2173,5 @@ app.include_router(create_router(SimpleNamespace(
     current_user=current_user, rate_limit=rate_limit, enc=enc, dec=dec, ApiError=ApiError,
     json=lambda body, status: JSONResponse(body, status_code=status),
     planned_day=planned_day, session_date=session_date, workout_items=workout_items, clear_personal_pause=clear_personal_pause,
+    latest_metrics=latest_metrics, store_metrics=store_metrics, store_activity_summaries=store_activity_summaries,
 )))
