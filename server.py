@@ -804,30 +804,92 @@ def call_gemini_with_fallback(api_key, contents, config=None):
     raise last
 
 
-def generate_workout(gemini_key, prompt, json_mode=False):
+class GeminiUnavailable(Exception):
+    pass
+
+
+LAST_RESORT_MODEL = "gemini-2.0-flash"
+TEMP_CODES = ("429", "500", "502", "503", "504", "quota", "resource_exhausted", "unavailable", "overloaded", "timeout", "timed out", "deadline", "connection")
+
+
+def gemini_keys(user_key):
+    seen, keys = set(), []
+    for k in (user_key, os.environ.get("GEMINI_API_KEY"), os.environ.get("DEFAULT_GEMINI_KEY")):
+        k = (k or "").strip()
+        if k and k not in seen:
+            seen.add(k)
+            keys.append(k)
+    return keys
+
+
+def call_gemini_resilient(prompt, user_key=None, json_mode=False):
+    from google import genai
     from google.genai import types
 
-    try:
-        config = types.GenerateContentConfig(response_mime_type="application/json") if json_mode else None
+    config = types.GenerateContentConfig(response_mime_type="application/json") if json_mode else None
+    last = None
+    for key in gemini_keys(user_key):
         try:
-            response = call_gemini_with_fallback(gemini_key, prompt, config)
+            response = call_gemini_with_fallback(key, prompt, config)
         except Exception as first:
-            backup = env_gemini_key()
-            if not backup or backup == gemini_key:
-                raise
-            print("[gemini] fallo con la clave de Ajustes, usando la del servidor: " + str(first)[:200], flush=True)
-            response = call_gemini_with_fallback(backup, prompt, config)
-    except Exception as e:
-        text = str(e).lower()
-        if any(k in text for k in ("api key", "api_key", "permission", "401", "403")):
-            raise ApiError("La API Key de Gemini no es válida o no tiene permisos. Revísala en Ajustes.")
-        if any(k in text for k in ("429", "quota", "resource_exhausted")):
-            raise ApiError("Has superado la cuota gratuita de Gemini. Inténtalo de nuevo en un rato.")
-        raise ApiError(str(e))
-    workout = (getattr(response, "text", None) or "").strip()
-    if not workout:
-        raise ApiError("Gemini devolvió una respuesta vacía. Inténtalo de nuevo.")
-    return workout
+            last = first
+            text = str(first).lower()
+            if any(k in text for k in TEMP_CODES):
+                try:
+                    response = genai.Client(api_key=key).models.generate_content(model=LAST_RESORT_MODEL, contents=prompt, config=config)
+                except Exception as second:
+                    last = second
+                    print("[gemini] clave descartada: " + str(second)[:160], flush=True)
+                    continue
+            else:
+                print("[gemini] clave descartada: " + str(first)[:160], flush=True)
+                continue
+        out = (getattr(response, "text", None) or "").strip()
+        if out:
+            return out
+        last = Exception("respuesta vacía")
+    raise GeminiUnavailable(str(last) if last else "Sin claves de Gemini configuradas")
+
+
+def generate_workout(gemini_key, prompt, json_mode=False):
+    return call_gemini_resilient(prompt, gemini_key, json_mode)
+
+
+def vitals(metrics, daily):
+    out = {"body_battery": None, "sleep_score": None}
+    for src in [metrics or {}] + list(daily or []):
+        for k in out:
+            if out[k] is None and isinstance(src, dict) and isinstance(src.get(k), (int, float)):
+                out[k] = src[k]
+    return out
+
+
+def contingency_workout(metrics, daily, sport="Running", minutes=45):
+    v = vitals(metrics, daily)
+    vals = [x for x in (v["body_battery"], v["sleep_score"]) if x is not None]
+    score = sum(vals) / len(vals) if vals else 55
+    minutes = max(20, min(90, int(minutes or 45)))
+    if score < 40:
+        level, total, main_z, desc = "baja", min(minutes, 30), "Z1", "Recuperación activa suave"
+    elif score < 65:
+        level, total, main_z, desc = "moderada", min(minutes, 45), "Z2", "Rodaje aeróbico continuo"
+    else:
+        level, total, main_z, desc = "buena", minutes, "Z2-Z3", "Aeróbico con 3 bloques a ritmo controlado"
+    wu = max(5, round(total * .15))
+    cd = max(5, round(total * .1))
+    main = max(10, total - wu - cd)
+    bb = str(int(v["body_battery"])) if v["body_battery"] is not None else "N/D"
+    ss = str(int(v["sleep_score"])) if v["sleep_score"] is not None else "N/D"
+    extra = "- 3 x 5 min en Z3 con 3 min de trote suave entre bloques (dentro del bloque principal)\n" if level == "buena" else ""
+    return (
+        "## Análisis de recuperación hoy\n"
+        "- Body Battery: " + bb + " · Sleep score: " + ss + " · Recuperación " + level + "\n"
+        "- Rutina de contingencia calculada sin IA para que no te quedes sin entreno\n\n"
+        "## Calentamiento\n- " + str(wu) + " min en Z1 (movilidad y trote muy suave)\n\n"
+        "## Bloque principal (" + sport + ")\n- " + desc + ": " + str(main) + " min en " + main_z + "\n" + extra + "\n"
+        "## Vuelta a la calma\n- " + str(cd) + " min en Z1 y estiramientos\n\n"
+        "> Rutina de contingencia: Gemini no estaba disponible. Vuelve a generarla en unos minutos."
+    )
 
 
 def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, bearer_exp=None):
@@ -840,6 +902,7 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
         metrics, warning = get_metrics(uid, key, garth)
         result = {"metrics": metrics}
         if warning:
+            result["cached"] = True
             result["warning"] = warning
         linked = [] if (warning or key.startswith("garth:")) else (safe(lambda: link_new_activities(uid, key, metrics.get("activities"))) or [])
         if linked:
@@ -854,23 +917,31 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
         gemini_key = gemini_key or env_gemini_key()
         metrics = demo_metrics()
     else:
-        gemini_key = get_gemini_key(profile)
+        gemini_key = ((safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else "") or env_gemini_key()
         key = resolve_api_key(profile, api_key, bearer, bearer_exp)
         metrics, warning = get_metrics(uid, key, garth)
         linked = [] if (warning or key.startswith("garth:")) else (safe(lambda: link_new_activities(uid, key, metrics.get("activities"))) or [])
 
     history = recent_history(uid, 7)
     daily = safe(lambda: load_daily(uid, 7)) or []
+    contingency = False
     if demo and not gemini_key:
         workout = DEMO_WORKOUT
     else:
-        workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily))
+        try:
+            workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily))
+        except GeminiUnavailable:
+            workout = contingency_workout(metrics, daily, sport, minutes)
+            contingency = True
 
     row = sb().table("workout_history").insert(
         {"user_id": uid, "metrics": metrics, "workout_md": workout}
     ).execute().data[0]
     result = {"id": row["id"], "metrics": metrics, "workout": workout, "history": history}
+    if contingency:
+        result["contingency"] = True
     if warning:
+        result["cached"] = True
         result["warning"] = warning
     if linked:
         result["linked"] = linked
@@ -1338,11 +1409,15 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
             raise ApiError("Escribe un mensaje.")
         rate_limit(uid, "gemini", limit_per_hour("GEMINI_RATE_PER_HOUR", 30))
         profile = load_profile(uid)
-        gemini_key = get_gemini_key(profile)
+        gemini_key = ((safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else "") or env_gemini_key()
         prefs = (profile or {}).get("preferences") or {}
         record = last_record(uid)
         current_plan = safe(lambda: (load_plan(uid) or {}).get("plan"))
-        text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid)), json_mode=True)
+        try:
+            text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid)), json_mode=True)
+        except GeminiUnavailable:
+            fb = contingency_workout((record or {}).get("metrics"), safe(lambda: load_daily(uid, 3)) or [], "Running", 40)
+            return {"reply": "La IA no está disponible ahora mismo. Te dejo una rutina de contingencia calculada con tu última recuperación.\n\n" + fb, "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "contingency": True}
         result = parse_chat_json(text)
         if result["updated_workout"] and record:
             sb().table("workout_history").update({"workout_md": result["updated_workout"]}).eq("id", record["id"]).eq("user_id", uid).execute()

@@ -247,9 +247,21 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             except Exception:
                 pass
 
+    def safe_pause():
+        try:
+            return pause_info()
+        except Exception:
+            return None
+
     def reply(f):
         set_pause(f)
-        return deps.json({"error": f.message, "kind": f.kind}, f.status)
+        body = {"error": f.message, "kind": f.kind}
+        if f.kind in ("rate_limited", "blocked"):
+            until = safe_pause()
+            if until:
+                body["retry_at"] = until
+                body["blocked_until"] = until
+        return deps.json(body, f.status)
 
     def run(fn, garmin=False):
         try:
@@ -511,7 +523,18 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             return {"items": {str(d["week"]) + "-" + str(d["day"]): public(d) for d in docs.values()}}
         return run(go)
 
+    def retry(fn):
+        for i in range(3):
+            try:
+                return fn()
+            except Exception as e:
+                f = e if isinstance(e, Failure) else explain(e)
+                if i == 2 or f.kind in ("rate_limited", "blocked", "auth", "needs_login"):
+                    raise
+                time.sleep(1.5)
+
     def pipeline(uid, key, base, sport, day, when, wid, scheduled):
+        stage = ["subida"]
         def save(status, **kw):
             store().set("garmin_workouts", key, {**base, "status": status, "workoutId": wid, "scheduled": scheduled, "updated_at": now(), **kw})
 
@@ -525,22 +548,23 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 if not wid:
                     raise Failure("Garmin no devolvió el identificador del entrenamiento.", 502, "garmin")
                 save("enviando")
+            stage[0] = "entrega"
             if not scheduled:
-                client.schedule_workout(wid, when)
+                retry(lambda: client.schedule_workout(wid, when))
                 scheduled = True
                 save("enviando")
             device = client.get_device_last_used() or {}
             did = device.get("userDeviceId") or device.get("deviceId")
             if not did:
                 raise Failure("Garmin no indica ningún reloj usado recientemente. Sincroniza el reloj con la app Garmin Connect y reintenta.", 404, "device")
-            client.push_workout_to_device(wid, did)
+            retry(lambda: client.push_workout_to_device(wid, did))
             save("envio_solicitado_reloj" if is_pending(client, wid) else "sincronizado_reloj", deviceId=did, error=None)
             persist(uid, client)
         except Exception as e:
             f = e if isinstance(e, Failure) else explain(e)
             set_pause(f)
             extra = " El entrenamiento ya está creado" + (" y programado" if scheduled else "") + ": al reintentar no se duplicará." if wid else ""
-            save("error", error=f.message + extra)
+            save("pendiente_reintento" if stage[0] == "entrega" and wid else "error", error=f.message + extra)
 
     @router.post("/api/workouts/sync")
     def workouts_sync(body: SyncIn, bg: BackgroundTasks, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
