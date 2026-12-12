@@ -770,7 +770,7 @@ def build_prompt(metrics, sport, goal, level, minutes, history, prefs=None, dail
     return (
         "Diseña la rutina de HOY para este atleta, en español y en Markdown, aplicando tu metodología (periodización, ACWR, 80/20, zonas y autorregulación por VFC, Body Battery y sueño).\n\n"
         "MÉTRICAS DE GARMIN (hoy):\n" + json.dumps(metrics, ensure_ascii=False) + "\n\n"
-        "HISTORIAL DE MÉTRICAS GUARDADO (más reciente primero):\n" + daily_summary(daily or []) + "\n\n"
+        "HISTORIAL DE MÉTRICAS GUARDADO (más reciente primero):\n" + daily_summary((daily or [])[:14]) + "\n\n"
         "TENDENCIA Y CARGA (calculada):\n" + trend_text(daily) + "\n\n"
         "ACTIVIDADES RECIENTES:\n" + acts_text(daily) + "\n\n"
         "CUENTA ATRÁS DEL OBJETIVO:\n" + countdown_text(prefs, plan) + "\n\n"
@@ -787,15 +787,16 @@ def build_prompt(metrics, sport, goal, level, minutes, history, prefs=None, dail
     )
 
 
-COACH_SYSTEM = """Eres un Entrenador de Alto Rendimiento y Fisiólogo del Ejercicio, especialista en deportes de resistencia (running, trail, ciclismo, triatlón) y fuerza aplicada. Respondes siempre en español, con tono profesional, directo y sin emojis.
+COACH_SYSTEM = """Eres un Entrenador de Alto Rendimiento y Fisiólogo del Ejercicio, especialista en deportes de resistencia (running, trail, ciclismo, natación, triatlón) y fuerza aplicada. Respondes siempre en español, con tono profesional, directo y sin emojis.
 
 METODOLOGÍA OBLIGATORIA
 - Periodización por bloques y mesociclos (acumulación, transformación, realización) con microciclos 3:1 o 2:1 y semanas de descarga. Indica en qué fase está el atleta.
 - Carga aguda vs. crónica (ACWR): carga de 7 días frente a la media de 28. Mantén el ACWR entre 0,8 y 1,3; por encima de 1,5 reduce la carga. No subas el volumen semanal más de un 10 %. Si faltan datos de carga, dilo y estima con prudencia.
 - Distribución polarizada 80/20: ~80 % del tiempo en Z1-Z2 y ~20 % en Z4-Z5; limita el trabajo en Z3 a casos justificados.
 - Zonas fisiológicas: Z1 recuperación (<VT1 bajo, 50-60 % FCmáx), Z2 aeróbico base (hasta VT1, 60-70 %), Z3 tempo (entre VT1 y VT2, 70-80 %), Z4 umbral (en torno a VT2, 80-90 %), Z5 VO2máx (>90 %). Calcula pulsaciones a partir de la FC máxima o reserva cardíaca del atleta; si no la conoces, estímala y dilo.
-- Autorregulación con VFC (HRV) frente a su línea base de 7 días, pulso en reposo, Body Battery y calidad y horas de sueño: VFC baja o RHR elevado más de 5 ppm, Body Battery bajo o sueño pobre implican reducir intensidad o volumen, nunca añadir calidad.
+- Autorregulación con VFC (HRV) frente a su línea base de 7 días, pulso en reposo, Body Battery, calidad de sueño y deuda de sueño acumulada (referencia 8 h/noche): VFC baja o RHR elevado más de 5 ppm, Body Battery bajo o sueño pobre implican reducir intensidad o volumen, nunca añadir calidad.
 - Tapering previo a competición: reduce el volumen un 40-60 % en 7-14 días manteniendo la intensidad y la frecuencia.
+- Si dispones de vatios (ciclismo) prescribe por % de FTP además de pulsaciones; en natación prescribe por ritmo /100 m y descansos exactos entre series.
 - Fuerza aplicada: fuerza máxima y pliometría en bloque base, mantenimiento en bloque específico, nunca fuerza pesada de piernas en los 2 días previos a una sesión clave.
 
 REGLAS DE RESPUESTA
@@ -805,8 +806,8 @@ REGLAS DE RESPUESTA
 - No inventes métricas ni datos que no estén en el contexto; si falta información clave, dilo y haz una única pregunta precisa.
 - Respeta siempre lesiones, horarios, material y preferencias guardadas. No des diagnósticos médicos; ante dolor, mareos o síntomas preocupantes recomienda un profesional sanitario.
 - Cuando se te pida crear o modificar el plan de la pestaña Plan, devuelve el JSON estructurado exactamente en el formato indicado en la petición."""
-GEN_TEMPERATURE = 0.4
-GEN_MAX_TOKENS = 2048
+GEN_TEMPERATURE = 0.35
+GEN_MAX_TOKENS = 2500
 
 
 def gen_config(json_mode=False):
@@ -816,6 +817,130 @@ def gen_config(json_mode=False):
     if json_mode:
         kw["response_mime_type"] = "application/json"
     return types.GenerateContentConfig(**kw)
+
+
+def _n(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _avg(vals):
+    vals = [v for v in vals if v is not None]
+    return sum(vals) / len(vals) if vals else None
+
+
+def perf_metrics(rows):
+    rows = [r for r in (rows or []) if isinstance(r, dict)]
+    out = {"readiness": None, "label": None, "color": None, "components": {}, "sleep_debt_h": None, "acwr": None, "acwr_label": None, "weeks": [], "chronic_min": None, "partial": True}
+    if rows:
+        base = rows[1:15]
+
+        def pick(k):
+            for r in rows[:2]:
+                if _n(r.get(k)) is not None:
+                    return r[k]
+            return None
+
+        sleep = _n(pick("sleep_score"))
+        if sleep is None and _n(pick("sleep_hours")) is not None:
+            sleep = min(100, pick("sleep_hours") / 8 * 100)
+        hrv, hrv_b = _n(pick("hrv")), _avg([_n(r.get("hrv")) for r in base])
+        rhr, rhr_b = _n(pick("resting_hr")), _avg([_n(r.get("resting_hr")) for r in base])
+        bb = _n(pick("body_battery"))
+        comp = {}
+        if sleep is not None:
+            comp["sueno"] = (max(0, min(100, sleep)), .30)
+        if hrv is not None and hrv_b:
+            ratio = hrv / hrv_b
+            comp["vfc"] = (100 if ratio >= 1.05 else max(0, 100 - (1.05 - ratio) * 400), .30)
+        elif hrv is not None:
+            comp["vfc"] = (70, .15)
+        if bb is not None:
+            comp["body_battery"] = (max(0, min(100, bb)), .25)
+        if rhr is not None and rhr_b:
+            comp["rhr"] = (100 if rhr <= rhr_b else max(0, 100 - (rhr - rhr_b) * 12), .15)
+        if comp:
+            w = sum(x[1] for x in comp.values())
+            score = round(sum(x[0] * x[1] for x in comp.values()) / w)
+            out["readiness"] = score
+            out["components"] = {k: round(v[0]) for k, v in comp.items()}
+            out["label"], out["color"] = (("Óptimo para calidad", "#34d399") if score >= 75 else ("Rodaje aeróbico", "#f59e0b") if score >= 50 else ("Recuperación activa", "#ef4444"))
+        hours = [_n(r.get("sleep_hours")) for r in rows[:7]]
+        hours = [h for h in hours if h is not None]
+        if hours:
+            out["sleep_debt_h"] = round(max(0, 8 * len(hours) - sum(hours)), 1)
+    today = datetime.date.today()
+    seen, acts = set(), []
+    for r in rows:
+        for a in (r.get("activities") or []):
+            if not isinstance(a, dict):
+                continue
+            key = a.get("id") or (a.get("date"), a.get("name"))
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                d = datetime.date.fromisoformat(str(a.get("date") or r.get("date"))[:10])
+            except ValueError:
+                continue
+            acts.append((d, _n(a.get("duration_min")) or 0, _n(a.get("distance_km")) or 0))
+    weeks = []
+    for i in range(4):
+        hi, lo = today - datetime.timedelta(days=7 * i), today - datetime.timedelta(days=7 * i + 7)
+        sel = [a for a in acts if lo < a[0] <= hi]
+        weeks.append({"min": round(sum(a[1] for a in sel)), "km": round(sum(a[2] for a in sel), 1)})
+    weeks.reverse()
+    out["weeks"] = weeks
+    acute = weeks[-1]["min"]
+    chronic = sum(w["min"] for w in weeks) / 4
+    out["chronic_min"] = round(chronic)
+    out["partial"] = len(rows) < 21
+    if chronic > 0:
+        ratio = acute / chronic
+        out["acwr"] = round(ratio, 2)
+        out["acwr_label"] = "Infraentrenamiento" if ratio < .8 else "Zona óptima" if ratio <= 1.3 else "Precaución: carga alta" if ratio <= 1.5 else "Riesgo de sobreentrenamiento"
+    return out
+
+
+def perf_text(p):
+    parts = []
+    if p.get("readiness") is not None:
+        parts.append("Readiness " + str(p["readiness"]) + "/100 (" + p["label"] + ")")
+    if p.get("sleep_debt_h") is not None:
+        parts.append("deuda de sueño 7 días: " + str(p["sleep_debt_h"]) + " h")
+    if p.get("acwr") is not None:
+        parts.append("ACWR " + str(p["acwr"]) + " (" + p["acwr_label"] + "; carga aguda " + str(p["weeks"][-1]["min"]) + " min vs media crónica " + str(p["chronic_min"]) + " min/semana" + ("; datos parciales" if p.get("partial") else "") + ")")
+    return "; ".join(parts) if parts else "Sin datos suficientes de readiness ni ACWR."
+
+
+def auto_prefs(message, prefs):
+    text = " ".join(str(message or "").split())
+    if not text:
+        return None
+    sentences = re.split(r"(?<=[.!?;])\s+|\n", text)
+    pats = (
+        ("Lesión/molestia", r"\b(lesi[oó]n|lesionad|molestia|dolor|tendinitis|fascitis|esguince|rotura|pubalgia|contractura|me duele)"),
+        ("Horario", r"\b(solo puedo|s[oó]lo puedo|puedo entrenar|disponible|por las (ma[ñn]anas|tardes|noches)|a las \d{1,2}|(lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)s? (libre|no puedo))"),
+        ("Material", r"\b(rodillo|pista|gimnasio|cinta de correr|bici de carretera|bicicleta|piscina|banda|pesas|mancuernas|potenci[oó]metro|pulsera|zapatillas)"),
+        ("Marca personal", r"\b(marca personal|mi mejor tiempo|mi r[eé]cord|mi pb|\bpb\b|he hecho \d|mi 10k|mi media|mi marat[oó]n)"),
+    )
+    notas = str((prefs or {}).get("notas") or "") if isinstance(prefs, dict) else ""
+    added = []
+    for sent in sentences:
+        sent = sent.strip()[:220]
+        if len(sent) < 8:
+            continue
+        for tag, pat in pats:
+            if re.search(pat, sent, re.I):
+                line = "[" + tag + "] " + sent
+                if line.lower() not in notas.lower() and sent.lower() not in notas.lower() and line not in added:
+                    added.append(line)
+                break
+    if not added:
+        return None
+    merged = (notas + "\n" if notas else "") + "\n".join(added)
+    new = dict(prefs) if isinstance(prefs, dict) else {}
+    new["notas"] = merged[-3000:]
+    return new
 
 
 def trend_text(rows):
@@ -841,6 +966,7 @@ def trend_text(rows):
         if i < 7:
             mins7 += m
     out.append("Minutos de actividad registrados: " + str(round(mins7)) + " en 7 días y " + str(round(mins28)) + " en " + str(len(rows)) + " días (referencia para el ACWR; puede estar incompleto).")
+    out.append("Indicadores calculados: " + perf_text(perf_metrics(rows)))
     return "\n".join(out)
 
 
@@ -882,7 +1008,7 @@ def countdown_text(prefs, plan=None):
     return label + ": " + target.isoformat() + " (" + ("faltan " + str(d) + " días, " + str(d // 7) + " semanas" if d >= 0 else "ya pasó hace " + str(-d) + " días") + ")"
 
 
-MODELS = ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
+MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
 FALLBACK_CODES = ("503", "429", "404", "unavailable", "resource_exhausted", "not_found", "overloaded")
 
 
@@ -1021,7 +1147,7 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
         linked = [] if (warning or key.startswith("garth:")) else (safe(lambda: link_new_activities(uid, key, metrics.get("activities"))) or [])
 
     history = recent_history(uid, 7)
-    daily = safe(lambda: load_daily(uid, 14)) or []
+    daily = safe(lambda: load_daily(uid, 28)) or []
     contingency = False
     if demo and not gemini_key:
         workout = DEMO_WORKOUT
@@ -1513,7 +1639,7 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         record = last_record(uid)
         current_plan = safe(lambda: (load_plan(uid) or {}).get("plan"))
         try:
-            text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 14)) or []), json_mode=True)
+            text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 28)) or []), json_mode=True)
         except GeminiUnavailable:
             fb = contingency_workout((record or {}).get("metrics"), safe(lambda: load_daily(uid, 3)) or [], "Running", 40)
             return {"reply": "La IA no está disponible ahora mismo. Te dejo una rutina de contingencia calculada con tu última recuperación.\n\n" + fb, "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "contingency": True}
@@ -1527,6 +1653,8 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
             sb().table("training_plans").upsert(
                 {"user_id": uid, "title": result["updated_plan"]["title"], "plan": result["updated_plan"], "updated_at": now_iso()}, on_conflict="user_id"
             ).execute()
+        if not result["updated_preferences"]:
+            result["updated_preferences"] = auto_prefs(message, prefs)
         if result["updated_preferences"] and result["updated_preferences"] != prefs:
             sb().table("user_profiles").upsert(
                 {"user_id": uid, "preferences": result["updated_preferences"], "updated_at": now_iso()}, on_conflict="user_id"
@@ -1534,6 +1662,17 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         else:
             result["updated_preferences"] = None
         return result
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.get("/api/performance")
+def performance(authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        return perf_metrics(safe(lambda: load_daily(uid, 28)) or [])
     except ApiError:
         raise
     except Exception as e:
