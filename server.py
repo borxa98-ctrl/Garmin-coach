@@ -766,21 +766,120 @@ def daily_summary(rows):
     return "\n".join(lines) if lines else "Sin historial de métricas."
 
 
-def build_prompt(metrics, sport, goal, level, minutes, history, prefs=None, daily=None):
+def build_prompt(metrics, sport, goal, level, minutes, history, prefs=None, daily=None, plan=None):
     return (
-        "Eres un entrenador deportivo de élite con formación en fisiología del ejercicio. "
-        "Diseña la rutina de HOY para este atleta, en español y en Markdown.\n\n"
+        "Diseña la rutina de HOY para este atleta, en español y en Markdown, aplicando tu metodología (periodización, ACWR, 80/20, zonas y autorregulación por VFC, Body Battery y sueño).\n\n"
         "MÉTRICAS DE GARMIN (hoy):\n" + json.dumps(metrics, ensure_ascii=False) + "\n\n"
         "HISTORIAL DE MÉTRICAS GUARDADO (más reciente primero):\n" + daily_summary(daily or []) + "\n\n"
+        "TENDENCIA Y CARGA (calculada):\n" + trend_text(daily) + "\n\n"
+        "ACTIVIDADES RECIENTES:\n" + acts_text(daily) + "\n\n"
+        "CUENTA ATRÁS DEL OBJETIVO:\n" + countdown_text(prefs, plan) + "\n\n"
         "HISTORIAL RECIENTE DE RUTINAS (más reciente primero):\n" + history_summary(history) + "\n\n"
         "PREFERENCIAS Y NOTAS DEL ATLETA (lesiones, horarios, material, objetivos; respétalas siempre):\n" + prefs_text(prefs) + "\n\n"
         "OBJETIVOS:\n- Deporte: " + sport + "\n- Objetivo: " + goal + "\n- Nivel: " + level + "\n- Tiempo disponible: " + str(minutes) + " minutos\n\n"
         "Adapta la intensidad a la recuperación de hoy y a las valoraciones previas: si las últimas rutinas fueron «Duro», reduce la carga; si fueron «Fácil», progresa. "
         "La sesión completa no puede superar el tiempo disponible. Si faltan métricas, indícalo y asume recuperación normal.\n\n"
         "Estructura OBLIGATORIA con títulos de nivel 2 (##) y viñetas cortas:\n"
-        "## Análisis de recuperación hoy\n## Calentamiento\n## Bloque principal (con zonas de ritmo y pulso: Z1 a Z5, ppm y ritmo)\n## Vuelta a la calma\n"
+        "## Análisis de recuperación hoy (cita VFC, RHR, Body Battery y sueño frente a su línea base y justifica la intensidad elegida)\n## Calentamiento\n"
+        "## Bloque principal (series x distancia o tiempo, ritmos exactos en min/km, zona Z1-Z5, ppm y recuperaciones)\n## Vuelta a la calma\n"
+        "## Justificación fisiológica y próxima sesión (adaptación buscada y horas de recuperación hasta la siguiente sesión de calidad)\n"
         "Termina con una línea de consejo del coach. No uses emojis."
     )
+
+
+COACH_SYSTEM = """Eres un Entrenador de Alto Rendimiento y Fisiólogo del Ejercicio, especialista en deportes de resistencia (running, trail, ciclismo, triatlón) y fuerza aplicada. Respondes siempre en español, con tono profesional, directo y sin emojis.
+
+METODOLOGÍA OBLIGATORIA
+- Periodización por bloques y mesociclos (acumulación, transformación, realización) con microciclos 3:1 o 2:1 y semanas de descarga. Indica en qué fase está el atleta.
+- Carga aguda vs. crónica (ACWR): carga de 7 días frente a la media de 28. Mantén el ACWR entre 0,8 y 1,3; por encima de 1,5 reduce la carga. No subas el volumen semanal más de un 10 %. Si faltan datos de carga, dilo y estima con prudencia.
+- Distribución polarizada 80/20: ~80 % del tiempo en Z1-Z2 y ~20 % en Z4-Z5; limita el trabajo en Z3 a casos justificados.
+- Zonas fisiológicas: Z1 recuperación (<VT1 bajo, 50-60 % FCmáx), Z2 aeróbico base (hasta VT1, 60-70 %), Z3 tempo (entre VT1 y VT2, 70-80 %), Z4 umbral (en torno a VT2, 80-90 %), Z5 VO2máx (>90 %). Calcula pulsaciones a partir de la FC máxima o reserva cardíaca del atleta; si no la conoces, estímala y dilo.
+- Autorregulación con VFC (HRV) frente a su línea base de 7 días, pulso en reposo, Body Battery y calidad y horas de sueño: VFC baja o RHR elevado más de 5 ppm, Body Battery bajo o sueño pobre implican reducir intensidad o volumen, nunca añadir calidad.
+- Tapering previo a competición: reduce el volumen un 40-60 % en 7-14 días manteniendo la intensidad y la frecuencia.
+- Fuerza aplicada: fuerza máxima y pliometría en bloque base, mantenimiento en bloque específico, nunca fuerza pesada de piernas en los 2 días previos a una sesión clave.
+
+REGLAS DE RESPUESTA
+- Prohibidas las respuestas genéricas, superficiales o de relleno. Cada respuesta debe cruzar los datos reales del atleta (métricas de hoy y tendencia de 7-14 días, actividades recientes, plan actual, objetivo y días restantes hasta la carrera, historial y sensaciones) y citar las cifras concretas que usa.
+- Justifica fisiológicamente cada decisión en una o dos frases (qué adaptación busca y por qué hoy).
+- Entrega prescripciones concretas y ejecutables: series x distancia o tiempo, ritmos exactos en min/km, zonas y rango de pulsaciones (ppm), potencia si hay datos, recuperaciones entre series y entre sesiones (horas hasta la siguiente sesión de calidad).
+- No inventes métricas ni datos que no estén en el contexto; si falta información clave, dilo y haz una única pregunta precisa.
+- Respeta siempre lesiones, horarios, material y preferencias guardadas. No des diagnósticos médicos; ante dolor, mareos o síntomas preocupantes recomienda un profesional sanitario.
+- Cuando se te pida crear o modificar el plan de la pestaña Plan, devuelve el JSON estructurado exactamente en el formato indicado en la petición."""
+GEN_TEMPERATURE = 0.4
+GEN_MAX_TOKENS = 2048
+
+
+def gen_config(json_mode=False):
+    from google.genai import types
+
+    kw = {"system_instruction": COACH_SYSTEM, "temperature": GEN_TEMPERATURE, "max_output_tokens": GEN_MAX_TOKENS}
+    if json_mode:
+        kw["response_mime_type"] = "application/json"
+    return types.GenerateContentConfig(**kw)
+
+
+def trend_text(rows):
+    rows = [r for r in (rows or []) if isinstance(r, dict)]
+    if len(rows) < 3:
+        return "Datos insuficientes para calcular tendencia."
+
+    def avg(sub, k):
+        v = [r.get(k) for r in sub if isinstance(r.get(k), (int, float))]
+        return sum(v) / len(v) if v else None
+
+    recent, base = rows[:3], rows[3:10] or rows[3:]
+    out = []
+    for k, label in (("hrv", "VFC"), ("resting_hr", "RHR"), ("sleep_hours", "horas de sueño"), ("sleep_score", "sleep score"), ("body_battery", "Body Battery")):
+        a, b = avg(recent, k), avg(base, k)
+        if a is not None and b is not None:
+            out.append(label + ": últimos 3 días " + str(round(a, 1)) + " vs línea base " + str(round(b, 1)) + " (" + ("%+.1f" % (a - b)) + ")")
+    mins7 = 0
+    mins28 = 0
+    for i, r in enumerate(rows):
+        m = sum(a.get("duration_min") or 0 for a in (r.get("activities") or []) if isinstance(a, dict))
+        mins28 += m
+        if i < 7:
+            mins7 += m
+    out.append("Minutos de actividad registrados: " + str(round(mins7)) + " en 7 días y " + str(round(mins28)) + " en " + str(len(rows)) + " días (referencia para el ACWR; puede estar incompleto).")
+    return "\n".join(out)
+
+
+def acts_text(rows):
+    seen, lines = set(), []
+    for r in rows or []:
+        for a in (r.get("activities") or []):
+            if not isinstance(a, dict):
+                continue
+            key = a.get("id") or (a.get("date"), a.get("name"))
+            if key in seen:
+                continue
+            seen.add(key)
+            lines.append("- " + str(a.get("date") or r.get("date")) + " " + str(a.get("type") or "") + " " + str(a.get("name") or "") + ": " + str(a.get("distance_km") or "?") + " km, " + str(a.get("duration_min") or "?") + " min, FC media " + str(a.get("avg_hr") or "?"))
+    return "\n".join(lines[:10]) if lines else "Sin actividades recientes."
+
+
+def countdown_text(prefs, plan=None):
+    today = datetime.date.today()
+    target, label = None, ""
+    if isinstance(prefs, dict):
+        raw = str(prefs.get("fecha_objetivo") or "")
+        m = re.search(r"(\d{4})-(\d{2})-(\d{2})", raw)
+        if m:
+            try:
+                target = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+                label = str(prefs.get("objetivo_competicion") or "competición objetivo")
+            except ValueError:
+                target = None
+    if target is None and isinstance(plan, dict) and plan.get("start_date") and plan.get("weeks"):
+        try:
+            target = datetime.date.fromisoformat(plan["start_date"]) + datetime.timedelta(days=7 * len(plan["weeks"]))
+            label = "fin del plan actual"
+        except ValueError:
+            target = None
+    if target is None:
+        return "Sin fecha de competición u objetivo registrada: pregúntala si es relevante para periodizar."
+    d = (target - today).days
+    return label + ": " + target.isoformat() + " (" + ("faltan " + str(d) + " días, " + str(d // 7) + " semanas" if d >= 0 else "ya pasó hace " + str(-d) + " días") + ")"
 
 
 MODELS = ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
@@ -824,9 +923,8 @@ def gemini_keys(user_key):
 
 def call_gemini_resilient(prompt, user_key=None, json_mode=False):
     from google import genai
-    from google.genai import types
 
-    config = types.GenerateContentConfig(response_mime_type="application/json") if json_mode else None
+    config = gen_config(json_mode)
     last = None
     for key in gemini_keys(user_key):
         try:
@@ -923,13 +1021,13 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
         linked = [] if (warning or key.startswith("garth:")) else (safe(lambda: link_new_activities(uid, key, metrics.get("activities"))) or [])
 
     history = recent_history(uid, 7)
-    daily = safe(lambda: load_daily(uid, 7)) or []
+    daily = safe(lambda: load_daily(uid, 14)) or []
     contingency = False
     if demo and not gemini_key:
         workout = DEMO_WORKOUT
     else:
         try:
-            workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily))
+            workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily, safe(lambda: (load_plan(uid) or {}).get("plan"))))
         except GeminiUnavailable:
             workout = contingency_workout(metrics, daily, sport, minutes)
             contingency = True
@@ -1336,29 +1434,30 @@ def load_plan(uid):
     return rows[0] if rows else None
 
 
-def chat_prompt(message, turns, record, prefs, plan=None, logs=""):
+def chat_prompt(message, turns, record, prefs, plan=None, logs="", daily=None):
     transcript = []
     for t in turns[-12:]:
         role = "Atleta" if t.get("role") == "user" else "Coach"
         transcript.append(role + ": " + str(t.get("content", ""))[:2000])
     metrics = (record or {}).get("metrics")
     return (
-        "Eres el entrenador personal y asesor deportivo del atleta, con formación en fisiología del ejercicio, nutrición y recuperación. "
-        "Habla en español, cercano, concreto y breve (máximo 180 palabras en reply), sin emojis. "
-        "Usa sus datos reales de Garmin cuando sean relevantes y no inventes métricas. "
-        "No des diagnósticos médicos; ante dolor o síntomas preocupantes recomienda un profesional sanitario.\n\n"
+        "Actúas como el entrenador personal del atleta en una conversación. En reply sé técnico y concreto (hasta unas 350 palabras): cruza sus datos reales, justifica fisiológicamente y prescribe con cifras (series, ritmos min/km, zonas, ppm, recuperaciones).\n\n"
         "Responde SIEMPRE con un único JSON válido con exactamente estas claves:\n"
         '{"reply": string, "updated_workout": string o null, "updated_preferences": objeto o null, "updated_plan": objeto o null, "quick_replies": lista de strings}\n'
         "- reply: tu respuesta al atleta.\n"
         "- updated_workout: la rutina COMPLETA de hoy en Markdown (secciones ## Análisis de recuperación hoy, ## Calentamiento, ## Bloque principal, ## Vuelta a la calma) "
         "solo si el atleta pidió cambiar o adaptar el entreno de hoy; en cualquier otro caso null.\n"
-        '- updated_preferences: {"notas": "..."} con las preferencias acumuladas del atleta (lesiones, horarios, material, objetivos), '
+        '- updated_preferences: {"notas": "...", "fecha_objetivo": "YYYY-MM-DD o ausente", "objetivo_competicion": "nombre y distancia o ausente"} con las preferencias acumuladas del atleta (lesiones, horarios, material, objetivos, fecha de la carrera), '
         "conservando lo ya guardado y añadiendo lo nuevo que haya dicho; null si no hay nada nuevo que recordar.\n\n"
         "- updated_plan: SOLO si el atleta pide crear, modificar o actualizar su plan/tabla de entrenamientos (semanal o mensual): el plan COMPLETO resultante como "
         '{"title": string, "weeks": [{"label": "Semana 1", "days": [{"day": "Lunes", "session": string, "type": "Rodaje|Series|Tempo|Largo|Fuerza|Descanso|Otro", "intensity": "ritmo o zona, ej. 5:30/km o Z2", "duration_min": numero o null, "notes": string, "blocks": [{"name": "Calentamiento", "duration_min": numero, "intensity": "Z1-Z2", "reps": numero opcional para series}] (opcional, 2 a 6 bloques que sumen la duración)}]}]} '
         "(máximo 12 semanas y 7 días por semana, respetando lesiones y horarios guardados); en cualquier otro caso null.\n"
         "- quick_replies: si en reply le haces una pregunta al atleta, de 2 a 4 respuestas cortas posibles (máximo 6 palabras cada una) para elegir tipo test; si no preguntas nada, [].\n\n"
         "PREFERENCIAS GUARDADAS:\n" + prefs_text(prefs) + "\n\n"
+        "CUENTA ATRÁS DEL OBJETIVO:\n" + countdown_text(prefs, plan) + "\n\n"
+        "TENDENCIA Y CARGA DE LOS ÚLTIMOS DÍAS (calculada):\n" + trend_text(daily) + "\n\n"
+        "HISTORIAL DIARIO (más reciente primero):\n" + daily_summary((daily or [])[:14]) + "\n\n"
+        "ACTIVIDADES RECIENTES:\n" + acts_text(daily) + "\n\n"
         "ÚLTIMAS MÉTRICAS DE GARMIN" + (" (DEMOSTRACIÓN)" if (metrics or {}).get("demo") else "") + ":\n"
         + (json.dumps(metrics, ensure_ascii=False) if metrics else "Sin métricas todavía.") + "\n\n"
         "PLAN DE ENTRENAMIENTO ACTUAL (JSON):\n" + (json.dumps(plan, ensure_ascii=False) if plan else "Todavía no hay plan.") + "\n\n"
@@ -1414,7 +1513,7 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         record = last_record(uid)
         current_plan = safe(lambda: (load_plan(uid) or {}).get("plan"))
         try:
-            text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid)), json_mode=True)
+            text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 14)) or []), json_mode=True)
         except GeminiUnavailable:
             fb = contingency_workout((record or {}).get("metrics"), safe(lambda: load_daily(uid, 3)) or [], "Running", 40)
             return {"reply": "La IA no está disponible ahora mismo. Te dejo una rutina de contingencia calculada con tu última recuperación.\n\n" + fb, "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "contingency": True}
