@@ -1949,8 +1949,14 @@ def key_points(summary, limit=15):
     return pts[:limit]
 
 
+def all_knowledge(uid):
+    from backend.base_knowledge import BASE_DOCS
+
+    return list(BASE_DOCS) + kb_list(uid)
+
+
 def knowledge_block(uid):
-    docs = kb_list(uid)
+    docs = all_knowledge(uid)
     if not docs:
         return ""
     share = max(900, KB_BLOCK_CHARS // len(docs))
@@ -2023,7 +2029,7 @@ def knowledge_upload(body: KnowledgeIn, authorization: Optional[str] = Header(No
 def knowledge_list(authorization: Optional[str] = Header(None)):
     try:
         uid = current_user(authorization)
-        return {"items": kb_list(uid)}
+        return {"items": all_knowledge(uid)}
     except ApiError:
         raise
     except Exception as e:
