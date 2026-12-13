@@ -266,6 +266,17 @@ body.srv-wait .btn:not(#liveOv .btn){opacity:.45;pointer-events:none}
 <p class="lbl">Preferencias guardadas por el Coach IA</p>
 <p id="prefs" class="text-sm mt-2 leading-relaxed text-slate-200">Aún no hay preferencias. Cuéntale a tu coach tus lesiones, horarios o material.</p>
 </div>
+<div class="glass p-4 mt-3 space-y-2">
+<p class="lbl">Biblioteca Científica del Coach IA</p>
+<p class="text-xs" style="color:var(--dim)">Sube estudios o metodologías (PDF o TXT) o pega un texto. El Coach los sintetiza, los memoriza y los aplica siempre.</p>
+<input id="kTitle" type="text" maxlength="120" placeholder="Título (ej. Polarizado 80/20 - Seiler)" class="field">
+<select id="kCat" class="field"><option>Fisiología</option><option>Periodización</option><option>Zonas y umbrales</option><option>Fuerza</option><option>Nutrición</option><option>Recuperación</option><option>General</option></select>
+<input id="kFile" type="file" accept=".pdf,.txt,application/pdf,text/plain" class="field text-xs">
+<textarea id="kText" rows="4" placeholder="...o pega aquí el texto teórico" class="field"></textarea>
+<button type="button" id="kAdd" class="btn btn-grad w-full">Añadir a la biblioteca</button>
+<p id="kMsg" class="text-xs text-center" style="color:var(--dim)"></p>
+<div id="kList" class="space-y-2"></div>
+</div>
 <button id="btnHelp" class="btn btn-ghost mt-3">Ver guía de la app</button>
 <button id="btnOut" class="btn btn-ghost mt-3 !text-slate-300">Cerrar sesión</button>
 </section>
@@ -355,6 +366,27 @@ card.innerHTML=h;card.classList.remove("hidden");
 const n=$("perfNote");if(n)n.textContent=ac!=null?"ACWR "+ac.toFixed(2)+" · "+perf.acwr_label+(perf.partial?" (datos parciales)":""):"Sin actividades suficientes todavía.";
 const cv=$("perfChart");if(cv&&window.Chart){if(perfCh){perfCh.destroy();perfCh=null}
 const w=perf.weeks||[];perfCh=new Chart(cv,{data:{labels:["Hace 3 sem","Hace 2 sem","Hace 1 sem","Esta semana"],datasets:[{type:"bar",label:"Minutos",data:w.map(x=>x.min),backgroundColor:"rgba(0,153,255,.55)",borderRadius:6,yAxisID:"y"},{type:"line",label:"Media crónica",data:w.map(()=>perf.chronic_min),borderColor:"#f59e0b",borderDash:[5,4],pointRadius:0,yAxisID:"y"},{type:"line",label:"km",data:w.map(x=>x.km),borderColor:"#34d399",backgroundColor:"#34d399",yAxisID:"y1"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#94a3b8",boxWidth:10}}},scales:{x:{ticks:{color:"#94a3b8"},grid:{display:false}},y:{ticks:{color:"#94a3b8"},grid:{color:"#1e222b"}},y1:{position:"right",ticks:{color:"#34d399"},grid:{display:false}}}}})}}
+let kdocs=[];
+function renderKnow(){const b=$("kList");if(!b)return;
+if(!kdocs.length){b.innerHTML='<p class="text-xs" style="color:var(--dim)">Aún no hay documentos memorizados.</p>';return}
+b.innerHTML=kdocs.map(d=>'<details class="rounded-xl border border-[#262932] p-3"><summary class="text-sm cursor-pointer"><span class="font-semibold">'+esc(d.title)+'</span> <span class="text-xs" style="color:var(--dim)">· '+esc(d.category||"General")+' · '+Math.round((d.chars||0)/1000)+' k car.</span></summary><div class="md text-xs mt-2 leading-relaxed">'+md(d.summary||"")+'</div><button type="button" class="text-xs underline mt-2" style="color:#fca5a5" data-kdel="'+esc(d.id)+'">Eliminar</button></details>').join("");
+b.querySelectorAll("[data-kdel]").forEach(x=>x.onclick=async()=>{if(!confirm("¿Eliminar este documento de la memoria del Coach?"))return;
+try{await api("/api/knowledge/"+encodeURIComponent(x.dataset.kdel),{method:"DELETE"});kdocs=kdocs.filter(d=>d.id!==x.dataset.kdel);renderKnow()}catch(e){$("kMsg").textContent="No se pudo eliminar: "+e.message}})}
+async function loadKnow(){try{const j=await api("/api/knowledge");kdocs=j.items||[];renderKnow()}catch(e){}}
+function fileB64(f){return new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]||"");r.onerror=()=>ko(new Error("No se pudo leer el archivo"));r.readAsDataURL(f)})}
+let kBusy=false;
+async function addKnow(){if(kBusy)return;
+const title=$("kTitle").value.trim(),text=$("kText").value.trim(),f=$("kFile").files[0],m=$("kMsg");
+if(!title){m.textContent="Pon un título.";return}
+if(!f&&text.length<200){m.textContent="Sube un PDF/TXT o pega al menos unas líneas de texto.";return}
+if(f&&f.size>8*1024*1024){m.textContent="El archivo supera 8 MB.";return}
+kBusy=true;$("kAdd").disabled=true;m.textContent="Leyendo y sintetizando con IA... puede tardar un minuto.";
+try{const body={title,category:$("kCat").value};
+if(f){body.filename=f.name;body.file_b64=await fileB64(f)}else body.text=text;
+const d=await api("/api/knowledge/upload",{method:"POST",body:JSON.stringify(body)});
+kdocs.unshift(d);renderKnow();$("kTitle").value="";$("kText").value="";$("kFile").value="";m.textContent="Memorizado: "+d.title+(d.truncated?" (se usó la parte inicial del documento)":"")}
+catch(e){m.textContent="Error: "+e.message}
+kBusy=false;$("kAdd").disabled=false}
 let rpes={};
 const RPE_L={1:"Suave",2:"Controlado",3:"Exigente",4:"Al límite"};
 async function loadRpe(){try{const j=await api("/api/session/rpe");rpes={};(j.items||[]).forEach(x=>{rpes[x.week+"-"+x.day]=x.rpe});renderPlan()}catch(e){}}
@@ -1210,7 +1242,7 @@ async function loadStatus(){
 try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint);if(j.paused_until)showPause(j.paused_until);loadGc()}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts(),loadPerf(),loadGc(),loadRpe()]);flushQueue();autoActs();startAuto();autoSync(false)}
+if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts(),loadPerf(),loadGc(),loadRpe(),loadKnow()]);flushQueue();autoActs();startAuto();autoSync(false)}
 else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];prefs=null;plan=null;planAt=null;logs={};acts={};openKey=null;openAct=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();
@@ -1270,7 +1302,7 @@ let seen=null;try{seen=localStorage.getItem("tutorial_seen")}catch(e){}
 if(!seen)tutOpen(0)}
 $("helpFab").onclick=()=>tutOpen(0);
 $("btnHelp").onclick=()=>tutOpen(0);
-$("sLevel").onchange=saveSettings;$("sSleep").onchange=saveSettings;
+$("kAdd").onclick=addKnow;$("sLevel").onchange=saveSettings;$("sSleep").onchange=saveSettings;
 $("tutSkip").onclick=tutClose;
 $("tutX").onclick=tutClose;
 $("tutPrev").onclick=()=>{if(tutI>0){tutI--;tutRender()}};

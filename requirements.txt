@@ -7,3 +7,4 @@ cryptography
 pydantic
 garminconnect>=0.3.21
 firebase-admin
+pypdf
