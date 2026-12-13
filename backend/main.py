@@ -6,6 +6,7 @@ import math
 import os
 import re
 import secrets
+import contextlib
 import threading
 import time
 import zoneinfo
@@ -253,6 +254,23 @@ def collect_metrics(client, today, gap=CALL_GAP):
     }
 
 
+GLOBAL_GAP = 1.5
+_gate_lock = threading.Lock()
+_gate_last = [0.0]
+
+
+@contextlib.contextmanager
+def global_garmin_lock():
+    with _gate_lock:
+        wait = _gate_last[0] + GLOBAL_GAP - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            yield
+        finally:
+            _gate_last[0] = time.time()
+
+
 LIVE_INTERVAL = 600
 ACT_GAP = 0.8
 
@@ -420,7 +438,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 if pause_info():
                     return
                 until = utcnow() + datetime.timedelta(seconds=f.retry_after)
-                store().set("garmin_meta", "pause", {"until": until.timestamp(), "until_iso": until.isoformat()})
+                store().set("garmin_meta", "pause", {"until": until.timestamp(), "until_iso": until.isoformat(), "blocked_until": until.isoformat(), "scope": "global"})
             except Exception:
                 pass
 
@@ -444,6 +462,8 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         try:
             if garmin:
                 check_pause()
+                with global_garmin_lock():
+                    return fn()
             return fn()
         except Failure as f:
             return reply(f)
@@ -570,7 +590,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             save_tokens(uid, client, deps.dec(pending["email"]) if pending.get("email") else None)
             store().delete("garmin_mfa", uid)
             return {"status": "ok"}
-        return run(go)
+        return run(go, True)
 
     @router.post("/api/auth/import-token")
     def auth_import_token(body: TokenIn, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
@@ -710,7 +730,11 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                     raise
                 time.sleep(1.5)
 
-    def pipeline(uid, key, base, sport, day, when, wid, scheduled):
+    def pipeline(*args):
+        with global_garmin_lock():
+            _pipeline(*args)
+
+    def _pipeline(uid, key, base, sport, day, when, wid, scheduled):
         stage = ["subida"]
         def save(status, **kw):
             store().set("garmin_workouts", key, {**base, "status": status, "workoutId": wid, "scheduled": scheduled, "updated_at": now(), **kw})
@@ -854,14 +878,15 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             try:
                 try:
                     check_pause()
-                    client = connected_client(uid)
-                    today = local_today(tz)
-                    t = today.isoformat()
-                    live, raw = sync_live(client, today)
-                    has_today = bool(cached) and cached.get("fecha") == t and cached.get("sleep_hours") is not None and cached.get("hrv") is not None
-                    need_full = bool(force) or (not has_today and meta.get("full_day") != t)
-                    full = sync_full(client, today, live) if need_full else {}
-                    persist(uid, client)
+                    with global_garmin_lock():
+                        client = connected_client(uid)
+                        today = local_today(tz)
+                        t = today.isoformat()
+                        live, raw = sync_live(client, today)
+                        has_today = bool(cached) and cached.get("fecha") == t and cached.get("sleep_hours") is not None and cached.get("hrv") is not None
+                        need_full = bool(force) or (not has_today and meta.get("full_day") != t)
+                        full = sync_full(client, today, live) if need_full else {}
+                        persist(uid, client)
                 except Exception as e:
                     f = e if isinstance(e, Failure) else explain(e)
                     try:

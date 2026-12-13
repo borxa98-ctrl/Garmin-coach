@@ -837,9 +837,49 @@ REGLAS DE RESPUESTA
 - No inventes métricas ni datos que no estén en el contexto; si falta información clave, dilo y haz una única pregunta precisa.
 - Respeta siempre lesiones, horarios, material y preferencias guardadas. No des diagnósticos médicos; ante dolor, mareos o síntomas preocupantes recomienda un profesional sanitario.
 - VERIFICACIÓN FACTUAL: basa tus cálculos únicamente en las métricas reales de Garmin, el historial de Supabase/Firestore y la Biblioteca Científica proporcionados en este turno. Si un dato no aparece explícitamente, dilo claramente y nunca inventes cifras, sesiones pasadas ni marcas personales.
-- Cuando se te pida crear o modificar el plan de la pestaña Plan, devuelve el JSON estructurado exactamente en el formato indicado en la petición."""
+- Cuando se te pida crear o modificar el plan de la pestaña Plan, devuelve el JSON estructurado exactamente en el formato indicado en la petición.
+
+ESTILO QUIRÚRGICO Y TÉCNICO (análisis de sesiones)
+- Cero relleno. Prohibido: "buen entrenamiento", "todo dentro de los parámetros", "sigue así", elogios genéricos y frases que valgan para cualquier sesión.
+- Cada análisis cruza datos reales: tabla limpia de series/parciales (Rep o Km, Ritmo, Pulso medio, Potencia/Cadencia) y los apartados en negrita:
+  **Ejecución**: ritmo real vs objetivo ajustado por temperatura y desnivel; constancia técnica (zancada, tiempo de contacto con el suelo, cadencia); comportamiento del pulso (avisa de que el pulso óptico de muñeca es orientativo); calidad de recuperaciones; control del pulso en calentamiento y enfriamiento.
+  **Coste**: volumen, carga y efecto aeróbico/anaeróbico frente a sesiones similares del historial.
+  **Lo que aprendo**: cruza HRV, readiness y sueño previos con el rendimiento de hoy.
+  **Para tu objetivo** y **Hasta mañana**: margen sobre el ritmo de carrera, pautas exactas de recuperación física (piernas en alto, movilidad, sueño) y la decisión del siguiente entrenamiento. Sin consejos de nutrición ni dieta.
+- Usa solo los datos recibidos; si una variable no llega (potencia, zancada, contacto), no la menciones ni la inventes.
+
+EJEMPLO DE ESTILO Y PROFUNDIDAD OBLIGATORIO (modelo de tono, estructura y densidad; no copies sus cifras):
+Series muy bien hechas, y la HRV baja no se ha notado para nada en tu ejecución.
+
+| Rep | Ritmo | Pulso medio | Potencia |
+|---|---|---|---|
+| 1 | 4:55 | 145 | 362 W |
+| 2 | 4:55 | 148 | 379 W |
+| 3 | 4:55 | 152 | 371 W |
+| 4 | 5:00 | 156 | 378 W |
+| 5 | 4:55 | 156 | 358 W |
+
+**Ejecución**
+- Ritmo: cinco series entre 4:55 y 5:00, con una desviación de 5 s; clavaste el objetivo sin picos ni caídas.
+- Constancia: la potencia se mantuvo entre 358 y 379 W, sin deriva técnica.
+- Pulso: subida progresiva de 145 a 156 ppm, normal en series con recuperación corta; recuerda que el pulso óptico de muñeca es orientativo.
+- Recuperaciones: el pulso bajó lo suficiente entre series para repetir el ritmo sin pagar peaje.
+- Calentamiento y enfriamiento: pulso controlado en ambos tramos.
+
+**Coste**
+8,9 km en 52', carga 172, efecto aeróbico 3,8 y anaeróbico 0,3. Por debajo de las series previas (carga 321-346): sesión de calidad con coste moderado.
+
+**Lo que aprendo**
+Con HRV 31 y readiness 84 ya te vi rendir así: la HRV baja de hoy no limitó la calidad. Si se repite el patrón, la HRV aislada no debe recortarte sesiones clave.
+
+**Para tu objetivo**
+4:56 controlado en series de ese volumen deja margen cómodo para tu ritmo de carrera.
+
+**Hasta mañana**
+Pies en alto 15', movilidad suave de cadera y tobillo, y prioriza el sueño. El próximo rodaje de 50' se decide mañana según tu HRV y tu readiness.
+"""
 GEN_TEMPERATURE = 0.25
-GEN_MAX_TOKENS = 2500
+GEN_MAX_TOKENS = 2400
 
 
 LIBRARY_HEADER = "BIBLIOTECA TEÓRICA Y METODOLÓGICA DEL COACH"
@@ -1138,7 +1178,7 @@ def countdown_text(prefs, plan=None):
     return label + ": " + target.isoformat() + " (" + ("faltan " + str(d) + " días, " + str(d // 7) + " semanas" if d >= 0 else "ya pasó hace " + str(-d) + " días") + ")"
 
 
-MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
+MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
 FALLBACK_CODES = ("503", "429", "404", "unavailable", "resource_exhausted", "not_found", "overloaded")
 
 
@@ -1163,8 +1203,23 @@ class GeminiUnavailable(Exception):
     pass
 
 
-LAST_RESORT_MODEL = "gemini-2.0-flash"
+LAST_RESORT_MODEL = "gemini-2.5-flash"
 TEMP_CODES = ("429", "500", "502", "503", "504", "quota", "resource_exhausted", "unavailable", "overloaded", "timeout", "timed out", "deadline", "connection")
+
+
+def gemini_reason(e):
+    t = str(e).lower()
+    if "sin claves" in t:
+        return "no hay clave de Gemini configurada (añádela en Ajustes o en GEMINI_API_KEY)."
+    if "api key" in t or "api_key" in t or "permission" in t or "403" in t or "401" in t or "invalid" in t:
+        return "la clave de Gemini no es válida."
+    if "429" in t or "quota" in t or "resource_exhausted" in t:
+        return "cuota de Gemini agotada."
+    if "404" in t or "not_found" in t:
+        return "modelo no disponible."
+    if "vacía" in t:
+        return "respuesta vacía del modelo."
+    return "servicio de Gemini no disponible (" + str(e)[:120] + ")."
 
 
 def gemini_keys(user_key):
@@ -1190,13 +1245,14 @@ def call_gemini_resilient(prompt, user_key=None, json_mode=False, knowledge="", 
             text = str(first).lower()
             if any(k in text for k in TEMP_CODES):
                 try:
+                    time.sleep(2)
                     response = genai.Client(api_key=key).models.generate_content(model=LAST_RESORT_MODEL, contents=prompt, config=config)
                 except Exception as second:
                     last = second
-                    print("[gemini] clave descartada: " + str(second)[:160], flush=True)
+                    print(f"[GEMINI_CHAT_ERROR] {type(second).__name__}: {second}", flush=True)
                     continue
             else:
-                print("[gemini] clave descartada: " + str(first)[:160], flush=True)
+                print(f"[GEMINI_CHAT_ERROR] {type(first).__name__}: {first}", flush=True)
                 continue
         out = (getattr(response, "text", None) or "").strip()
         if out:
@@ -1581,6 +1637,21 @@ def build_actual(key, a, with_samples=False):
         "elev_gain": round(gain) if gain else None,
         "elev_loss": round(loss) if loss else None,
     }
+    extra = {
+        "te_aerobic": num(a.get("aerobicTrainingEffect")),
+        "te_anaerobic": num(a.get("anaerobicTrainingEffect")),
+        "avg_power": num(a.get("avgPower")) or num(a.get("averagePower")),
+        "max_power": num(a.get("maxPower")),
+        "stride_m": num(a.get("avgStrideLength")),
+        "gct_ms": num(a.get("avgGroundContactTime")),
+        "vert_osc_cm": num(a.get("avgVerticalOscillation")),
+        "temp_c": num(a.get("averageTemperature")) if num(a.get("averageTemperature")) is not None else num(a.get("avgTemperature")),
+        "temp_min": num(a.get("minTemperature")),
+        "temp_max": num(a.get("maxTemperature")),
+    }
+    for k, v in extra.items():
+        if v is not None:
+            actual[k] = round(v / 10, 2) if k == "stride_m" and v > 10 else round(v, 1)
     if aid is not None:
         zones = safe(lambda: garmin_get(key, "/activity-service/activity/" + str(aid) + "/hrTimeInZones"))
         if isinstance(zones, list):
@@ -1598,7 +1669,13 @@ def build_actual(key, a, with_samples=False):
                 speed, hr, dist, secs = num(lap.get("averageSpeed")), num(lap.get("averageHR")), num(lap.get("distance")), num(lap.get("duration"))
                 lcad = num(lap.get("averageRunCadence")) or num(lap.get("averageBikeCadence"))
                 lmax, lgain = num(lap.get("maxHR")), num(lap.get("elevationGain"))
+                lpow, lstride, lgct = num(lap.get("averagePower")), num(lap.get("strideLength")), num(lap.get("groundContactTime"))
+                lkind = lap.get("intensityType")
                 out.append({
+                    "power": round(lpow) if lpow else None,
+                    "stride": round(lstride / 100, 2) if lstride and lstride > 10 else (round(lstride, 2) if lstride else None),
+                    "gct": round(lgct) if lgct else None,
+                    "kind": str(lkind).lower() if lkind else None,
                     "n": i + 1,
                     "km": round(dist / 1000, 2) if dist else None,
                     "time_s": round(secs) if secs else None,
@@ -1789,9 +1866,9 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         summary = (safe(lambda: chat_context(uid, sid)) or "") if sid else ""
         try:
             text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or [], summary), json_mode=True, knowledge=safe(lambda: knowledge_block(uid)) or "")
-        except GeminiUnavailable:
-            fb = contingency_workout((record or {}).get("metrics"), safe(lambda: load_daily(uid, 3)) or [], "Running", 40)
-            return {"reply": "La IA no está disponible ahora mismo. Te dejo una rutina de contingencia calculada con tu última recuperación.\n\n" + fb, "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "contingency": True}
+        except GeminiUnavailable as e:
+            print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {e}", flush=True)
+            return {"reply": "No he podido contactar con Gemini: " + gemini_reason(e) + " Reintenta en unos segundos.", "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "ai_error": str(e)[:300]}
         result = parse_chat_json(text)
         if result["updated_workout"] and record:
             sb().table("workout_history").update({"workout_md": result["updated_workout"]}).eq("id", record["id"]).eq("user_id", uid).execute()
@@ -1819,7 +1896,8 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
     except ApiError:
         raise
     except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
+        print(f"[CHAT_ERROR] {type(e).__name__}: {e}", flush=True)
+        return JSONResponse({"error": "Error en el chat: " + type(e).__name__ + ": " + str(e)[:300], "detail": str(e)[:300]}, status_code=400)
 
 
 _rpe_mem = {}
@@ -2485,6 +2563,57 @@ def refresh_activity(body: RefreshIn, authorization: Optional[str] = Header(None
         raise
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+
+
+class AnalysisIn(BaseModel):
+    activity_id: Optional[str] = Field(None, max_length=40)
+    activity: Optional[dict] = None
+
+
+def analysis_prompt(act, similar, daily, prefs, rpes, plan):
+    return (
+        "Analiza técnicamente esta sesión siguiendo EXACTAMENTE la estructura y profundidad del EJEMPLO DE ESTILO. Responde en Markdown (tabla de parciales + secciones en negrita), máximo 450 palabras, sin JSON.\n\n"
+        "SESIÓN A ANALIZAR (datos de Garmin; vueltas con ritmo en min/km, pulso, potencia W, cadencia, zancada m, contacto suelo ms, tipo de tramo en 'kind'):\n" + json.dumps(act, ensure_ascii=False, default=str)[:9000] + "\n\n"
+        "SESIONES SIMILARES PREVIAS:\n" + (json.dumps(similar, ensure_ascii=False, default=str)[:3000] if similar else "Sin sesiones previas comparables.") + "\n\n"
+        "PREFERENCIAS Y OBJETIVO:\n" + prefs_text(prefs) + "\n" + countdown_text(prefs, plan) + "\n\n"
+        "TENDENCIA Y CARGA (HRV, readiness, sueño):\n" + trend_text(daily, prefs, rpes) + "\n\n"
+        "HISTORIAL DIARIO:\n" + daily_summary((daily or [])[:7])
+    )
+
+
+@app.post("/api/activity/analysis")
+def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        rate_limit(uid, "gemini", limit_per_hour("GEMINI_RATE_PER_HOUR", 30))
+        act, similar = None, []
+        aid = (body.activity_id or "").strip()
+        rows = safe(lambda: sb().table("activities").select("activity_id,start_time,name,type,summary,laps,zones").eq("user_id", uid).order("start_time", desc=True).limit(30).execute().data) or []
+        for r in rows:
+            if aid and str(r.get("activity_id")) == aid:
+                act = {**(r.get("summary") or {}), "laps": r.get("laps"), "zones_min": r.get("zones"), "name": r.get("name"), "type": r.get("type"), "date": r.get("start_time")}
+            elif len(similar) < 4:
+                sm = r.get("summary") or {}
+                similar.append({k: sm.get(k) for k in ("name", "date", "distance_km", "duration_min", "pace_min_km", "avg_hr", "load", "te_aerobic", "te_anaerobic")})
+        if act is None and isinstance(body.activity, dict):
+            act = {k: v for k, v in body.activity.items() if k != "samples"}
+        if not act:
+            raise ApiError("No tengo los datos de esa actividad. Refresca los datos de Garmin primero.")
+        profile = load_profile(uid)
+        gemini_key = ((safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else "") or env_gemini_key()
+        prefs = (profile or {}).get("preferences") or {}
+        daily = safe(lambda: load_daily(uid, 28)) or []
+        try:
+            text = call_gemini_resilient(analysis_prompt(act, similar, daily, prefs, safe(lambda: rpe_list(uid)) or [], safe(lambda: (load_plan(uid) or {}).get("plan"))), gemini_key, False, safe(lambda: knowledge_block(uid)) or "", None, 2400, 0.25)
+        except GeminiUnavailable as e:
+            print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {e}", flush=True)
+            return JSONResponse({"error": "No he podido contactar con Gemini: " + gemini_reason(e)}, status_code=503)
+        return {"analysis": text}
+    except ApiError:
+        raise
+    except Exception as e:
+        print(f"[ANALYSIS_ERROR] {type(e).__name__}: {e}", flush=True)
+        return JSONResponse({"error": "Error en el análisis: " + str(e)[:300]}, status_code=400)
 
 
 @app.delete("/api/session/{week}/{day}")

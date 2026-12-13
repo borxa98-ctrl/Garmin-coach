@@ -285,7 +285,8 @@ body.srv-wait .btn:not(#liveOv .btn){opacity:.45;pointer-events:none}
 <div id="kList" class="space-y-2"></div>
 </div>
 <button id="btnHelp" class="btn btn-ghost mt-3">Ver guía de la app</button>
-<button id="btnOut" class="btn btn-ghost mt-3 !text-slate-300">Cerrar sesión</button>
+<p id="userMail" class="text-xs text-center break-all mt-3" style="color:var(--dim)"></p>
+<button id="btnOut" class="btn btn-ghost mt-1 !text-slate-300">Cerrar sesión</button>
 </section>
 </main>
 
@@ -339,6 +340,33 @@ out.push("<li>"+inl(m[2])+"</li>");continue}
 if(m=line.match(/^>\s?(.*)/)){close(0);out.push("<blockquote>"+inl(m[1])+"</blockquote>");continue}
 close(0);out.push("<p>"+inl(line)+"</p>")}
 close(0);return out.join("")}
+function mdx(t){
+const lines=String(t||"").split("\n"),parts=[];let buf=[];
+const flush=()=>{if(buf.length){parts.push(md(buf.join("\n")));buf=[]}};
+for(let i=0;i<lines.length;i++){
+if(/^\s*\|.*\|\s*$/.test(lines[i])&&i+1<lines.length&&/^\s*\|[\s:|-]+\|\s*$/.test(lines[i+1])){
+flush();
+const cells=l=>l.trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim());
+const head=cells(lines[i]);i+=2;const rows=[];
+while(i<lines.length&&/^\s*\|.*\|\s*$/.test(lines[i])){rows.push(cells(lines[i]));i++}
+i--;
+parts.push('<div class="overflow-x-auto rounded-xl border border-white/10 my-2"><table class="w-full text-xs text-center"><thead style="color:var(--dim)"><tr>'+head.map(h=>'<th class="p-1.5">'+inl(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr class="border-t border-white/10">'+r.map(c=>'<td class="p-1.5">'+inl(c)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>')}
+else buf.push(lines[i])}
+flush();return parts.join("")}
+const anaTxt={},anaBusy={};
+function anaHtml(a){
+const id=a&&a.activity_id;if(!id)return"";
+let s='<button class="btn btn-grad text-sm" data-act="analyze" data-aid="'+esc(id)+'"'+(anaBusy[id]?" disabled":"")+'>'+(anaBusy[id]?"Analizando datos...":(anaTxt[id]?"Repetir análisis":"Análisis Técnico del Coach IA"))+'</button>';
+if(anaTxt[id])s+='<div class="bubble-a p-3.5 text-sm md">'+mdx(anaTxt[id])+'</div>';
+return s}
+async function analyzeAct(aid){
+if(!aid||anaBusy[aid])return;
+anaBusy[aid]=1;renderPlan();renderActs();
+const a=acts[aid],body={activity_id:aid};
+if(a)body.activity=Object.assign({},a.summary||{},{laps:a.laps||undefined,zones_min:a.zones||undefined,name:a.name,type:a.type,date:a.start_time});
+try{const j=await api("/api/activity/analysis",{method:"POST",body:JSON.stringify(body)});anaTxt[aid]=j.analysis||"Sin respuesta."}
+catch(e){anaTxt[aid]="**Error:** "+e.message}
+delete anaBusy[aid];renderPlan();renderActs()}
 let pauseT=null,pauseUntil=0,srvReady=false;
 const hmm=t=>new Date(t*1000).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"});
 function applyGcBtn(){const b=$("btnGc");if(!b)return;
@@ -449,7 +477,7 @@ $("chatForm").classList.toggle("hidden",tab!=="chat");
 if(tab==="met")renderMetrics();
 if(tab==="plan")renderPlan();
 if(tab==="chat")renderChat();
-if(tab==="set"){renderPrefs();loadGc()}
+if(tab==="set"){renderPrefs();loadGc();try{$("userMail").textContent=session&&session.user?"Sesión iniciada como "+session.user.email:""}catch(e){}}
 window.scrollTo(0,0)}
 function setAuthed(on){
 $("boot").classList.add("hidden");
@@ -467,7 +495,7 @@ if(password.length<6||password.length>128)return say($("aMsg"),"La contraseña d
 say($("aMsg"),"Un momento...",true);
 const {data,error}=kind==="in"?await sb.auth.signInWithPassword({email,password}):await sb.auth.signUp({email,password});
 if(error)return say($("aMsg"),error.message,false);
-if(!data.session)return say($("aMsg"),"Cuenta creada. Confirma tu email y entra.",true)}
+if(!data.session)return say($("aMsg"),"Cuenta creada. Si no entras directamente, confirma el email que te hemos enviado y pulsa Entrar.",true)}
 function ring(id,frac){$(id).style.strokeDashoffset=String(263.9*(1-Math.max(0,Math.min(1,frac||0))))}
 function mfmt(m){
 const has=k=>m&&m[k]!=null;
@@ -530,6 +558,7 @@ if(a.laps&&a.laps.length){
 s+='<div><p class="text-xs mb-1" style="color:var(--dim)">Parciales / vueltas</p><div class="overflow-x-auto rounded-xl border border-white/10"><table class="w-full text-xs text-center"><thead style="color:var(--dim)"><tr><th class="p-1.5">#</th><th>Dist.</th><th>Tiempo</th><th>Ritmo</th><th>FC</th><th>Cad.</th><th>Desn.</th></tr></thead><tbody>'
 +a.laps.map(l=>'<tr class="border-t border-white/10"><td class="p-1.5">'+l.n+'</td><td>'+(l.km!=null?l.km:"--")+'</td><td>'+fmtSecs(l.time_s)+'</td><td>'+(l.pace?fmtPace(l.pace).replace("/km",""):"--")+'</td><td>'+(l.hr||"--")+'</td><td>'+(l.cad||"--")+'</td><td>'+(l.elev!=null?l.elev:"--")+'</td></tr>').join("")+'</tbody></table></div></div>'}
 else if(!a.zones_min&&!(a.samples&&a.samples.length))s+='<p class="text-xs" style="color:var(--dim)">Garmin no ha devuelto el detalle (vueltas, zonas, muestras) de esta actividad. Prueba a refrescar tras sincronizar el reloj.</p>';
+s+=anaHtml(a);
 if(refreshAttr)s+='<button class="btn btn-ghost !text-slate-200 text-sm" '+refreshAttr+'>'+(busyAct===refreshAttr?"Refrescando...":"Refrescar datos de Garmin")+'</button>';
 return s}
 function drawFicha(p,a,arr){
@@ -744,6 +773,7 @@ box.addEventListener("click",async e=>{
 const act=e.target.closest("[data-act]");
 if(act){
 const k=act.dataset.k,a=act.dataset.act;
+if(a==="analyze"){await analyzeAct(act.dataset.aid);return}
 if(a==="start"){if(lv&&lv.k!==k&&!confirm("Ya hay otra sesión en curso. ¿Descartarla y empezar esta?"))return;startLive(k)}
 else if(a==="resume")openLive();
 else if(a==="watch")await sendWatch(k,act);
@@ -756,6 +786,8 @@ return}
 const row=e.target.closest(".prow");
 if(row){openKey=openKey===row.dataset.k?null:row.dataset.k;renderPlan()}});
 $("actList").addEventListener("click",async e=>{
+const ana=e.target.closest("[data-act=analyze]");
+if(ana){await analyzeAct(ana.dataset.aid);return}
 const act=e.target.closest("[data-act=refresh]");
 if(act){await refreshAct(act.dataset.aid,null);return}
 const row=e.target.closest(".arow");
@@ -1111,14 +1143,14 @@ for(const m of chat){
 const d=document.createElement("div");
 if(m.role==="user"){d.className="bubble-u p-3.5 text-sm ml-10";d.textContent=m.content}
 else{d.className="bubble-a p-3.5 text-sm text-slate-200 mr-6";
-d.innerHTML='<div class="md">'+md(m.content)+"</div>"+(m.workout?'<div class="mt-2"><span class="badge-ok">&#10003; Rutina actualizada</span></div>':"")+(m.prefs?'<div class="mt-2"><span class="badge-soft">Preferencias guardadas</span></div>':"")+(m.plan?'<div class="mt-2"><span class="badge-ok">&#10003; Tabla de entrenamientos actualizada</span> <button type="button" class="text-xs underline ml-1" style="color:#0099ff" data-go="plan">Ver en Plan</button></div>':"")}
+d.innerHTML='<div class="md">'+mdx(m.content)+"</div>"+(m.workout?'<div class="mt-2"><span class="badge-ok">&#10003; Rutina actualizada</span></div>':"")+(m.prefs?'<div class="mt-2"><span class="badge-soft">Preferencias guardadas</span></div>':"")+(m.plan?'<div class="mt-2"><span class="badge-ok">&#10003; Tabla de entrenamientos actualizada</span> <button type="button" class="text-xs underline ml-1" style="color:#0099ff" data-go="plan">Ver en Plan</button></div>':"")}
 d.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>show(b.dataset.go));
 box.appendChild(d)
 if(m.quick&&m.quick.length&&m===chat[chat.length-1]&&!busy){
 const q=document.createElement("div");q.className="flex flex-wrap gap-2";
 for(const opt of m.quick){const b=document.createElement("button");b.type="button";b.className="bg-white/10 hover:bg-sky-500/30 border border-white/15 text-sm px-3.5 py-2 rounded-full active:scale-95 transition";b.textContent=opt;b.onclick=()=>ask(opt);q.appendChild(b)}
 box.appendChild(q)}}
-if(busy){const d=document.createElement("div");d.className="bubble-a p-3.5 text-sm mr-16";d.style.color="var(--dim)";d.textContent="Escribiendo...";box.appendChild(d)}
+if(busy){const d=document.createElement("div");d.className="bubble-a p-3.5 text-sm mr-16";d.style.color="var(--dim)";d.textContent="Analizando datos...";box.appendChild(d)}
 $("chips").classList.toggle("hidden",chat.length>0);
 window.scrollTo(0,document.body.scrollHeight)}
 let chats=[],chatId=null;
@@ -1181,7 +1213,12 @@ const prev=chat.slice(-4).map(m=>({role:m.role,content:m.content}));
 chat.push({role:"user",content:text});
 busy=true;$("chatSend").disabled=true;$("chatIn").value="";renderChat();
 try{
-const j=await api("/api/chat",{method:"POST",body:JSON.stringify({message:text,history:prev,session_id:chatId||undefined})});
+const payload=JSON.stringify({message:text,history:prev,session_id:chatId||undefined});
+let j;
+try{j=await api("/api/chat",{method:"POST",body:payload})}
+catch(e1){
+if(/load failed|failed to fetch|networkerror/i.test(String(e1.message))){await new Promise(z=>setTimeout(z,2000));j=await api("/api/chat",{method:"POST",body:payload})}
+else throw e1}
 const msg={role:"assistant",content:j.reply||"Listo.",workout:false,prefs:false,quick:Array.isArray(j.quick_replies)?j.quick_replies.slice(0,4):[]};
 if(j.updated_workout!=null&&cur){
 cur.workout=j.updated_workout;
