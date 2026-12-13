@@ -199,7 +199,12 @@ body.srv-wait .btn:not(#liveOv .btn){opacity:.45;pointer-events:none}
 <div class="h-20"></div>
 </section>
 <section id="tab-chat" class="hidden">
-<h2 class="text-[28px] font-light mb-4">Coach IA</h2>
+<h2 class="text-[28px] font-light mb-3">Coach IA</h2>
+<div class="flex gap-2 mb-3 items-center">
+<select id="chSel" class="field !py-2 text-sm flex-1 min-w-0"></select>
+<button type="button" id="chNew" class="btn btn-grad !w-auto !px-3 !py-2 text-sm whitespace-nowrap">+ Nueva conversación</button>
+<button type="button" id="chDel" class="btn btn-ghost !w-auto !px-3 !py-2 text-sm" title="Borrar esta conversación">Borrar</button>
+</div>
 <div id="chatBox" class="space-y-3 min-h-[38vh]"></div>
 <div id="chips" class="flex flex-wrap gap-2 mt-4">
 <button class="chip btn btn-ghost !w-auto !py-2 !px-3.5 text-sm">¿Cómo está mi recuperación hoy?</button>
@@ -369,7 +374,9 @@ const w=perf.weeks||[];perfCh=new Chart(cv,{data:{labels:["Hace 3 sem","Hace 2 s
 let kdocs=[];
 function renderKnow(){const b=$("kList");if(!b)return;
 if(!kdocs.length){b.innerHTML='<p class="text-xs" style="color:var(--dim)">Aún no hay documentos memorizados.</p>';return}
-b.innerHTML=kdocs.map(d=>'<details class="rounded-xl border border-[#262932] p-3"><summary class="text-sm cursor-pointer"><span class="font-semibold">'+esc(d.title)+'</span> <span class="text-xs" style="color:var(--dim)">· '+esc(d.category||"General")+' · '+Math.round((d.chars||0)/1000)+' k car.</span></summary><div class="md text-xs mt-2 leading-relaxed">'+md(d.summary||"")+'</div>'+(d.builtin?'<p class="text-xs mt-2" style="color:var(--dim)">Documento base del Coach (permanente)</p>':'<button type="button" class="text-xs underline mt-2" style="color:#fca5a5" data-kdel="'+esc(d.id)+'">Eliminar</button>')+'</details>').join("");
+b.innerHTML=kdocs.map(d=>'<details class="rounded-xl border border-[#262932] p-3"><summary class="text-sm cursor-pointer"><span class="font-semibold">'+esc(d.title)+'</span> <span class="text-xs" style="color:var(--dim)">· '+esc(d.category||"General")+' · '+Math.round((d.chars||0)/1000)+' k car.</span>'+(d.status&&d.status!=="ready"?' <span class="text-xs" style="color:#fbbf24">· sin sintetizar</span>':'')+'</summary><div class="md text-xs mt-2 leading-relaxed">'+md(d.summary||"")+'</div>'+(d.status&&d.status!=="ready"&&!d.builtin?'<button type="button" class="btn btn-ghost text-xs !py-1.5 mt-2" data-kre="'+esc(d.id)+'">Re-sintetizar</button> ':'')+(d.builtin?'<p class="text-xs mt-2" style="color:var(--dim)">Documento base del Coach (permanente)</p>':'<button type="button" class="text-xs underline mt-2" style="color:#fca5a5" data-kdel="'+esc(d.id)+'">Eliminar</button>')+'</details>').join("");
+b.querySelectorAll("[data-kre]").forEach(x=>x.onclick=async()=>{x.disabled=true;x.textContent="Sintetizando...";
+try{const n=await api("/api/knowledge/"+encodeURIComponent(x.dataset.kre)+"/resynthesize",{method:"POST"});kdocs=kdocs.map(d=>d.id===n.id?n:d);$("kMsg").textContent="Sintetizado: "+n.title}catch(e){$("kMsg").textContent="No se pudo re-sintetizar: "+e.message}renderKnow()});
 b.querySelectorAll("[data-kdel]").forEach(x=>x.onclick=async()=>{if(!confirm("¿Eliminar este documento de la memoria del Coach?"))return;
 try{await api("/api/knowledge/"+encodeURIComponent(x.dataset.kdel),{method:"DELETE"});kdocs=kdocs.filter(d=>d.id!==x.dataset.kdel);renderKnow()}catch(e){$("kMsg").textContent="No se pudo eliminar: "+e.message}})}
 async function loadKnow(){try{const j=await api("/api/knowledge");kdocs=j.items||[];renderKnow()}catch(e){}}
@@ -384,7 +391,7 @@ kBusy=true;$("kAdd").disabled=true;m.textContent="Leyendo y sintetizando con IA.
 try{const body={title,category:$("kCat").value};
 if(f){body.filename=f.name;body.file_b64=await fileB64(f)}else body.text=text;
 const d=await api("/api/knowledge/upload",{method:"POST",body:JSON.stringify(body)});
-kdocs.unshift(d);renderKnow();$("kTitle").value="";$("kText").value="";$("kFile").value="";m.textContent="Memorizado: "+d.title+(d.truncated?" (se usó la parte inicial del documento)":"")}
+kdocs.unshift(d);renderKnow();$("kTitle").value="";$("kText").value="";$("kFile").value="";m.textContent=d.warning?d.warning:"Memorizado: "+d.title+(d.truncated?" (se usó la parte inicial del documento)":"")}
 catch(e){m.textContent="Error: "+e.message}
 kBusy=false;$("kAdd").disabled=false}
 let rpes={};
@@ -1112,11 +1119,57 @@ box.appendChild(q)}}
 if(busy){const d=document.createElement("div");d.className="bubble-a p-3.5 text-sm mr-16";d.style.color="var(--dim)";d.textContent="Escribiendo...";box.appendChild(d)}
 $("chips").classList.toggle("hidden",chat.length>0);
 window.scrollTo(0,document.body.scrollHeight)}
+let chats=[],chatId=null;
+const chKey=()=>{const k=cacheKey();return k?k+"_chats":null};
+function chRead(){try{return JSON.parse(localStorage.getItem(chKey())||"null")||{cur:null,items:{}}}catch(e){return{cur:null,items:{}}}}
+function chWrite(o){try{localStorage.setItem(chKey(),JSON.stringify(o))}catch(e){}}
+const newSid=()=>"c"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function chTitle(){const u=chat.find(m=>m.role==="user");return u?u.content.slice(0,40):"Nueva conversación"}
+function renderChatBar(){const sel=$("chSel");if(!sel)return;
+const list=[...chats].sort((a,b)=>String(b.updated_at||"").localeCompare(String(a.updated_at||"")));
+sel.innerHTML=list.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.title||"Nueva conversación")+(c.updated_at?" · "+new Date(c.updated_at).toLocaleDateString("es-ES",{day:"numeric",month:"short"}):"")+'</option>').join("");
+if(chatId)sel.value=chatId}
+function chPersist(){if(!chKey())return;if(!chatId)chatId=newSid();
+const msgs=chat.slice(-200),title=chTitle(),at=new Date().toISOString();
+const o=chRead();o.cur=chatId;o.items[chatId]={id:chatId,title,messages:msgs,updated_at:at,dirty:true};chWrite(o);
+const i=chats.findIndex(c=>c.id===chatId);const meta={id:chatId,title,updated_at:at,count:msgs.length};
+if(i>=0)chats[i]=meta;else chats.unshift(meta);
+renderChatBar();
+api("/api/chat/sessions/"+chatId,{method:"PUT",body:JSON.stringify({title,messages:msgs})}).then(()=>{const q=chRead();if(q.items[chatId])q.items[chatId].dirty=false;chWrite(q)}).catch(()=>{})}
+function chOpen(id,msgs){chatId=id;chat=Array.isArray(msgs)?msgs:[];const o=chRead();o.cur=id;chWrite(o);renderChatBar();renderChat()}
+function newChat(){
+if(chatId&&!chat.length){$("chatIn").focus();return}
+if(chat.length)chPersist();
+const id=newSid();chats.unshift({id,title:"Nueva conversación",updated_at:new Date().toISOString(),count:0});chOpen(id,[]);$("chatIn").focus()}
+async function switchChat(id){
+if(id===chatId)return;
+if(chat.length)chPersist();
+const o=chRead(),loc=o.items[id];
+chOpen(id,loc?loc.messages:[]);
+try{const d=await api("/api/chat/sessions/"+id);if(chatId===id&&d&&Array.isArray(d.messages)&&(!loc||String(d.updated_at)>String(loc.updated_at))){chat=d.messages;const q=chRead();q.items[id]={id,title:d.title,messages:d.messages,updated_at:d.updated_at};chWrite(q);renderChat()}}catch(e){}}
+async function delChat(){
+if(!chatId||!confirm("¿Borrar esta conversación? No se puede deshacer."))return;
+const id=chatId;try{await api("/api/chat/sessions/"+id,{method:"DELETE"})}catch(e){}
+const o=chRead();delete o.items[id];chWrite(o);chats=chats.filter(c=>c.id!==id);chatId=null;chat=[];
+if(chats.length){const n=[...chats].sort((a,b)=>String(b.updated_at||"").localeCompare(String(a.updated_at||"")))[0];await switchChat(n.id)}else newChat()}
+async function loadChats(){
+if(!session||!chKey())return;
+const o=chRead();let srv=[];
+try{srv=(await api("/api/chat/sessions")).items||[]}catch(e){}
+const map={};srv.forEach(c=>map[c.id]=c);
+Object.values(o.items).forEach(l=>{const s=map[l.id];
+if(!s||(l.dirty&&String(l.updated_at)>String(s.updated_at))){map[l.id]={id:l.id,title:l.title,updated_at:l.updated_at,count:(l.messages||[]).length};
+api("/api/chat/sessions/"+l.id,{method:"PUT",body:JSON.stringify({title:l.title,messages:l.messages||[]})}).catch(()=>{})}});
+chats=Object.values(map);
+const cur=o.cur&&map[o.cur]?o.cur:(chats.length?[...chats].sort((a,b)=>String(b.updated_at||"").localeCompare(String(a.updated_at||"")))[0].id:null);
+if(!cur){const id=newSid();chats=[{id,title:"Nueva conversación",updated_at:new Date().toISOString(),count:0}];chOpen(id,[]);return}
+const loc=o.items[cur];chOpen(cur,loc?loc.messages:[]);
+if(!loc||String((map[cur]||{}).updated_at)>String(loc.updated_at)){try{const d=await api("/api/chat/sessions/"+cur);if(chatId===cur&&d.messages){chat=d.messages;renderChat()}}catch(e){}}}
 async function ask(text){
 text=String(text||"").trim().replace(/\s+/g," ");
 if(!text||busy)return;
 if(text.length>1000){text=text.slice(0,1000)}
-const prev=chat.slice(-12).map(m=>({role:m.role,content:m.content}));
+const prev=chat.slice(-8).map(m=>({role:m.role,content:m.content}));
 chat.push({role:"user",content:text});
 busy=true;$("chatSend").disabled=true;$("chatIn").value="";renderChat();
 try{
@@ -1130,7 +1183,7 @@ if(j.updated_plan){plan=j.updated_plan;planAt=new Date().toISOString();msg.plan=
 if(j.updated_preferences!=null){prefs=j.updated_preferences;msg.prefs=true;renderPrefs()}
 chat.push(msg);saveCache()
 }catch(e){chat.push({role:"assistant",content:"**Error:** "+e.message})}
-busy=false;$("chatSend").disabled=false;renderChat()}
+busy=false;$("chatSend").disabled=false;renderChat();chPersist()}
 function pick(id){
 const el=$(id),v=String(el.value||"").trim();
 return [...el.options].some(o=>o.value===v||o.text===v)?v:el.options[el.selectedIndex].text.trim()}
@@ -1242,8 +1295,8 @@ async function loadStatus(){
 try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint);if(j.paused_until)showPause(j.paused_until);loadGc()}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts(),loadPerf(),loadGc(),loadRpe(),loadKnow()]);flushQueue();autoActs();startAuto();autoSync(false)}
-else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];prefs=null;plan=null;planAt=null;logs={};acts={};openKey=null;openAct=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
+if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts(),loadPerf(),loadGc(),loadRpe(),loadKnow(),loadChats()]);flushQueue();autoActs();startAuto();autoSync(false)}
+else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];chats=[];chatId=null;prefs=null;plan=null;planAt=null;logs={};acts={};openKey=null;openAct=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();
 $("today").textContent=new Date().toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});
@@ -1302,7 +1355,7 @@ let seen=null;try{seen=localStorage.getItem("tutorial_seen")}catch(e){}
 if(!seen)tutOpen(0)}
 $("helpFab").onclick=()=>tutOpen(0);
 $("btnHelp").onclick=()=>tutOpen(0);
-$("kAdd").onclick=addKnow;$("sLevel").onchange=saveSettings;$("sSleep").onchange=saveSettings;
+$("kAdd").onclick=addKnow;$("chNew").onclick=newChat;$("chDel").onclick=delChat;$("chSel").onchange=e=>switchChat(e.target.value);$("sLevel").onchange=saveSettings;$("sSleep").onchange=saveSettings;
 $("tutSkip").onclick=tutClose;
 $("tutX").onclick=tutClose;
 $("tutPrev").onclick=()=>{if(tutI>0){tutI--;tutRender()}};

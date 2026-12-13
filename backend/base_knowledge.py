@@ -4,6 +4,7 @@ BASE_DOCS = [
         "title": "Protocolo Maestro de Fisiología y Planificación de Élite",
         "category": "Base",
         "builtin": True,
+        "status": "ready",
         "summary": """## 1. Distribución polarizada (modelo Seiler 80/20)
 - El 80 % de las sesiones semanales en Zona 1-2 (por debajo del primer umbral ventilatorio VT1, esfuerzo conversacional, lactato < 2 mmol/L).
 - El 20 % restante en Zona 4-5 (por encima del segundo umbral VT2, intervalos de VO2máx o umbral anaeróbico).
