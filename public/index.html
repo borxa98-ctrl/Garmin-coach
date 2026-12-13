@@ -202,9 +202,11 @@ body.srv-wait .btn:not(#liveOv .btn){opacity:.45;pointer-events:none}
 <h2 class="text-[28px] font-light mb-3">Coach IA</h2>
 <div class="flex gap-2 mb-3 items-center">
 <select id="chSel" class="field !py-2 text-sm flex-1 min-w-0"></select>
-<button type="button" id="chNew" class="btn btn-grad !w-auto !px-3 !py-2 text-sm whitespace-nowrap">+ Nueva conversación</button>
+<button type="button" id="chNew" class="btn btn-grad !w-auto !px-3 !py-2 text-sm whitespace-nowrap">+ Nueva</button>
+<button type="button" id="chCmp" class="btn btn-ghost !w-auto !px-3 !py-2 text-xs !text-slate-400" title="Compactar el contexto de esta charla">Compactar</button>
 <button type="button" id="chDel" class="btn btn-ghost !w-auto !px-3 !py-2 text-sm" title="Borrar esta conversación">Borrar</button>
 </div>
+<p id="chNote" class="hidden text-center text-xs mb-2" style="color:#34d399">Contexto compactado</p>
 <div id="chatBox" class="space-y-3 min-h-[38vh]"></div>
 <div id="chips" class="flex flex-wrap gap-2 mt-4">
 <button class="chip btn btn-ghost !w-auto !py-2 !px-3.5 text-sm">¿Cómo está mi recuperación hoy?</button>
@@ -1129,13 +1131,19 @@ function renderChatBar(){const sel=$("chSel");if(!sel)return;
 const list=[...chats].sort((a,b)=>String(b.updated_at||"").localeCompare(String(a.updated_at||"")));
 sel.innerHTML=list.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.title||"Nueva conversación")+(c.updated_at?" · "+new Date(c.updated_at).toLocaleDateString("es-ES",{day:"numeric",month:"short"}):"")+'</option>').join("");
 if(chatId)sel.value=chatId}
-function chPersist(){if(!chKey())return;if(!chatId)chatId=newSid();
+function chNote(t){const n=$("chNote");if(!n)return;n.textContent=t||"Contexto compactado";n.classList.remove("hidden");clearTimeout(n._t);n._t=setTimeout(()=>n.classList.add("hidden"),3500)}
+function chPersist(){if(!chKey())return Promise.resolve();if(!chatId)chatId=newSid();
 const msgs=chat.slice(-200),title=chTitle(),at=new Date().toISOString();
 const o=chRead();o.cur=chatId;o.items[chatId]={id:chatId,title,messages:msgs,updated_at:at,dirty:true};chWrite(o);
 const i=chats.findIndex(c=>c.id===chatId);const meta={id:chatId,title,updated_at:at,count:msgs.length};
 if(i>=0)chats[i]=meta;else chats.unshift(meta);
 renderChatBar();
-api("/api/chat/sessions/"+chatId,{method:"PUT",body:JSON.stringify({title,messages:msgs})}).then(()=>{const q=chRead();if(q.items[chatId])q.items[chatId].dirty=false;chWrite(q)}).catch(()=>{})}
+const cid=chatId;return api("/api/chat/sessions/"+cid,{method:"PUT",body:JSON.stringify({title,messages:msgs})}).then(()=>{const q=chRead();if(q.items[cid])q.items[cid].dirty=false;chWrite(q)}).catch(()=>{})}
+async function compactChat(){
+if(!chatId||chat.length<3){chNote("Aún no hay nada que compactar");return}
+const b=$("chCmp");b.disabled=true;
+try{await chPersist();const j=await api("/api/chat/compact",{method:"POST",body:JSON.stringify({session_id:chatId})});chNote(j.compacted?"Contexto compactado":"Nada nuevo que compactar")}catch(e){chNote("No se pudo compactar: "+e.message)}
+b.disabled=false}
 function chOpen(id,msgs){chatId=id;chat=Array.isArray(msgs)?msgs:[];const o=chRead();o.cur=id;chWrite(o);renderChatBar();renderChat()}
 function newChat(){
 if(chatId&&!chat.length){$("chatIn").focus();return}
@@ -1169,11 +1177,11 @@ async function ask(text){
 text=String(text||"").trim().replace(/\s+/g," ");
 if(!text||busy)return;
 if(text.length>1000){text=text.slice(0,1000)}
-const prev=chat.slice(-8).map(m=>({role:m.role,content:m.content}));
+const prev=chat.slice(-4).map(m=>({role:m.role,content:m.content}));
 chat.push({role:"user",content:text});
 busy=true;$("chatSend").disabled=true;$("chatIn").value="";renderChat();
 try{
-const j=await api("/api/chat",{method:"POST",body:JSON.stringify({message:text,history:prev})});
+const j=await api("/api/chat",{method:"POST",body:JSON.stringify({message:text,history:prev,session_id:chatId||undefined})});
 const msg={role:"assistant",content:j.reply||"Listo.",workout:false,prefs:false,quick:Array.isArray(j.quick_replies)?j.quick_replies.slice(0,4):[]};
 if(j.updated_workout!=null&&cur){
 cur.workout=j.updated_workout;
@@ -1181,7 +1189,7 @@ const h=history.find(x=>x.id===cur.id);if(h)h.workout_md=j.updated_workout;
 updated=true;msg.workout=true;showRoutine()}
 if(j.updated_plan){plan=j.updated_plan;planAt=new Date().toISOString();msg.plan=true;renderPlan()}
 if(j.updated_preferences!=null){prefs=j.updated_preferences;msg.prefs=true;renderPrefs()}
-chat.push(msg);saveCache()
+chat.push(msg);saveCache();if(j.compacted)chNote("Contexto compactado")
 }catch(e){chat.push({role:"assistant",content:"**Error:** "+e.message})}
 busy=false;$("chatSend").disabled=false;renderChat();chPersist()}
 function pick(id){
@@ -1355,7 +1363,7 @@ let seen=null;try{seen=localStorage.getItem("tutorial_seen")}catch(e){}
 if(!seen)tutOpen(0)}
 $("helpFab").onclick=()=>tutOpen(0);
 $("btnHelp").onclick=()=>tutOpen(0);
-$("kAdd").onclick=addKnow;$("chNew").onclick=newChat;$("chDel").onclick=delChat;$("chSel").onchange=e=>switchChat(e.target.value);$("sLevel").onchange=saveSettings;$("sSleep").onchange=saveSettings;
+$("kAdd").onclick=addKnow;$("chNew").onclick=newChat;$("chCmp").onclick=compactChat;$("chDel").onclick=delChat;$("chSel").onchange=e=>switchChat(e.target.value);$("sLevel").onchange=saveSettings;$("sSleep").onchange=saveSettings;
 $("tutSkip").onclick=tutClose;
 $("tutX").onclick=tutClose;
 $("tutPrev").onclick=()=>{if(tutI>0){tutI--;tutRender()}};
