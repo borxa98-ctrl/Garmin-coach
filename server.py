@@ -777,9 +777,10 @@ def history_summary(history):
 
 
 def prefs_text(prefs):
+    head = "Perfil del atleta: " + athlete_level(prefs) + "; objetivo de sueño: " + str(sleep_target(prefs)) + " h. Ajusta tu margen de tolerancia a la carga a ese perfil (principiante: más conservador; avanzado: tolera más volumen).\n"
     if isinstance(prefs, dict) and prefs.get("notas"):
-        return str(prefs["notas"])
-    return "Sin preferencias guardadas."
+        return head + str(prefs["notas"])
+    return head + "Sin preferencias guardadas."
 
 
 def daily_summary(rows):
@@ -794,12 +795,12 @@ def daily_summary(rows):
     return "\n".join(lines) if lines else "Sin historial de métricas."
 
 
-def build_prompt(metrics, sport, goal, level, minutes, history, prefs=None, daily=None, plan=None):
+def build_prompt(metrics, sport, goal, level, minutes, history, prefs=None, daily=None, plan=None, rpes=None):
     return (
         "Diseña la rutina de HOY para este atleta, en español y en Markdown, aplicando tu metodología (periodización, ACWR, 80/20, zonas y autorregulación por VFC, Body Battery y sueño).\n\n"
         "MÉTRICAS DE GARMIN (hoy):\n" + json.dumps(metrics, ensure_ascii=False) + "\n\n"
         "HISTORIAL DE MÉTRICAS GUARDADO (más reciente primero):\n" + daily_summary((daily or [])[:14]) + "\n\n"
-        "TENDENCIA Y CARGA (calculada):\n" + trend_text(daily) + "\n\n"
+        "TENDENCIA Y CARGA (calculada):\n" + trend_text(daily, prefs, rpes) + "\n\n"
         "ACTIVIDADES RECIENTES:\n" + acts_text(daily) + "\n\n"
         "CUENTA ATRÁS DEL OBJETIVO:\n" + countdown_text(prefs, plan) + "\n\n"
         "HISTORIAL RECIENTE DE RUTINAS (más reciente primero):\n" + history_summary(history) + "\n\n"
@@ -856,9 +857,36 @@ def _avg(vals):
     return sum(vals) / len(vals) if vals else None
 
 
-def perf_metrics(rows):
+LEVELS = {"principiante": 1.20, "intermedio": 1.30, "avanzado": 1.40}
+
+
+def sleep_target(prefs):
+    v = _n((prefs or {}).get("sueno_objetivo_h")) if isinstance(prefs, dict) else None
+    return min(11, max(5, v)) if v else 8.0
+
+
+def athlete_level(prefs):
+    v = str((prefs or {}).get("perfil_atleta") or "").lower() if isinstance(prefs, dict) else ""
+    return v if v in LEVELS else "intermedio"
+
+
+def fmt_hm(h):
+    total = round(h * 60)
+    return str(total // 60) + "h " + str(total % 60).zfill(2) + "m"
+
+
+def fmt_delta(mins):
+    if mins == 0:
+        return "en objetivo"
+    return ("+" + str(mins) + " min sobre objetivo") if mins > 0 else (str(mins) + " min de déficit")
+
+
+RPE_LABELS = {1: "Suave", 2: "Controlado", 3: "Exigente", 4: "Al límite"}
+
+
+def perf_metrics(rows, prefs=None, rpes=None):
     rows = [r for r in (rows or []) if isinstance(r, dict)]
-    out = {"readiness": None, "label": None, "color": None, "components": {}, "sleep_debt_h": None, "acwr": None, "acwr_label": None, "weeks": [], "chronic_min": None, "partial": True}
+    out = {"readiness": None, "label": None, "color": None, "components": {}, "sleep_24h": None, "alert": None, "level": athlete_level(prefs), "sleep_target_h": sleep_target(prefs), "acwr": None, "acwr_label": None, "weeks": [], "chronic_min": None, "partial": True}
     if rows:
         base = rows[1:15]
 
@@ -892,10 +920,12 @@ def perf_metrics(rows):
             out["readiness"] = score
             out["components"] = {k: round(v[0]) for k, v in comp.items()}
             out["label"], out["color"] = (("Óptimo para calidad", "#34d399") if score >= 75 else ("Rodaje aeróbico", "#f59e0b") if score >= 50 else ("Recuperación activa", "#ef4444"))
-        hours = [_n(r.get("sleep_hours")) for r in rows[:7]]
-        hours = [h for h in hours if h is not None]
-        if hours:
-            out["sleep_debt_h"] = round(max(0, 8 * len(hours) - sum(hours)), 1)
+        for i, r in enumerate(rows[:2]):
+            if _n(r.get("sleep_hours")) is not None:
+                target = sleep_target(prefs)
+                delta = round((r["sleep_hours"] - target) * 60)
+                out["sleep_24h"] = {"hours": r["sleep_hours"], "text": fmt_hm(r["sleep_hours"]), "target_h": target, "delta_min": delta, "label": "Sueño 24h: " + fmt_hm(r["sleep_hours"]) + " (" + fmt_delta(delta) + ")", "stale": i == 1}
+                break
     today = datetime.date.today()
     seen, acts = set(), []
     for r in rows:
@@ -922,10 +952,65 @@ def perf_metrics(rows):
     chronic = sum(w["min"] for w in weeks) / 4
     out["chronic_min"] = round(chronic)
     out["partial"] = len(rows) < 21
+    thr = LEVELS[athlete_level(prefs)]
+    out["threshold"] = thr
+    km_chronic = sum(w["km"] for w in weeks) / 4
+    ratio = None
     if chronic > 0:
         ratio = acute / chronic
         out["acwr"] = round(ratio, 2)
-        out["acwr_label"] = "Infraentrenamiento" if ratio < .8 else "Zona óptima" if ratio <= 1.3 else "Precaución: carga alta" if ratio <= 1.5 else "Riesgo de sobreentrenamiento"
+        out["acwr_label"] = "Carga baja" if ratio < .8 else "Dentro de tu media" if ratio <= thr else "Pico de carga"
+    km_ratio = weeks[-1]["km"] / km_chronic if km_chronic > 0 else None
+    spike_ratio = max([x for x in (ratio, km_ratio) if x is not None], default=None)
+    spike = spike_ratio is not None and spike_ratio > thr
+    reasons, signals = [], 0
+    if spike:
+        reasons.append("Carga +" + str(round((spike_ratio - 1) * 100)) + " % sobre tu media habitual")
+    cur = rows[0] if rows else {}
+    hrv_days = [_n(r.get("hrv")) for r in rows[1:15]]
+    hrv_avg = _avg(hrv_days)
+    hrv_now = _n(cur.get("hrv"))
+    status = str(cur.get("hrv_status") or "").upper()
+    hrv_low = False
+    if status in ("LOW", "UNBALANCED"):
+        hrv_low = True
+        reasons.append("VFC baja (" + status + ")")
+    elif hrv_now is not None and hrv_avg and hrv_now < hrv_avg * .9:
+        hrv_low = True
+        reasons.append("VFC " + str(round((hrv_now / hrv_avg - 1) * 100)) + " % bajo tu media de 14 días")
+    rhr_now, rhr_avg = _n(cur.get("resting_hr")), _avg([_n(r.get("resting_hr")) for r in rows[1:15]])
+    rhr_high = rhr_now is not None and rhr_avg is not None and rhr_now >= rhr_avg + 4
+    if rhr_high:
+        reasons.append("pulso en reposo +" + str(round(rhr_now - rhr_avg)) + " ppm sobre tu media")
+    s24 = out["sleep_24h"]
+    sleep_def = bool(s24) and s24["delta_min"] <= -45
+    if sleep_def:
+        reasons.append("sueño 24h " + str(s24["delta_min"]) + " min bajo tu objetivo")
+    signals = sum([hrv_low, rhr_high, sleep_def])
+    today_d = datetime.date.today()
+    hard = 0
+    for r in (rpes or []):
+        try:
+            d = datetime.date.fromisoformat(str(r.get("at") or "")[:10])
+        except ValueError:
+            continue
+        if (today_d - d).days <= 7 and (_n(r.get("rpe")) or 0) >= 3:
+            hard += 1
+    rpe_hard = hard >= 2
+    if rpe_hard:
+        reasons.append(str(hard) + " sesiones Exigentes o Al límite en 7 días")
+    if (spike or rpe_hard) and signals >= 1:
+        level, title = "red", "Riesgo de sobrecarga"
+        msg = " y ".join(reasons) + ": conviene rodar suave hoy o descansar."
+    elif spike or rpe_hard or signals >= 2:
+        level, title = "amber", "Vigila la fatiga"
+        if spike and signals == 0 and not rpe_hard:
+            msg = reasons[0] + ", pero tu VFC, pulso y sueño están estables: tu cuerpo asimila bien la carga. Mantén la sesión de hoy y vigila mañana."
+        else:
+            msg = " y ".join(reasons) + ": mantén intensidad controlada."
+    else:
+        level, title, msg = "ok", "Carga asimilada", "Tu carga y tu recuperación están dentro de tu rango habitual."
+    out["alert"] = {"level": level, "title": title, "message": msg, "reasons": reasons, "hard_sessions": hard}
     return out
 
 
@@ -933,10 +1018,13 @@ def perf_text(p):
     parts = []
     if p.get("readiness") is not None:
         parts.append("Readiness " + str(p["readiness"]) + "/100 (" + p["label"] + ")")
-    if p.get("sleep_debt_h") is not None:
-        parts.append("deuda de sueño 7 días: " + str(p["sleep_debt_h"]) + " h")
+    if p.get("sleep_24h"):
+        parts.append(p["sleep_24h"]["label"])
+    parts.append("perfil del atleta: " + str(p.get("level")) + " (umbral de pico de carga ACWR > " + str(p.get("threshold")) + ")")
+    if p.get("alert"):
+        parts.append("alerta de fatiga " + p["alert"]["level"] + ": " + p["alert"]["message"])
     if p.get("acwr") is not None:
-        parts.append("ACWR " + str(p["acwr"]) + " (" + p["acwr_label"] + "; carga aguda " + str(p["weeks"][-1]["min"]) + " min vs media crónica " + str(p["chronic_min"]) + " min/semana" + ("; datos parciales" if p.get("partial") else "") + ")")
+        parts.append("ACWR " + str(p["acwr"]) + " (" + str(p["acwr_label"]) + "; carga aguda " + str(p["weeks"][-1]["min"]) + " min vs media crónica " + str(p["chronic_min"]) + " min/semana" + ("; datos parciales" if p.get("partial") else "") + ")")
     return "; ".join(parts) if parts else "Sin datos suficientes de readiness ni ACWR."
 
 
@@ -971,7 +1059,7 @@ def auto_prefs(message, prefs):
     return new
 
 
-def trend_text(rows):
+def trend_text(rows, prefs=None, rpes=None):
     rows = [r for r in (rows or []) if isinstance(r, dict)]
     if len(rows) < 3:
         return "Datos insuficientes para calcular tendencia."
@@ -994,7 +1082,7 @@ def trend_text(rows):
         if i < 7:
             mins7 += m
     out.append("Minutos de actividad registrados: " + str(round(mins7)) + " en 7 días y " + str(round(mins28)) + " en " + str(len(rows)) + " días (referencia para el ACWR; puede estar incompleto).")
-    out.append("Indicadores calculados: " + perf_text(perf_metrics(rows)))
+    out.append("Indicadores calculados: " + perf_text(perf_metrics(rows, prefs, rpes)))
     return "\n".join(out)
 
 
@@ -1188,7 +1276,7 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
         workout = DEMO_WORKOUT
     else:
         try:
-            workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily, safe(lambda: (load_plan(uid) or {}).get("plan"))))
+            workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily, safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: rpe_list(uid)) or []))
         except GeminiUnavailable:
             workout = contingency_workout(metrics, daily, sport, minutes)
             contingency = True
@@ -1595,7 +1683,7 @@ def load_plan(uid):
     return rows[0] if rows else None
 
 
-def chat_prompt(message, turns, record, prefs, plan=None, logs="", daily=None):
+def chat_prompt(message, turns, record, prefs, plan=None, logs="", daily=None, rpes=None):
     transcript = []
     for t in turns[-12:]:
         role = "Atleta" if t.get("role") == "user" else "Coach"
@@ -1616,7 +1704,7 @@ def chat_prompt(message, turns, record, prefs, plan=None, logs="", daily=None):
         "- quick_replies: si en reply le haces una pregunta al atleta, de 2 a 4 respuestas cortas posibles (máximo 6 palabras cada una) para elegir tipo test; si no preguntas nada, [].\n\n"
         "PREFERENCIAS GUARDADAS:\n" + prefs_text(prefs) + "\n\n"
         "CUENTA ATRÁS DEL OBJETIVO:\n" + countdown_text(prefs, plan) + "\n\n"
-        "TENDENCIA Y CARGA DE LOS ÚLTIMOS DÍAS (calculada):\n" + trend_text(daily) + "\n\n"
+        "TENDENCIA Y CARGA DE LOS ÚLTIMOS DÍAS (calculada):\n" + trend_text(daily, prefs, rpes) + "\n\n"
         "HISTORIAL DIARIO (más reciente primero):\n" + daily_summary((daily or [])[:14]) + "\n\n"
         "ACTIVIDADES RECIENTES:\n" + acts_text(daily) + "\n\n"
         "ÚLTIMAS MÉTRICAS DE GARMIN" + (" (DEMOSTRACIÓN)" if (metrics or {}).get("demo") else "") + ":\n"
@@ -1674,7 +1762,7 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         record = last_record(uid)
         current_plan = safe(lambda: (load_plan(uid) or {}).get("plan"))
         try:
-            text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 28)) or []), json_mode=True)
+            text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or []), json_mode=True)
         except GeminiUnavailable:
             fb = contingency_workout((record or {}).get("metrics"), safe(lambda: load_daily(uid, 3)) or [], "Running", 40)
             return {"reply": "La IA no está disponible ahora mismo. Te dejo una rutina de contingencia calculada con tu última recuperación.\n\n" + fb, "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "contingency": True}
@@ -1690,6 +1778,10 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
             ).execute()
         if not result["updated_preferences"]:
             result["updated_preferences"] = auto_prefs(message, prefs)
+        if result["updated_preferences"]:
+            for k in ("perfil_atleta", "sueno_objetivo_h"):
+                if k in prefs:
+                    result["updated_preferences"][k] = prefs[k]
         if result["updated_preferences"] and result["updated_preferences"] != prefs:
             sb().table("user_profiles").upsert(
                 {"user_id": uid, "preferences": result["updated_preferences"], "updated_at": now_iso()}, on_conflict="user_id"
@@ -1703,11 +1795,83 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
         return JSONResponse({"error": str(e)}, status_code=400)
 
 
+_rpe_mem = {}
+
+
+def rpe_list(uid):
+    store = pause_store()
+    if store is None:
+        return [v for k, v in _rpe_mem.items() if v.get("uid") == uid]
+    return list(store.where("session_rpe", "uid", uid).values())
+
+
+class RpeIn(BaseModel):
+    week: int = Field(ge=0, le=11)
+    day: int = Field(ge=0, le=6)
+    rpe: int = Field(ge=1, le=4)
+
+
+@app.post("/api/session/rpe")
+def set_rpe(body: RpeIn, authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        rate_limit(uid, "rpe", 120)
+        doc = {"uid": uid, "week": body.week, "day": body.day, "rpe": body.rpe, "label": RPE_LABELS[body.rpe], "at": now_iso()}
+        store = pause_store()
+        if store is None:
+            _rpe_mem[uid + "_" + str(body.week) + "_" + str(body.day)] = doc
+        else:
+            store.set("session_rpe", uid + "_" + str(body.week) + "_" + str(body.day), doc)
+        return doc
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.get("/api/session/rpe")
+def get_rpe(authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        return {"items": rpe_list(uid)}
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+class SettingsIn(BaseModel):
+    perfil_atleta: Optional[str] = Field(None, max_length=20)
+    sueno_objetivo_h: Optional[float] = Field(None, ge=5, le=11)
+
+
+@app.post("/api/profile/settings")
+def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        profile = load_profile(uid)
+        prefs = dict((profile or {}).get("preferences") or {})
+        if body.perfil_atleta:
+            lv = body.perfil_atleta.strip().lower()
+            if lv not in LEVELS:
+                raise ApiError("Perfil no válido.", 400)
+            prefs["perfil_atleta"] = lv
+        if body.sueno_objetivo_h is not None:
+            prefs["sueno_objetivo_h"] = round(body.sueno_objetivo_h * 4) / 4
+        sb().table("user_profiles").upsert({"user_id": uid, "preferences": prefs, "updated_at": now_iso()}, on_conflict="user_id").execute()
+        return {"preferences": prefs}
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
 @app.get("/api/performance")
 def performance(authorization: Optional[str] = Header(None)):
     try:
         uid = current_user(authorization)
-        return perf_metrics(safe(lambda: load_daily(uid, 28)) or [])
+        prefs = (load_profile(uid) or {}).get("preferences") or {}
+        return perf_metrics(safe(lambda: load_daily(uid, 28)) or [], prefs, safe(lambda: rpe_list(uid)) or [])
     except ApiError:
         raise
     except Exception as e:
