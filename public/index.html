@@ -284,6 +284,7 @@ body.srv-wait .btn:not(#liveOv .btn){opacity:.45;pointer-events:none}
 <p id="kMsg" class="text-xs text-center" style="color:var(--dim)"></p>
 <div id="kList" class="space-y-2"></div>
 </div>
+<p class="text-xs leading-relaxed mt-3" style="color:var(--dim)">Para que el reloj reciba los entrenos sin abrir la app móvil: en Garmin Connect activa Ubicación: Siempre y, en el reloj, Wi-Fi automático.</p>
 <button id="btnHelp" class="btn btn-ghost mt-3">Ver guía de la app</button>
 <p id="userMail" class="text-xs text-center break-all mt-3" style="color:var(--dim)"></p>
 <button id="btnOut" class="btn btn-ghost mt-1 !text-slate-300">Cerrar sesión</button>
@@ -354,19 +355,20 @@ parts.push('<div class="overflow-x-auto rounded-xl border border-white/10 my-2">
 else buf.push(lines[i])}
 flush();return parts.join("")}
 const anaTxt={},anaBusy={};
-function anaHtml(a){
-const id=a&&a.activity_id;if(!id)return"";
-let s='<button class="btn btn-grad text-sm" data-act="analyze" data-aid="'+esc(id)+'"'+(anaBusy[id]?" disabled":"")+'>'+(anaBusy[id]?"Analizando datos...":(anaTxt[id]?"Repetir análisis":"Análisis Técnico del Coach IA"))+'</button>';
+function anaHtml(a,idOverride){
+const id=idOverride||(a&&a.activity_id);if(!id)return"";
+let s='<button class="btn btn-grad text-sm" data-act="analyze" data-force="'+(anaTxt[id]?1:0)+'" data-aid="'+esc(id)+'"'+(anaBusy[id]?" disabled":"")+'>'+(anaBusy[id]?"Analizando datos...":(anaTxt[id]?"Repetir análisis":"Análisis Técnico del Coach IA"))+'</button>';
 if(anaTxt[id])s+='<div class="bubble-a p-3.5 text-sm md">'+mdx(anaTxt[id])+'</div>';
 return s}
-async function analyzeAct(aid){
+async function analyzeAct(aid,force){
 if(!aid||anaBusy[aid])return;
-anaBusy[aid]=1;renderPlan();renderActs();
-const a=acts[aid],body={activity_id:aid};
+anaBusy[aid]=1;renderPlan();renderActs();renderSyncCard();
+const a=acts[aid],body={activity_id:aid,force:!!force};
 if(a)body.activity=Object.assign({},a.summary||{},{laps:a.laps||undefined,zones_min:a.zones||undefined,name:a.name,type:a.type,date:a.start_time});
+else{const g=gs.recent.find(x=>String(x.activityId)===String(aid));if(g)body.activity=Object.assign({},g.metrics||{},{name:g.name,type:g.type,date:g.start})}
 try{const j=await api("/api/activity/analysis",{method:"POST",body:JSON.stringify(body)});anaTxt[aid]=j.analysis||"Sin respuesta."}
 catch(e){anaTxt[aid]="**Error:** "+e.message}
-delete anaBusy[aid];renderPlan();renderActs()}
+delete anaBusy[aid];renderPlan();renderActs();renderSyncCard()}
 let pauseT=null,pauseUntil=0,srvReady=false;
 const hmm=t=>new Date(t*1000).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"});
 function applyGcBtn(){const b=$("btnGc");if(!b)return;
@@ -773,7 +775,7 @@ box.addEventListener("click",async e=>{
 const act=e.target.closest("[data-act]");
 if(act){
 const k=act.dataset.k,a=act.dataset.act;
-if(a==="analyze"){await analyzeAct(act.dataset.aid);return}
+if(a==="analyze"){await analyzeAct(act.dataset.aid,act.dataset.force==="1");return}
 if(a==="start"){if(lv&&lv.k!==k&&!confirm("Ya hay otra sesión en curso. ¿Descartarla y empezar esta?"))return;startLive(k)}
 else if(a==="resume")openLive();
 else if(a==="watch")await sendWatch(k,act);
@@ -787,7 +789,7 @@ const row=e.target.closest(".prow");
 if(row){openKey=openKey===row.dataset.k?null:row.dataset.k;renderPlan()}});
 $("actList").addEventListener("click",async e=>{
 const ana=e.target.closest("[data-act=analyze]");
-if(ana){await analyzeAct(ana.dataset.aid);return}
+if(ana){await analyzeAct(ana.dataset.aid,ana.dataset.force==="1");return}
 const act=e.target.closest("[data-act=refresh]");
 if(act){await refreshAct(act.dataset.aid,null);return}
 const row=e.target.closest(".arow");
@@ -880,7 +882,7 @@ const k=c.dataset.m,box=c.querySelector(".mchart"),open=box.classList.toggle("hi
 c.classList.toggle("open",open);
 if(open){openM.add(k);drawMetric(k)}else{openM.delete(k);if(mCharts[k]){mCharts[k].destroy();delete mCharts[k]}}});
 
-const W_TXT={pendiente_reintento:["#f59e0b","No llegó al reloj tras 2 reintentos"],enviando:["#06b6d4","Enviando a Garmin..."],envio_solicitado_reloj:["#f59e0b","Solicitado al reloj: abre Garmin Connect para que llegue por Bluetooth/WiFi"],sincronizado_reloj:["#34d399","En el reloj"],sincronizado:["#34d399","En el calendario de Garmin"],pendiente:["#f59e0b","Creado en Garmin, falta programarlo"],error:["#fca5a5","Error al enviar"]};
+const W_TXT={pendiente_reintento:["#f59e0b","No llegó al reloj tras 2 reintentos"],enviando:["#06b6d4","Enviando a Garmin..."],envio_solicitado_reloj:["#f59e0b","✅ Enviado a la cola del reloj (sincronizará solo en segundo plano o por Wi-Fi)"],sincronizado_reloj:["#34d399","En el reloj"],sincronizado:["#34d399","En el calendario de Garmin"],pendiente:["#f59e0b","Creado en Garmin, falta programarlo"],error:["#fca5a5","Error al enviar"]};
 function wLabel(k){const w=wst[k]&&wst[k].status;return w==="enviando"?"Enviando...":w==="sincronizado_reloj"||w==="sincronizado"||w==="envio_solicitado_reloj"?"Reenviar al reloj":w==="error"||w==="pendiente"||w==="pendiente_reintento"?"Reintentar envío":"Enviar al reloj Garmin"}
 function wBadge(k){const w=wst[k];if(!w||!W_TXT[w.status])return'<p class="text-xs" style="color:var(--dim)">Sin enviar al reloj</p>';const t=W_TXT[w.status];return'<p class="text-xs" style="color:'+t[0]+'">● '+t[1]+(w.date?" · "+w.date:"")+(w.status==="error"&&w.error?": "+esc(w.error):"")+'</p>'+(w.status==="pendiente_reintento"?'<div class="grid grid-cols-2 gap-2 my-1"><button class="btn btn-grad text-sm !px-2" data-act="start" data-k="'+k+'">Entrenar con cronómetro en vivo</button><button class="btn btn-ghost !text-slate-200 text-sm !px-2" data-act="fit" data-k="'+k+'">Descargar .FIT</button></div>':"")}
 let pollN=0;
@@ -888,6 +890,7 @@ function pollW(){if(pollN)return;pollN=1;const t=setInterval(async()=>{await loa
 const gs={recent:[],busy:false,msg:""};
 function planForDate(ds){if(!plan||!plan.weeks||!plan.start_date)return null;const st=new Date(plan.start_date+"T12:00:00");
 for(let i=0;i<plan.weeks.length;i++)for(const d of plan.weeks[i].days){const di=DAYIDX[normDay(d.day)];if(di==null)continue;const t=new Date(st);t.setDate(t.getDate()+7*i+(di+6)%7);if(t.toISOString().slice(0,10)===ds&&d.type!=="Descanso")return d}return null}
+function silentWake(){try{const f=document.createElement("iframe");f.style.cssText="display:none;width:0;height:0;border:0";f.setAttribute("aria-hidden","true");f.src="garminconnect://";document.body.appendChild(f);setTimeout(()=>{try{f.remove()}catch(e){}},2500)}catch(e){}}
 function openGarmin(){const ua=navigator.userAgent,ios=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),and=/Android/.test(ua),web="https://connect.garmin.com/modern/";
 if(!ios&&!and){window.open(web,"_blank");return}
 let hid=false;const f=()=>{if(document.hidden)hid=true};document.addEventListener("visibilitychange",f);
@@ -899,16 +902,15 @@ const ua=navigator.userAgent,os=/iPad|iPhone|iPod/.test(ua)||(navigator.platform
 const last=Object.values(wst).filter(w=>w.updated_at).sort((a,b)=>b.updated_at-a.updated_at)[0],t=last&&W_TXT[last.status];
 let h='<div class="flex items-center justify-between"><span class="lbl">Sincronización Garmin</span><span class="sec">'+os+'</span></div>';
 h+=last?'<p class="text-sm mt-2" style="color:'+t[0]+'">● '+esc(last.name||"Sesión")+" · "+t[1]+(last.status==="error"&&last.error?": "+esc(last.error):"")+'</p>':'<p class="sec mt-2">Aún no has enviado ninguna sesión al reloj.</p>';
-if(os!=="Escritorio")h+='<p class="text-xs mt-1" style="color:var(--dim)">Tras enviar, abre Garmin Connect en el móvil para que el reloj reciba el entreno.</p>';
-h+='<div class="grid grid-cols-3 gap-2 mt-3"><button id="gsConn" class="btn btn-ghost !text-slate-200 text-sm !px-2">Conectar / 2FA</button><button id="gsOpen" class="btn btn-ghost !text-slate-200 text-sm !px-2">Abrir Garmin Connect</button><button id="gsChk" class="btn btn-grad text-sm !px-2"'+(gs.busy?" disabled":"")+'>'+(gs.busy?"Comprobando...":"Comprobar actividad")+'</button></div>';
+h+='<div class="grid grid-cols-2 gap-2 mt-3"><button id="gsConn" class="btn btn-ghost !text-slate-200 text-sm !px-2">Conectar / 2FA</button><button id="gsChk" class="btn btn-grad text-sm !px-2"'+(gs.busy?" disabled":"")+'>'+(gs.busy?"Comprobando...":"Comprobar actividad")+'</button></div>';
 if(gs.msg)h+='<p class="text-xs mt-2" style="color:var(--dim)">'+esc(gs.msg)+'</p>';
 for(const a of gs.recent.slice(0,4)){const m=a.metrics||{},pd=planForDate(a.date),pl=pd&&pd.duration_min,re=m.duracion_min;
 h+='<div class="mt-2 pt-2" style="border-top:1px solid #262932"><div class="text-sm font-semibold break-words">'+esc(a.name)+' <span class="sec">'+esc(a.date||"")+'</span></div>'
 +'<div class="sec">'+m.distancia_km+" km · "+re+" min · "+m.ritmo_velocidad+" · FC "+m.fc_media+"/"+m.fc_max+" · "+m.calorias+" kcal · +"+m.desnivel_m+" m · "+m.potencia_w+" W · cad "+m.cadencia+'</div>'
-+(pd?'<div class="text-xs" style="color:#06b6d4">Planificado '+(pl||"N/D")+" min · Realizado "+re+" min"+(typeof re==="number"&&pl?" ("+(re>=pl?"+":"")+Math.round(re-pl)+")":"")+'</div>':'')+'</div>'}
++anaHtml(null,String(a.activityId||""))+(pd?'<div class="text-xs" style="color:#06b6d4">Planificado '+(pl||"N/D")+" min · Realizado "+re+" min"+(typeof re==="number"&&pl?" ("+(re>=pl?"+":"")+Math.round(re-pl)+")":"")+'</div>':'')+'</div>'}
 el.innerHTML=h;
-$("gsOpen").onclick=openGarmin;
 $("gsConn").onclick=gotoGarmin;
+el.onclick=async e=>{const b=e.target.closest("[data-act=analyze]");if(b)await analyzeAct(b.dataset.aid,b.dataset.force==="1")};
 $("gsChk").onclick=()=>checkActs(false)}
 async function checkActs(auto){
 if(gs.busy)return;gs.busy=true;if(!auto)gs.msg="";renderSyncCard();
@@ -988,7 +990,7 @@ await warm();
 const j=await api("/api/workouts/sync",{method:"POST",body:JSON.stringify({week:w,day:d,sport:pick("sport"),tz:TZ})});
 if(j.status==="no_soportado"){setStatus(j.warning,true);alert(j.warning)}
 else{wst[k]={status:j.status,workoutId:j.workoutId,date:j.date,updated_at:Date.now()/1000,name:(plan&&plan.weeks[w]&&plan.weeks[w].days[d]&&plan.weeks[w].days[d].session)||"Sesión"};
-setStatus(j.already?"Esa sesión ya estaba enviada.":"Enviando en segundo plano a Garmin...");pollW()}
+setStatus(j.already?"Esa sesión ya estaba enviada.":"Enviando en segundo plano a Garmin...");pollW();if(!j.already)silentWake()}
 }catch(e){
 if(e.kind==="needs_login"&&!retry){btn.textContent=old;btn.disabled=false;gotoGarmin();return}
 await loadWorkouts();setStatus(e.message,true);alert(e.message)}

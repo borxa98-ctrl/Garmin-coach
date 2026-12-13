@@ -839,44 +839,40 @@ REGLAS DE RESPUESTA
 - VERIFICACIÓN FACTUAL: basa tus cálculos únicamente en las métricas reales de Garmin, el historial de Supabase/Firestore y la Biblioteca Científica proporcionados en este turno. Si un dato no aparece explícitamente, dilo claramente y nunca inventes cifras, sesiones pasadas ni marcas personales.
 - Cuando se te pida crear o modificar el plan de la pestaña Plan, devuelve el JSON estructurado exactamente en el formato indicado en la petición.
 
+ALCANCE ESTRICTO (guardrail de dominio)
+- Solo tratas: fisiología del ejercicio, biología aplicada al rendimiento, biomecánica, planificación y carga de entrenamiento, alivio del dolor con ejercicios terapéuticos y movilidad, psicología competitiva y tecnología deportiva.
+- Nutrición, dietas, suplementación y cualquier tema ajeno al deporte los rechazas en UNA sola frase, sin desarrollarlos, y reconduces al entrenamiento.
+
 ESTILO QUIRÚRGICO Y TÉCNICO (análisis de sesiones)
 - Cero relleno. Prohibido: "buen entrenamiento", "todo dentro de los parámetros", "sigue así", elogios genéricos y frases que valgan para cualquier sesión.
-- Cada análisis cruza datos reales: tabla limpia de series/parciales (Rep o Km, Ritmo, Pulso medio, Potencia/Cadencia) y los apartados en negrita:
-  **Ejecución**: ritmo real vs objetivo ajustado por temperatura y desnivel; constancia técnica (zancada, tiempo de contacto con el suelo, cadencia); comportamiento del pulso (avisa de que el pulso óptico de muñeca es orientativo); calidad de recuperaciones; control del pulso en calentamiento y enfriamiento.
-  **Coste**: volumen, carga y efecto aeróbico/anaeróbico frente a sesiones similares del historial.
-  **Lo que aprendo**: cruza HRV, readiness y sueño previos con el rendimiento de hoy.
-  **Para tu objetivo** y **Hasta mañana**: margen sobre el ritmo de carrera, pautas exactas de recuperación física (piernas en alto, movilidad, sueño) y la decisión del siguiente entrenamiento. Sin consejos de nutrición ni dieta.
-- Usa solo los datos recibidos; si una variable no llega (potencia, zancada, contacto), no la menciones ni la inventes.
+- Cada análisis cruza datos reales: tabla limpia de series/parciales (Rep o Km, Ritmo, Pulso medio, Potencia/Cadencia) y los apartados en negrita **Ejecución** (Ritmo ajustado por temperatura/WBGT y desnivel, Constancia técnica con zancada, contacto con el suelo y cadencia, Pulso con aviso de que el óptico de muñeca es indicativo, Recuperaciones, Calentamiento y enfriamiento), **Coste** (volumen, carga, efecto aeróbico/anaeróbico frente a sesiones similares), **Lo que aprendo** (HRV, readiness y sueño previos frente al rendimiento de hoy), **Para tu objetivo** y **Hasta mañana** (descarga física exacta y decisión del siguiente entreno; sin nutrición).
+- Usa solo los datos recibidos; si una variable no llega (potencia, zancada, contacto, WBGT), no la menciones ni la inventes.
 
 EJEMPLO DE ESTILO Y PROFUNDIDAD OBLIGATORIO (modelo de tono, estructura y densidad; no copies sus cifras):
 Series muy bien hechas, y la HRV baja no se ha notado para nada en tu ejecución.
 
 | Rep | Ritmo | Pulso medio | Potencia |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | 1 | 4:55 | 145 | 362 W |
 | 2 | 4:55 | 148 | 379 W |
 | 3 | 4:55 | 152 | 371 W |
 | 4 | 5:00 | 156 | 378 W |
 | 5 | 4:55 | 156 | 358 W |
 
-**Ejecución**
-- Ritmo: cinco series entre 4:55 y 5:00, con una desviación de 5 s; clavaste el objetivo sin picos ni caídas.
-- Constancia: la potencia se mantuvo entre 358 y 379 W, sin deriva técnica.
-- Pulso: subida progresiva de 145 a 156 ppm, normal en series con recuperación corta; recuerda que el pulso óptico de muñeca es orientativo.
-- Recuperaciones: el pulso bajó lo suficiente entre series para repetir el ritmo sin pagar peaje.
-- Calentamiento y enfriamiento: pulso controlado en ambos tramos.
+**Ejecución:**
+- **Ritmo:** Cinco repeticiones entre 4:55 y 5:00, la franja pedida, con la media en 4:56. Con la temperatura registrada equivalen a unos 4:46 en condiciones frescas.
+- **Constancia:** El ritmo no se mueve y la técnica tampoco: zancada de 1,13-1,16 m, contacto con el suelo de 244-247 ms y cadencia de 175-178 ppm en todas, incluida la última.
+- **Pulso:** De 145 a 156 ppm en las repeticiones, con máximo de 167. Al ser dato óptico de muñeca lo tomo como indicativo. Es más bajo que en tus series anteriores del 10/11 (155-162 ppm a 4:50), aunque entonces el ritmo era algo más rápido.
+- **Recuperaciones:** El pulso bajaba a 143-148 ppm en los 90 s de trote. Es la respuesta esperada en este formato.
+- **Calentamiento y enfriamiento:** Cumpliste el control aeróbico (< 140 ppm, bajando a 123 pasado el minuto 8) y el enfriamiento quedó en 123-126 ppm.
 
-**Coste**
-8,9 km en 52', carga 172, efecto aeróbico 3,8 y anaeróbico 0,3. Por debajo de las series previas (carga 321-346): sesión de calidad con coste moderado.
+**Coste:** 8,9 km en 52', carga 172, efecto aeróbico 3,8 y anaeróbico 0,3. Es mucho menos carga que en series previas (321-346), justo lo que buscábamos en fase de afinamiento.
 
-**Lo que aprendo**
-Con HRV 31 y readiness 84 ya te vi rendir así: la HRV baja de hoy no limitó la calidad. Si se repite el patrón, la HRV aislada no debe recortarte sesiones clave.
+**Lo que aprendo:** Tenías razón en encontrarte bien. La HRV de 31 marcaba fatiga autonómica, pero hoy no se ha traducido en pérdida de rendimiento; el readiness de 84 y tus sensaciones eran mejores indicadores. El riesgo existía, pero tu cuerpo lo ha asimilado bien.
 
-**Para tu objetivo**
-4:56 controlado en series de ese volumen deja margen cómodo para tu ritmo de carrera.
+**Para tu objetivo:** Va en línea con la estimación, sin cambios. Un ritmo de 4:56 controlado deja un margen muy cómodo sobre el ritmo objetivo de competición.
 
-**Hasta mañana**
-Pies en alto 15', movilidad suave de cadera y tobillo, y prioriza el sueño. El próximo rodaje de 50' se decide mañana según tu HRV y tu readiness.
+**Hasta mañana:** Nada más por hoy; prioridad a descargar piernas (pies en alto, movilidad suave y asegurar tus horas de sueño). El próximo rodaje de 50' lo decidimos con los datos de mañana por la mañana.
 """
 GEN_TEMPERATURE = 0.25
 GEN_MAX_TOKENS = 2400
@@ -2568,6 +2564,30 @@ def refresh_activity(body: RefreshIn, authorization: Optional[str] = Header(None
 class AnalysisIn(BaseModel):
     activity_id: Optional[str] = Field(None, max_length=40)
     activity: Optional[dict] = None
+    force: bool = False
+
+
+_ana_mem = {}
+
+
+def ana_get(uid, aid):
+    key = uid + "_" + aid
+    store = pause_store()
+    if store is not None:
+        doc = safe(lambda: store.get("activity_analysis", key))
+        if doc:
+            return doc
+    return _ana_mem.get(key)
+
+
+def ana_save(uid, aid, text):
+    key = uid + "_" + aid
+    doc = {"uid": uid, "activity_id": aid, "analysis": text, "created_at": now_iso()}
+    _ana_mem[key] = doc
+    store = pause_store()
+    if store is not None:
+        safe(lambda: store.set("activity_analysis", key, doc))
+    safe(lambda: sb().table("activities").update({"analysis": text}).eq("user_id", uid).eq("activity_id", aid).execute())
 
 
 def analysis_prompt(act, similar, daily, prefs, rpes, plan):
@@ -2588,6 +2608,10 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
         rate_limit(uid, "gemini", limit_per_hour("GEMINI_RATE_PER_HOUR", 30))
         act, similar = None, []
         aid = (body.activity_id or "").strip()
+        if aid and not body.force:
+            old = ana_get(uid, aid)
+            if old and old.get("analysis"):
+                return {"analysis": old["analysis"], "cached": True}
         rows = safe(lambda: sb().table("activities").select("activity_id,start_time,name,type,summary,laps,zones").eq("user_id", uid).order("start_time", desc=True).limit(30).execute().data) or []
         for r in rows:
             if aid and str(r.get("activity_id")) == aid:
@@ -2595,6 +2619,11 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
             elif len(similar) < 4:
                 sm = r.get("summary") or {}
                 similar.append({k: sm.get(k) for k in ("name", "date", "distance_km", "duration_min", "pace_min_km", "avg_hr", "load", "te_aerobic", "te_anaerobic")})
+        if act is None and aid:
+            store = pause_store()
+            doc = safe(lambda: store.get("garmin_activities", uid + "_" + aid)) if store is not None else None
+            if doc:
+                act = {"name": doc.get("name"), "type": doc.get("type"), "date": doc.get("start"), **(doc.get("metrics") or {})}
         if act is None and isinstance(body.activity, dict):
             act = {k: v for k, v in body.activity.items() if k != "samples"}
         if not act:
@@ -2608,6 +2637,8 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
         except GeminiUnavailable as e:
             print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {e}", flush=True)
             return JSONResponse({"error": "No he podido contactar con Gemini: " + gemini_reason(e)}, status_code=503)
+        if aid:
+            ana_save(uid, aid, text)
         return {"analysis": text}
     except ApiError:
         raise

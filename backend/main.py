@@ -830,6 +830,12 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             "fc_media": num(a.get("averageHR")), "fc_max": num(a.get("maxHR")),
             "calorias": num(a.get("calories")), "desnivel_m": num(a.get("elevationGain")),
             "potencia_w": num(a.get("avgPower")), "cadencia": num(cad),
+            "carga_entrenamiento": num(a.get("activityTrainingLoad")),
+            "efecto_aerobico": num(a.get("aerobicTrainingEffect"), 1), "efecto_anaerobico": num(a.get("anaerobicTrainingEffect"), 1),
+            "zancada_m": num(a.get("avgStrideLength") / 100 if isinstance(a.get("avgStrideLength"), (int, float)) and a.get("avgStrideLength") > 10 else a.get("avgStrideLength"), 2),
+            "contacto_suelo_ms": num(a.get("avgGroundContactTime")),
+            "temperatura_c": num(a.get("averageTemperature") if a.get("averageTemperature") is not None else a.get("avgTemperature"), 1),
+            "temperatura_max_c": num(a.get("maxTemperature"), 1),
         }
 
     def recent_acts(uid):
