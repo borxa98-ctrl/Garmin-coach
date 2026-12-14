@@ -20,13 +20,85 @@ import requests
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import FastAPI, Header
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from supabase import create_client
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL = "gemini-2.5-flash"
 
 app = FastAPI()
+
+ORIGIN = "https://garmin-coach-omoo.onrender.com"
+EXTRA_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+from fastapi.middleware.cors import CORSMiddleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[ORIGIN, "http://localhost", "http://localhost:8000", "http://127.0.0.1"] + EXTRA_ORIGINS,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
+    allow_credentials=False,
+    max_age=600,
+)
+
+CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "img-src 'self' data: blob:; "
+    "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.workers.dev https://cdn.jsdelivr.net https://cdn.tailwindcss.com; "
+    "frame-src garminconnect:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+)
+SEC_HEADERS = {
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Content-Security-Policy": CSP,
+    "Permissions-Policy": "geolocation=(self), camera=(), microphone=()",
+}
+PUBLIC_API = {"/api/config", "/api/health", "/api/cron-sync"}
+AUTH_PATHS = {"/api/auth/login", "/api/auth/mfa", "/api/auth/import-token"}
+_ip_hits = {}
+
+
+def client_ip(request):
+    fwd = request.headers.get("x-forwarded-for", "")
+    return (fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "?")) or "?"
+
+
+def ip_limited(ip, bucket, limit, window):
+    now = time.time()
+    q = _ip_hits.setdefault((ip, bucket), deque())
+    while q and q[0] < now - window:
+        q.popleft()
+    if len(q) >= limit:
+        return True
+    q.append(now)
+    if len(_ip_hits) > 5000:
+        for k in [k for k, v in _ip_hits.items() if not v or v[-1] < now - 3600]:
+            _ip_hits.pop(k, None)
+    return False
+
+
+@app.middleware("http")
+async def security_layer(request, call_next):
+    path = request.url.path
+    blocked = None
+    if path.startswith("/api/") and request.method != "OPTIONS":
+        ip = client_ip(request)
+        if path not in PUBLIC_API:
+            want = os.environ.get("API_SECRET_KEY") or os.environ.get("APP_API_KEY") or ""
+            if want and not secrets.compare_digest(want.encode(), (request.headers.get("x-api-key") or "").encode()):
+                blocked = JSONResponse({"error": "Enlace de acceso inválido o caducado."}, status_code=401)
+        if blocked is None and path in AUTH_PATHS and ip_limited(ip, path, 5, 3600):
+            blocked = JSONResponse({"error": "Demasiados intentos de vinculación. Inténtalo de nuevo en una hora."}, status_code=429)
+        if blocked is None and ip_limited(ip, "general", 120, 60):
+            blocked = JSONResponse({"error": "Demasiadas peticiones. Espera un minuto."}, status_code=429, headers={"Retry-After": "60"})
+    response = blocked if blocked is not None else await call_next(request)
+    for k, v in SEC_HEADERS.items():
+        response.headers[k] = v
+    return response
 
 
 class ApiError(Exception):
@@ -183,7 +255,7 @@ class SyncIn(BaseModel):
 
 
 class FeedbackIn(BaseModel):
-    id: str
+    id: str = Field(..., max_length=64)
     feedback: Literal["Fácil", "Normal", "Duro"]
 
 
@@ -514,10 +586,6 @@ def get_activities(key, g=None):
             "avg_hr": round(hr) if isinstance(hr, (int, float)) else None,
         })
     return result
-
-
-def env_gemini_key():
-    return (os.environ.get("GEMINI_API_KEY") or os.environ.get("DEFAULT_GEMINI_KEY") or "").strip()
 
 
 def get_gemini_key(profile):
@@ -1218,43 +1286,78 @@ def gemini_reason(e):
     return "servicio de Gemini no disponible (" + str(e)[:120] + ")."
 
 
+def gemini_fail_text(e):
+    tried = getattr(e, "tried", None) or []
+    return gemini_reason(e) + (" Claves probadas: " + ", ".join(tried) + "." if tried else "")
+
+
+_gk = threading.local()
+
+
+def clean_key(k):
+    return (k or "").strip().strip("\"'").strip()
+
+
+def env_gemini_key():
+    return clean_key(os.environ.get("GEMINI_API_KEY") or os.environ.get("DEFAULT_GEMINI_KEY") or "")
+
+
 def gemini_keys(user_key):
     seen, keys = set(), []
-    for k in (user_key, os.environ.get("GEMINI_API_KEY"), os.environ.get("DEFAULT_GEMINI_KEY")):
-        k = (k or "").strip()
+    for label, k in (("propia", user_key), ("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY")), ("DEFAULT_GEMINI_KEY", os.environ.get("DEFAULT_GEMINI_KEY"))):
+        k = clean_key(k)
         if k and k not in seen:
             seen.add(k)
-            keys.append(k)
+            keys.append((label, k))
     return keys
+
+
+def is_key_error(e):
+    t = str(e).lower()
+    return any(x in t for x in ("api_key_invalid", "api key not valid", "api key expired", "permission_denied", "unauthenticated", "invalid_argument", "401", "403", "400"))
 
 
 def call_gemini_resilient(prompt, user_key=None, json_mode=False, knowledge="", system=None, max_tokens=None, temperature=None):
     from google import genai
 
     config = gen_config(json_mode, knowledge, system, max_tokens, temperature)
-    last = None
-    for key in gemini_keys(user_key):
+    _gk.user_invalid = False
+    last, tried = None, []
+    for label, key in gemini_keys(user_key):
+        tried.append(label)
         try:
             response = call_gemini_with_fallback(key, prompt, config)
         except Exception as first:
             last = first
+            if label == "propia" and is_key_error(first):
+                _gk.user_invalid = True
             text = str(first).lower()
-            if any(k in text for k in TEMP_CODES):
+            if any(k in text for k in TEMP_CODES) and not is_key_error(first):
                 try:
                     time.sleep(2)
                     response = genai.Client(api_key=key).models.generate_content(model=LAST_RESORT_MODEL, contents=prompt, config=config)
                 except Exception as second:
                     last = second
-                    print(f"[GEMINI_CHAT_ERROR] {type(second).__name__}: {second}", flush=True)
+                    print(f"[GEMINI_CHAT_ERROR] clave={label} {type(second).__name__}: {second}", flush=True)
                     continue
             else:
-                print(f"[GEMINI_CHAT_ERROR] {type(first).__name__}: {first}", flush=True)
+                print(f"[GEMINI_CHAT_ERROR] clave={label} {type(first).__name__}: {first}", flush=True)
                 continue
         out = (getattr(response, "text", None) or "").strip()
         if out:
             return out
         last = Exception("respuesta vacía")
-    raise GeminiUnavailable(str(last) if last else "Sin claves de Gemini configuradas")
+    err = GeminiUnavailable(str(last) if last else "Sin claves de Gemini configuradas")
+    err.tried = tried
+    raise err
+
+
+def drop_bad_user_key(uid):
+    if getattr(_gk, "user_invalid", False):
+        _gk.user_invalid = False
+        safe(lambda: sb().table("user_profiles").update({"gemini_key_enc": None}).eq("user_id", uid).execute())
+        return True
+    return False
 
 
 def generate_workout(gemini_key, prompt, json_mode=False, knowledge=""):
@@ -1864,8 +1967,10 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
             text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or [], summary), json_mode=True, knowledge=safe(lambda: knowledge_block(uid)) or "")
         except GeminiUnavailable as e:
             print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {e}", flush=True)
-            return {"reply": "No he podido contactar con Gemini: " + gemini_reason(e) + " Reintenta en unos segundos.", "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "ai_error": str(e)[:300]}
+            return {"reply": "No he podido contactar con Gemini: " + gemini_fail_text(e) + " Reintenta en unos segundos.", "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "ai_error": str(e)[:300]}
+        key_reset = drop_bad_user_key(uid)
         result = parse_chat_json(text)
+        result["key_reset"] = key_reset
         if result["updated_workout"] and record:
             sb().table("workout_history").update({"workout_md": result["updated_workout"]}).eq("id", record["id"]).eq("user_id", uid).execute()
         else:
@@ -2566,6 +2671,13 @@ class AnalysisIn(BaseModel):
     activity: Optional[dict] = None
     force: bool = False
 
+    @field_validator("activity")
+    @classmethod
+    def limit_activity(cls, v):
+        if v is not None and len(json.dumps(v, default=str)) > 30000:
+            raise ValueError("Datos de actividad demasiado grandes.")
+        return v
+
 
 _ana_mem = {}
 
@@ -2636,10 +2748,11 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
             text = call_gemini_resilient(analysis_prompt(act, similar, daily, prefs, safe(lambda: rpe_list(uid)) or [], safe(lambda: (load_plan(uid) or {}).get("plan"))), gemini_key, False, safe(lambda: knowledge_block(uid)) or "", None, 2400, 0.25)
         except GeminiUnavailable as e:
             print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {e}", flush=True)
-            return JSONResponse({"error": "No he podido contactar con Gemini: " + gemini_reason(e)}, status_code=503)
+            bad = drop_bad_user_key(uid)
+            return JSONResponse({"error": "No he podido contactar con Gemini: " + gemini_fail_text(e), "key_invalid": bad or is_key_error(e)}, status_code=503)
         if aid:
             ana_save(uid, aid, text)
-        return {"analysis": text}
+        return {"analysis": text, "key_reset": drop_bad_user_key(uid)}
     except ApiError:
         raise
     except Exception as e:

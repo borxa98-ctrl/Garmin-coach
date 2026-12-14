@@ -52,6 +52,7 @@ body.srv-wait .btn:not(#liveOv .btn){opacity:.45;pointer-events:none}
 .ring{transform:rotate(-90deg);transform-origin:50% 50%;transition:stroke-dashoffset .9s cubic-bezier(.2,.7,.2,1)}
 .glow{filter:none}
 .spin{animation:sp 1s linear infinite}
+body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 @keyframes sp{to{transform:rotate(360deg)}}
 .eye{position:absolute;right:.35rem;top:50%;transform:translateY(-50%);padding:.55rem;color:var(--dim)}
 .eye:hover{color:#fff}
@@ -316,6 +317,10 @@ body.srv-wait .btn:not(#liveOv .btn){opacity:.45;pointer-events:none}
 </div>
 </div>
 <script>
+(function(){const _si=window.setInterval.bind(window),_ci=window.clearInterval.bind(window),reg=new Map();let n=0;
+window.setInterval=function(fn,ms){const id=++n,rec={fn,ms,h:null};reg.set(id,rec);if(!document.hidden)rec.h=_si(fn,ms);return id};
+window.clearInterval=function(id){const r=reg.get(id);if(r){if(r.h!=null)_ci(r.h);reg.delete(id)}};
+document.addEventListener("visibilitychange",()=>{document.body.classList.toggle("bg",document.hidden);reg.forEach(r=>{if(document.hidden){if(r.h!=null){_ci(r.h);r.h=null}}else if(r.h==null){r.h=_si(r.fn,r.ms);try{r.fn()}catch(e){}}})})})();
 const $=id=>document.getElementById(id);
 const TABS=["hoy","met","plan","chat","set"];
 let plan=null,planAt=null;
@@ -401,7 +406,7 @@ else if(perf.alert)h+='<p class="text-xs mt-2" style="color:#34d399">'+esc(perf.
 if(ac!=null)h+='<div class="flex items-center gap-3 mt-3 pt-3" style="border-top:1px solid #262932">'+ringSvg(Math.min(100,ac/2*100),acCol,ac.toFixed(2))+'<div><p class="lbl">Carga aguda / tu media (ACWR · umbral '+thr.toFixed(2)+')</p><p class="text-base font-semibold" style="color:'+acCol+'">'+esc(perf.acwr_label)+'</p><p class="text-xs" style="color:var(--dim)">Esta semana '+perf.weeks[3].min+' min · media 4 sem '+perf.chronic_min+' min'+(perf.partial?" · datos parciales":"")+'</p></div></div>';
 card.innerHTML=h;card.classList.remove("hidden");
 const n=$("perfNote");if(n)n.textContent=ac!=null?"ACWR "+ac.toFixed(2)+" · "+perf.acwr_label+(perf.partial?" (datos parciales)":""):"Sin actividades suficientes todavía.";
-const cv=$("perfChart");if(cv&&window.Chart){if(perfCh){perfCh.destroy();perfCh=null}
+const cv=$("perfChart");if(cv&&window.Chart){const sig=JSON.stringify(perf.weeks||[]);if(perfCh&&perfSig===sig&&perfCh.canvas===cv)return;perfSig=sig;if(perfCh){perfCh.destroy();perfCh=null}
 const w=perf.weeks||[];perfCh=new Chart(cv,{data:{labels:["Hace 3 sem","Hace 2 sem","Hace 1 sem","Esta semana"],datasets:[{type:"bar",label:"Minutos",data:w.map(x=>x.min),backgroundColor:"rgba(0,153,255,.55)",borderRadius:6,yAxisID:"y"},{type:"line",label:"Media crónica",data:w.map(()=>perf.chronic_min),borderColor:"#f59e0b",borderDash:[5,4],pointRadius:0,yAxisID:"y"},{type:"line",label:"km",data:w.map(x=>x.km),borderColor:"#34d399",backgroundColor:"#34d399",yAxisID:"y1"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#94a3b8",boxWidth:10}}},scales:{x:{ticks:{color:"#94a3b8"},grid:{display:false}},y:{ticks:{color:"#94a3b8"},grid:{color:"#1e222b"}},y1:{position:"right",ticks:{color:"#34d399"},grid:{display:false}}}}})}}
 let kdocs=[];
 function renderKnow(){const b=$("kList");if(!b)return;
@@ -449,6 +454,7 @@ catch(e){break}}}
 finally{qBusy=false}}
 window.addEventListener("online",()=>flushQueue());
 setInterval(()=>flushQueue(),60000);
+let perfSig="";
 const DEFAULT_KEY="et7-cdKjeCwTE5zX_vPGNnWK7FZfwZpY";
 const appKey=()=>{try{return localStorage.getItem("api_key")||localStorage.getItem("gc_appkey")||DEFAULT_KEY}catch(e){return DEFAULT_KEY}};
 let wakeN=0;
@@ -458,6 +464,7 @@ let shown=false;const wt=setTimeout(()=>{shown=true;wakeN++;$("wakeBar").classLi
 try{var r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{}),...(opts.headers||{})}});
 }finally{clearTimeout(wt);if(shown){wakeN--;if(wakeN<=0){wakeN=0;$("wakeBar").classList.add("hidden")}}}
 let j={};try{j=await r.json()}catch(e){}
+if(j.key_invalid||j.key_reset){try{Object.keys(localStorage).filter(k=>/gemini|gem_key|gk_/i.test(k)).forEach(k=>localStorage.removeItem(k))}catch(e){}}
 if(!r.ok||j.error){const er=new Error(j.error||j.detail||("Error "+r.status));er.kind=j.kind;er.status=r.status;{const u=j.retry_at||j.blocked_until;if(u)showPause(u)}er.retry_at=j.retry_at||j.blocked_until;throw er}
 return j}
 const EYE_ON='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -733,12 +740,13 @@ if(dt<=0||d<4||d/dt>20)return;
 lv.dist+=d/1000;lv.recent=(lv.recent||[]).concat([[t,lv.dist]]).filter(x=>x[0]>t-60000)}
 lv.last=[c.latitude,c.longitude,t];
 lv.pts.push([c.latitude,c.longitude,Math.round((t-lv.start)/1000)])}
-let gpsErr="";
+let gpsErr="",lowPower=false,gpsWasOn=false;
+try{if(navigator.getBattery)navigator.getBattery().then(b=>{const u=()=>{lowPower=!b.charging&&b.level<0.25};u();b.addEventListener("levelchange",u);b.addEventListener("chargingchange",u)}).catch(()=>{})}catch(e){}
 function gpsStart(){
 gpsErr="";
 if(!navigator.geolocation){lv.gps=false;const e=$("lvGpsS");if(e)e.textContent="Este dispositivo no admite GPS";return}
 if(watchId!=null)return;
-watchId=navigator.geolocation.watchPosition(onPos,err=>{gpsErr="GPS no disponible: "+(err.code===1?"permiso denegado en el navegador":err.message)},{enableHighAccuracy:true,maximumAge:1000,timeout:20000})}
+watchId=navigator.geolocation.watchPosition(onPos,err=>{gpsErr="GPS no disponible: "+(err.code===1?"permiso denegado en el navegador":err.message)},{enableHighAccuracy:!(lowPower||(lv&&lv.paused)),maximumAge:lowPower?10000:1000,timeout:20000})}
 function gpsStop(){if(watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null}}
 function bankBlock(){lv.bacc[lv.bi]+=Math.round((Date.now()-lv.bstart)/1000);lv.bstart=Date.now()}
 async function finishLive(){
@@ -906,7 +914,7 @@ h+='<div class="grid grid-cols-2 gap-2 mt-3"><button id="gsConn" class="btn btn-
 if(gs.msg)h+='<p class="text-xs mt-2" style="color:var(--dim)">'+esc(gs.msg)+'</p>';
 for(const a of gs.recent.slice(0,4)){const m=a.metrics||{},pd=planForDate(a.date),pl=pd&&pd.duration_min,re=m.duracion_min;
 h+='<div class="mt-2 pt-2" style="border-top:1px solid #262932"><div class="text-sm font-semibold break-words">'+esc(a.name)+' <span class="sec">'+esc(a.date||"")+'</span></div>'
-+'<div class="sec">'+m.distancia_km+" km · "+re+" min · "+m.ritmo_velocidad+" · FC "+m.fc_media+"/"+m.fc_max+" · "+m.calorias+" kcal · +"+m.desnivel_m+" m · "+m.potencia_w+" W · cad "+m.cadencia+'</div>'
++'<div class="sec">'+esc(m.distancia_km)+" km · "+esc(re)+" min · "+esc(m.ritmo_velocidad)+" · FC "+esc(m.fc_media)+"/"+esc(m.fc_max)+" · "+esc(m.calorias)+" kcal · +"+esc(m.desnivel_m)+" m · "+esc(m.potencia_w)+" W · cad "+esc(m.cadencia)+'</div>'
 +anaHtml(null,String(a.activityId||""))+(pd?'<div class="text-xs" style="color:#06b6d4">Planificado '+(pl||"N/D")+" min · Realizado "+re+" min"+(typeof re==="number"&&pl?" ("+(re>=pl?"+":"")+Math.round(re-pl)+")":"")+'</div>':'')+'</div>'}
 el.innerHTML=h;
 $("gsConn").onclick=gotoGarmin;
@@ -999,7 +1007,7 @@ async function downloadFit(k,btn){
 const [w,d]=k.split("-").map(Number),old=btn.textContent;
 btn.disabled=true;btn.textContent="Generando...";
 try{
-const r=await fetch("/api/session/fit?week="+w+"&day="+d+"&sport="+encodeURIComponent(pick("sport")),{headers:session?{Authorization:"Bearer "+session.access_token}:{}});
+const r=await fetch("/api/session/fit?week="+w+"&day="+d+"&sport="+encodeURIComponent(pick("sport")),{headers:Object.assign(session?{Authorization:"Bearer "+session.access_token}:{},appKey()?{"X-API-Key":appKey()}:{})});
 if(!r.ok){let j={};try{j=await r.json()}catch(e){}throw new Error(j.error||j.detail||("Error "+r.status))}
 const b=await r.blob(),cd=r.headers.get("Content-Disposition")||"",m=/filename="([^"]+)"/.exec(cd),a=document.createElement("a");
 a.href=URL.createObjectURL(b);a.download=m?m[1]:"entreno.fit";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
@@ -1287,7 +1295,9 @@ if(!lastSync){e.style.color="#cbd5e1";e.textContent="Conectando...";return}
 const mins=Math.max(0,Math.floor((Date.now()-lastSync)/60000));
 e.style.color="#34d399";e.textContent="● En vivo · Actualizado hace "+(mins<1?"menos de 1":mins)+" min"}
 setInterval(renderLive,1000);
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")autoSync(false)});
+document.addEventListener("visibilitychange",()=>{
+if(document.hidden){if(watchId!=null&&lv&&lv.gps){gpsWasOn=true;gpsStop()}}
+else{if(gpsWasOn&&lv&&lv.gps){gpsWasOn=false;gpsStart()}autoSync(false)}});
 let gmode=1;
 function setMode(n){gmode=n;
 $("pane1").classList.toggle("hidden",n!==1);$("pane2").classList.toggle("hidden",n!==2);
