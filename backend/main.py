@@ -482,7 +482,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 info["firestore"] = True
             except Exception as e:
                 info["firestore"] = False
-                info["firestore_error"] = str(e)[:160]
+                print("[HEALTH_ERROR] " + type(e).__name__, flush=True)
         return info
 
     @router.get("/api/auth/status")

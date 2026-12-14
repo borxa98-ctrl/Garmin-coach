@@ -330,7 +330,7 @@ let connected=false,gcConn=false;
 let daily=[],live=null,lastSync=0,syncing=false,timer=null;
 const tried=new Set();
 let sb=null,session=null,cur=null,chart=null,history=[],chat=[],busy=false,prefs=null,updated=false;
-const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 const inl=s=>esc(s).replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/`(.+?)`/g,"<code>$1</code>");
 function md(t){
 const out=[],stack=[];
@@ -361,20 +361,21 @@ i--;
 parts.push('<div class="overflow-x-auto rounded-xl border border-white/10 my-2"><table class="w-full text-xs text-center"><thead style="color:var(--dim)"><tr>'+head.map(h=>'<th class="p-1.5">'+inl(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr class="border-t border-white/10">'+r.map(c=>'<td class="p-1.5">'+inl(c)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>')}
 else buf.push(lines[i])}
 flush();return parts.join("")}
-const anaTxt={},anaBusy={};
+const anaTxt={},anaBusy={},anaErr={};
 function anaHtml(a,idOverride){
 const id=idOverride||(a&&a.activity_id);if(!id)return"";
 let s='<button class="btn btn-grad text-sm" data-act="analyze" data-force="'+(anaTxt[id]?1:0)+'" data-aid="'+esc(id)+'"'+(anaBusy[id]?" disabled":"")+'>'+(anaBusy[id]?"Analizando datos...":(anaTxt[id]?"Repetir análisis":"Análisis Técnico del Coach IA"))+'</button>';
+if(anaErr[id])s+='<div class="bubble-a p-3.5 text-sm">No he podido generar el análisis: '+esc(anaErr[id])+'</div>';
 if(anaTxt[id])s+='<div class="bubble-a p-3.5 text-sm md">'+mdx(anaTxt[id])+'</div>';
 return s}
 async function analyzeAct(aid,force){
 if(!aid||anaBusy[aid])return;
-anaBusy[aid]=1;renderPlan();renderActs();renderSyncCard();
+anaBusy[aid]=1;delete anaErr[aid];renderPlan();renderActs();renderSyncCard();
 const a=acts[aid],body={activity_id:aid,force:!!force};
 if(a)body.activity=Object.assign({},a.summary||{},{laps:a.laps||undefined,zones_min:a.zones||undefined,name:a.name,type:a.type,date:a.start_time});
 else{const g=gs.recent.find(x=>String(x.activityId)===String(aid));if(g)body.activity=Object.assign({},g.metrics||{},{name:g.name,type:g.type,date:g.start})}
 try{const j=await api("/api/activity/analysis",{method:"POST",body:JSON.stringify(body)});anaTxt[aid]=j.analysis||"Sin respuesta."}
-catch(e){anaTxt[aid]="**Error:** "+e.message}
+catch(e){anaErr[aid]=String(e.message||"error").slice(0,200)}
 delete anaBusy[aid];renderPlan();renderActs();renderSyncCard()}
 let pauseT=null,pauseUntil=0,srvReady=false;
 const hmm=t=>new Date(t*1000).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"});
@@ -638,7 +639,7 @@ return '<div class="border-t border-white/10"><div class="prow grid gap-2 py-2.5
 +'<div class="min-w-0"><div class="text-sm font-medium break-words"><span class="inline-block h-2 w-2 rounded-full mr-1.5" style="background:'+c+'"></span>'+esc(d.session||d.type||"")+'</div>'
 +(d.intensity?'<div class="text-xs mt-0.5" style="color:#0099ff">'+esc(d.intensity)+'</div>':'')
 +(d.notes?'<div class="text-xs mt-0.5 break-words" style="color:var(--dim)">'+esc(d.notes)+'</div>':'')+'</div>'
-+'<div class="text-xs font-semibold whitespace-nowrap text-right">'+(log?'<span class="inline-flex items-center justify-center h-5 w-5 rounded-full" style="background:rgba(52,211,153,.2);color:#34d399" title="Completado">&#10003;</span>':(lv&&lv.k===k?'<span style="color:#fbbf24">En curso</span>':(d.duration_min?d.duration_min+" min":"—")))+'</div></div>'
++'<div class="text-xs font-semibold whitespace-nowrap text-right">'+(log?'<span class="inline-flex items-center justify-center h-5 w-5 rounded-full" style="background:rgba(52,211,153,.2);color:#34d399" title="Completado">&#10003;</span>':(lv&&lv.k===k?'<span style="color:#fbbf24">En curso</span>':(d.duration_min?esc(d.duration_min)+" min":"—")))+'</div></div>'
 +(isOpen?detailHtml(i,j,d,log):"")+'</div>'}).join("");
 const op=openWeeks.has(i)||(openKey&&openKey.split("-")[0]==String(i));
 return '<details class="glass px-4 py-3" data-w="'+i+'"'+(op?" open":"")+'><summary class="flex justify-between items-center cursor-pointer"><span class="font-semibold">'+esc(w.label||("Semana "+(i+1)))+'</span><span class="text-xs" style="color:var(--dim)">'+done+"/"+w.days.length+" · "+(total?Math.round(total/60*10)/10+" h":"")+'</span></summary><div class="mt-2">'+rows+'</div></details>'}).join("");
@@ -871,7 +872,7 @@ const run=lv&&lv.k===n.k,off=n.off,frac=off==null?0:1-off/7;
 const big=run?"●":off===0?"HOY":off==null?"--":String(off);
 el.innerHTML='<div class="flex items-center gap-2">'+ico+'<span class="lbl">Próxima sesión</span></div>'
 +'<div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:96px;height:96px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle class="ring" cx="50" cy="50" r="42" fill="none" stroke="#f59e0b" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="'+(263.9*(1-Math.max(0,Math.min(1,frac))))+'"/></svg><span class="big absolute inset-0 flex items-center justify-center '+(big.length>2?"text-[22px]":"text-[34px]")+'">'+big+'</span></div>'
-+'<div class="min-w-0 space-y-1"><div class="text-base font-semibold break-words">'+esc(n.d.session||n.d.type||"Sesión")+'</div><div class="sec">'+(off===0?"Hoy":off===1?"Mañana":off==null?"Pendiente":"En "+off+" días")+(n.d.duration_min?" · "+n.d.duration_min+" min":"")+'</div>'+(n.d.intensity?'<div class="sec" style="color:#f59e0b">'+esc(n.d.intensity)+'</div>':"")
++'<div class="min-w-0 space-y-1"><div class="text-base font-semibold break-words">'+esc(n.d.session||n.d.type||"Sesión")+'</div><div class="sec">'+(off===0?"Hoy":off===1?"Mañana":off==null?"Pendiente":"En "+off+" días")+(n.d.duration_min?" · "+esc(n.d.duration_min)+" min":"")+'</div>'+(n.d.intensity?'<div class="sec" style="color:#f59e0b">'+esc(n.d.intensity)+'</div>':"")
 +'<div class="flex flex-wrap gap-2 mt-1"><button class="btn btn-grad !w-auto !py-2 !px-4 text-sm" data-goal="'+n.k+'">'+(run?"Sesión en curso":"Ver sesión")+'</button><button class="btn btn-ghost !w-auto !py-2 !px-3 text-sm" data-watch="'+n.k+'">'+wLabel(n.k)+'</button></div></div></div>'}
 setInterval(renderGoal,1500);renderGoal();
 document.addEventListener("click",async e=>{const w=e.target.closest("[data-watch]");if(w){await sendWatch(w.dataset.watch,w);return}const g=e.target.closest("[data-goal]");if(g){openKey=g.dataset.goal;show("plan");renderPlan()}});
