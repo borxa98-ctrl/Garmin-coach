@@ -1242,25 +1242,35 @@ def countdown_text(prefs, plan=None):
     return label + ": " + target.isoformat() + " (" + ("faltan " + str(d) + " días, " + str(d // 7) + " semanas" if d >= 0 else "ya pasó hace " + str(-d) + " días") + ")"
 
 
-MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
 FALLBACK_CODES = ("503", "429", "404", "unavailable", "resource_exhausted", "not_found", "overloaded")
+DEAD_MODELS = set()
 
 
 def call_gemini_with_fallback(api_key, contents, config=None):
     from google import genai
 
     gclient = genai.Client(api_key=api_key)
-    last = None
+    if all(m in DEAD_MODELS for m in MODELS):
+        DEAD_MODELS.clear()
+    first, last = None, None
     for model in MODELS:
+        if model in DEAD_MODELS:
+            continue
         try:
             return gclient.models.generate_content(model=model, contents=contents, config=config)
         except Exception as e:
-            last = e
             code = str(getattr(e, "code", "") or getattr(e, "status_code", ""))
             text = (code + " " + str(e)).lower()
-            if not any(k in text for k in FALLBACK_CODES):
+            if is_key_error(e) or not any(k in text for k in FALLBACK_CODES):
                 raise
-    raise last
+            if "404" in code or "not_found" in text:
+                DEAD_MODELS.add(model)
+            else:
+                first = first or e
+            last = e
+            print(f"[GEMINI_MODEL_ERROR] modelo={model} {type(e).__name__}: {str(e)[:200]}", flush=True)
+    raise first or last
 
 
 class GeminiUnavailable(Exception):
@@ -1275,7 +1285,7 @@ def gemini_reason(e):
     t = str(e).lower()
     if "sin claves" in t:
         return "no hay clave de Gemini configurada (añádela en Ajustes o en GEMINI_API_KEY)."
-    if "api key" in t or "api_key" in t or "permission" in t or "403" in t or "401" in t or "invalid" in t:
+    if is_key_error(e):
         return "la clave de Gemini no es válida."
     if "429" in t or "quota" in t or "resource_exhausted" in t:
         return "cuota de Gemini agotada."
@@ -1297,18 +1307,46 @@ _rr_lock = threading.Lock()
 KEY_STRIP = " \t\n\r\"'"
 
 
+AIZA_RE = re.compile(r"AIza[0-9A-Za-z_\-]{35}")
+BAD_KEYS = {}
+BAD_KEY_TTL = 600
+
+
 def clean_key(k):
-    return (k or "").strip(KEY_STRIP)
+    k = (k or "").strip(KEY_STRIP)
+    m = AIZA_RE.search(k)
+    if m:
+        return m.group(0)
+    if "=" in k:
+        k = k.rsplit("=", 1)[1].strip(KEY_STRIP)
+    if k.lower().startswith("bearer "):
+        k = k[7:].strip(KEY_STRIP)
+    return k
+
+
+def mark_bad_key(k):
+    BAD_KEYS[k] = time.time() + BAD_KEY_TTL
+
+
+def key_is_bad(k):
+    exp = BAD_KEYS.get(k)
+    if exp is None:
+        return False
+    if exp < time.time():
+        BAD_KEYS.pop(k, None)
+        return False
+    return True
 
 
 def env_gemini_keys():
     seen, keys = set(), []
     for name in ("GEMINI_API_KEY", "DEFAULT_GEMINI_KEY"):
-        for part in (os.environ.get(name) or "").split(","):
+        for part in re.split(r"[,;\s]+", os.environ.get(name) or ""):
             k = clean_key(part)
             if k and k not in seen:
                 seen.add(k)
                 keys.append(k)
+    keys.sort(key=lambda x: 0 if x.startswith("AIza") else 1)
     return keys
 
 
@@ -1328,12 +1366,13 @@ def gemini_keys(user_key=None):
     uk = clean_key(user_key)
     if uk and "," not in uk and uk not in env and len(uk) >= 20:
         out.insert(0, ("propia", uk))
-    return out
+    good = [(l, k) for l, k in out if not key_is_bad(k)]
+    return good or out
 
 
 def is_key_error(e):
     t = str(e).lower()
-    return any(x in t for x in ("api_key_invalid", "api key not valid", "api key expired", "permission_denied", "unauthenticated", "invalid_argument", "401", "403", "400"))
+    return any(x in t for x in ("api_key_invalid", "api key not valid", "api key expired", "permission_denied", "unauthenticated", "access_token_type_unsupported"))
 
 
 def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_key=None, json_mode=False, knowledge="", max_tokens=None, temperature=None):
@@ -1347,7 +1386,7 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
         if lines:
             text_in = "CONVERSACIÓN PREVIA:\n" + "\n".join(lines) + "\n\n" + user_prompt
     _gk.user_invalid = False
-    last, tried = None, []
+    last, soft, tried = None, None, []
     for label, key in gemini_keys(user_gemini_key):
         tried.append(label)
         try:
@@ -1355,13 +1394,18 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
             out = (getattr(response, "text", None) or "").strip()
             if out:
                 return out
-            last = Exception("respuesta vacía")
+            last = soft = soft or Exception("respuesta vacía")
         except Exception as e:
             last = e
-            if label == "propia" and is_key_error(e):
-                _gk.user_invalid = True
+            if is_key_error(e):
+                mark_bad_key(key)
+                if label == "propia":
+                    _gk.user_invalid = True
+            else:
+                soft = soft or e
             print(f"[GEMINI_CHAT_ERROR] clave={label} {type(e).__name__}: {e}", flush=True)
-    err = GeminiUnavailable(str(last) if last else "Sin claves de Gemini configuradas")
+    pick = soft or last
+    err = GeminiUnavailable(str(pick) if pick else "Sin claves de Gemini configuradas")
     err.tried = tried
     raise err
 
