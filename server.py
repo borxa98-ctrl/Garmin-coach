@@ -1292,24 +1292,45 @@ def gemini_fail_text(e):
 
 
 _gk = threading.local()
+_rr = [0]
+_rr_lock = threading.Lock()
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_MODEL = "llama-3.3-70b-versatile"
+KEY_STRIP = " \t\n\r\"'"
 
 
 def clean_key(k):
-    return (k or "").strip().strip("\"'").strip()
+    return (k or "").strip(KEY_STRIP)
+
+
+def env_gemini_keys():
+    seen, keys = set(), []
+    for name in ("GEMINI_API_KEY", "DEFAULT_GEMINI_KEY"):
+        for part in (os.environ.get(name) or "").split(","):
+            k = clean_key(part)
+            if k and k not in seen:
+                seen.add(k)
+                keys.append(k)
+    return keys
 
 
 def env_gemini_key():
-    return clean_key(os.environ.get("GEMINI_API_KEY") or os.environ.get("DEFAULT_GEMINI_KEY") or "")
+    keys = env_gemini_keys()
+    return keys[0] if keys else ""
 
 
-def gemini_keys(user_key):
-    seen, keys = set(), []
-    for label, k in (("propia", user_key), ("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY")), ("DEFAULT_GEMINI_KEY", os.environ.get("DEFAULT_GEMINI_KEY"))):
-        k = clean_key(k)
-        if k and k not in seen:
-            seen.add(k)
-            keys.append((label, k))
-    return keys
+def gemini_keys(user_key=None):
+    env = env_gemini_keys()
+    if env:
+        with _rr_lock:
+            off = _rr[0] % len(env)
+            _rr[0] += 1
+        env = env[off:] + env[:off]
+    out = [("env#" + str(i + 1), k) for i, k in enumerate(env)]
+    uk = clean_key(user_key)
+    if uk and "," not in uk and uk not in env and len(uk) >= 20:
+        out.insert(0, ("propia", uk))
+    return out
 
 
 def is_key_error(e):
@@ -1317,39 +1338,72 @@ def is_key_error(e):
     return any(x in t for x in ("api_key_invalid", "api key not valid", "api key expired", "permission_denied", "unauthenticated", "invalid_argument", "401", "403", "400"))
 
 
-def call_gemini_resilient(prompt, user_key=None, json_mode=False, knowledge="", system=None, max_tokens=None, temperature=None):
-    from google import genai
+def groq_key():
+    return clean_key((os.environ.get("GROQ_API_KEY") or "").split(",")[0])
 
-    config = gen_config(json_mode, knowledge, system, max_tokens, temperature)
+
+def call_groq(system_text, user_text, json_mode, max_tokens, temperature):
+    import requests
+
+    body = {
+        "model": GROQ_MODEL,
+        "messages": [{"role": "system", "content": system_text}, {"role": "user", "content": user_text}],
+        "temperature": GEN_TEMPERATURE if temperature is None else temperature,
+        "max_tokens": min(max_tokens or GEN_MAX_TOKENS, 8000),
+    }
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
+    r = requests.post(GROQ_URL, headers={"Authorization": "Bearer " + groq_key(), "Content-Type": "application/json"}, json=body, timeout=60)
+    if r.status_code != 200:
+        raise Exception("Groq HTTP " + str(r.status_code) + ": " + r.text[:200])
+    return (r.json()["choices"][0]["message"]["content"] or "").strip()
+
+
+def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_key=None, json_mode=False, knowledge="", max_tokens=None, temperature=None):
+    config = gen_config(json_mode, knowledge, system_prompt, max_tokens, temperature)
+    text_in = user_prompt
+    if history:
+        lines = []
+        for h in history[-8:]:
+            if isinstance(h, dict) and h.get("content"):
+                lines.append(("Usuario: " if h.get("role") == "user" else "Coach: ") + str(h["content"])[:1500])
+        if lines:
+            text_in = "CONVERSACIÓN PREVIA:\n" + "\n".join(lines) + "\n\n" + user_prompt
     _gk.user_invalid = False
     last, tried = None, []
-    for label, key in gemini_keys(user_key):
+    for label, key in gemini_keys(user_gemini_key):
         tried.append(label)
         try:
-            response = call_gemini_with_fallback(key, prompt, config)
-        except Exception as first:
-            last = first
-            if label == "propia" and is_key_error(first):
+            response = call_gemini_with_fallback(key, text_in, config)
+            out = (getattr(response, "text", None) or "").strip()
+            if out:
+                return out
+            last = Exception("respuesta vacía")
+        except Exception as e:
+            last = e
+            if label == "propia" and is_key_error(e):
                 _gk.user_invalid = True
-            text = str(first).lower()
-            if any(k in text for k in TEMP_CODES) and not is_key_error(first):
-                try:
-                    time.sleep(2)
-                    response = genai.Client(api_key=key).models.generate_content(model=LAST_RESORT_MODEL, contents=prompt, config=config)
-                except Exception as second:
-                    last = second
-                    print(f"[GEMINI_CHAT_ERROR] clave={label} {type(second).__name__}: {second}", flush=True)
-                    continue
-            else:
-                print(f"[GEMINI_CHAT_ERROR] clave={label} {type(first).__name__}: {first}", flush=True)
-                continue
-        out = (getattr(response, "text", None) or "").strip()
-        if out:
-            return out
-        last = Exception("respuesta vacía")
+            print(f"[GEMINI_CHAT_ERROR] clave={label} {type(e).__name__}: {e}", flush=True)
+    if groq_key():
+        tried.append("Groq")
+        try:
+            system_text = system_prompt or COACH_SYSTEM
+            if knowledge:
+                system_text += "\n\n" + LIBRARY_HEADER + "\n" + LIBRARY_RULES + "\n\n" + knowledge
+            out = call_groq(system_text, text_in, json_mode, max_tokens, temperature)
+            if out:
+                return out
+            last = Exception("respuesta vacía de Groq")
+        except Exception as e:
+            last = e
+            print(f"[GROQ_ERROR] {type(e).__name__}: {e}", flush=True)
     err = GeminiUnavailable(str(last) if last else "Sin claves de Gemini configuradas")
     err.tried = tried
     raise err
+
+
+def call_gemini_resilient(prompt, user_key=None, json_mode=False, knowledge="", system=None, max_tokens=None, temperature=None):
+    return generate_ai_response(system, prompt, None, user_key, json_mode, knowledge, max_tokens, temperature)
 
 
 def drop_bad_user_key(uid):
@@ -1525,6 +1579,19 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         raise
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.get("/api/ai/health")
+def ai_health(authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        profile = load_profile(uid)
+        own = bool(profile and safe(lambda: dec(profile.get("gemini_key_enc"))))
+        return {"gemini_keys": len(env_gemini_keys()), "own_key": own, "groq": bool(groq_key()), "models": MODELS, "groq_model": GROQ_MODEL}
+    except ApiError:
+        raise
+    except Exception as e:
+        return JSONResponse({"error": str(e)[:200]}, status_code=400)
 
 
 @app.get("/api/settings-status")

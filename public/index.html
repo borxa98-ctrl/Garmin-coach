@@ -243,6 +243,8 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 </div>
 <details id="advDet" class="rounded-xl border border-[#262932] p-3"><summary class="text-sm font-semibold cursor-pointer">Opciones avanzadas</summary>
 <div class="space-y-3 mt-3">
+<button id="btnAiH" type="button" class="btn btn-ghost !text-slate-200 text-sm w-full">Verificar estado de IA</button>
+<p id="aiHMsg" class="text-xs" style="color:var(--dim)"></p>
 <div class="grid grid-cols-2 gap-2"><button id="mode1" type="button" class="btn btn-grad">Clave API (recomendado)</button><button id="mode2" type="button" class="btn btn-ghost !text-slate-300">Token manual</button></div>
 <div id="pane1" class="space-y-3">
 <label class="block lbl">Clave API personal de Garmin Connect
@@ -455,6 +457,12 @@ finally{qBusy=false}}
 window.addEventListener("online",()=>flushQueue());
 setInterval(()=>flushQueue(),60000);
 let perfSig="";
+document.addEventListener("click",async e=>{const b=e.target.closest("#btnAiH");if(!b)return;
+const m=$("aiHMsg");b.disabled=true;m.style.color="var(--dim)";m.textContent="Comprobando...";
+try{const j=await api("/api/ai/health");m.style.color=j.gemini_keys>=3?"#34d399":"#fbbf24";
+m.textContent="Claves de Gemini cargadas: "+j.gemini_keys+" · Groq: "+(j.groq?"activo":"no configurado")+(j.own_key?" · clave propia guardada":"")}
+catch(er){m.style.color="#ef4444";m.textContent="No se pudo comprobar: "+er.message}
+b.disabled=false});
 const DEFAULT_KEY="et7-cdKjeCwTE5zX_vPGNnWK7FZfwZpY";
 const appKey=()=>{try{return localStorage.getItem("api_key")||localStorage.getItem("gc_appkey")||DEFAULT_KEY}catch(e){return DEFAULT_KEY}};
 let wakeN=0;
