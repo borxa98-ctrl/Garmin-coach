@@ -460,7 +460,7 @@ let perfSig="";
 document.addEventListener("click",async e=>{const b=e.target.closest("#btnAiH");if(!b)return;
 const m=$("aiHMsg");b.disabled=true;m.style.color="var(--dim)";m.textContent="Comprobando...";
 try{const j=await api("/api/ai/health");m.style.color=j.gemini_keys>=3?"#34d399":"#fbbf24";
-m.textContent="Claves de Gemini cargadas: "+j.gemini_keys+" · Groq: "+(j.groq?"activo":"no configurado")+(j.own_key?" · clave propia guardada":"")}
+m.textContent="Claves de Gemini cargadas: "+j.gemini_keys+""+(j.own_key?" · clave propia guardada":"")}
 catch(er){m.style.color="#ef4444";m.textContent="No se pudo comprobar: "+er.message}
 b.disabled=false});
 const DEFAULT_KEY="et7-cdKjeCwTE5zX_vPGNnWK7FZfwZpY";
