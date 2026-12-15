@@ -1019,15 +1019,13 @@ LIBRARY_RULES = (
 
 
 def gen_config(json_mode=False, knowledge="", system=None, max_tokens=None, temperature=None):
-    from google.genai import types
-
     system_text = system or COACH_SYSTEM
     if knowledge:
         system_text = system_text + "\n\n" + LIBRARY_HEADER + "\n" + LIBRARY_RULES + "\n\n" + knowledge
-    kw = {"system_instruction": system_text, "temperature": GEN_TEMPERATURE if temperature is None else temperature, "max_output_tokens": max_tokens or GEN_MAX_TOKENS}
+    gen = {"temperature": GEN_TEMPERATURE if temperature is None else temperature, "maxOutputTokens": max_tokens or GEN_MAX_TOKENS}
     if json_mode:
-        kw["response_mime_type"] = "application/json"
-    return types.GenerateContentConfig(**kw)
+        gen["responseMimeType"] = "application/json"
+    return {"systemInstruction": {"parts": [{"text": system_text}]}, "generationConfig": gen}
 
 
 def _n(v):
@@ -1311,10 +1309,41 @@ FALLBACK_CODES = ("503", "429", "404", "unavailable", "resource_exhausted", "not
 DEAD_MODELS = set()
 
 
-def call_gemini_with_fallback(api_key, contents, config=None):
-    from google import genai
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
 
-    gclient = genai.Client(api_key=api_key)
+
+class GeminiHTTPError(Exception):
+    def __init__(self, code, status, body):
+        super().__init__(str(code) + " " + str(status) + ". " + str(body)[:600])
+        self.code = code
+
+
+def gemini_post(api_key, model, contents, config):
+    payload = dict(config or {})
+    payload["contents"] = [{"role": "user", "parts": [{"text": contents}]}]
+    r = requests.post(
+        GEMINI_BASE + model + ":generateContent",
+        headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        timeout=(10, 75),
+    )
+    if r.status_code != 200:
+        status = ""
+        try:
+            status = (r.json().get("error") or {}).get("status") or ""
+        except ValueError:
+            pass
+        raise GeminiHTTPError(r.status_code, status, r.text)
+    try:
+        data = r.json()
+    except ValueError:
+        raise GeminiHTTPError(502, "BAD_GATEWAY", "respuesta no válida")
+    cands = data.get("candidates") or [{}]
+    parts = ((cands[0] or {}).get("content") or {}).get("parts") or []
+    return "".join(p.get("text") or "" for p in parts if isinstance(p, dict) and not p.get("thought"))
+
+
+def call_gemini_with_fallback(api_key, contents, config=None):
     if all(m in DEAD_MODELS for m in MODELS):
         DEAD_MODELS.clear()
     first, last = None, None
@@ -1322,7 +1351,7 @@ def call_gemini_with_fallback(api_key, contents, config=None):
         if model in DEAD_MODELS:
             continue
         try:
-            return gclient.models.generate_content(model=model, contents=contents, config=config)
+            return gemini_post(api_key, model, contents, config)
         except Exception as e:
             code = str(getattr(e, "code", "") or getattr(e, "status_code", ""))
             text = (code + " " + str(e)).lower()
@@ -1376,16 +1405,18 @@ BAD_KEYS = {}
 BAD_KEY_TTL = 600
 
 
+KEY_FORMAT_RE = re.compile(r"[A-Za-z0-9._~+/=\-]{20,256}")
+KEY_PREFIX_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9_]*\s*=\s*|bearer\s+)", re.I)
+
+
 def clean_key(k):
     k = (k or "").strip(KEY_STRIP)
-    m = AIZA_RE.search(k)
-    if m:
-        return m.group(0)
-    if "=" in k:
-        k = k.rsplit("=", 1)[1].strip(KEY_STRIP)
-    if k.lower().startswith("bearer "):
-        k = k[7:].strip(KEY_STRIP)
+    k = KEY_PREFIX_RE.sub("", k, count=1).strip(KEY_STRIP)
     return k
+
+
+def plausible_key(k):
+    return bool(k) and bool(KEY_FORMAT_RE.fullmatch(k))
 
 
 def mark_bad_key(k):
@@ -1407,10 +1438,9 @@ def env_gemini_keys():
     for name in ("GEMINI_API_KEY", "DEFAULT_GEMINI_KEY"):
         for part in re.split(r"[,;\s]+", os.environ.get(name) or ""):
             k = clean_key(part)
-            if k and k not in seen:
+            if plausible_key(k) and k not in seen:
                 seen.add(k)
                 keys.append(k)
-    keys.sort(key=lambda x: 0 if x.startswith("AIza") else 1)
     return keys
 
 
@@ -1428,10 +1458,15 @@ def gemini_keys(user_key=None):
         env = env[off:] + env[:off]
     out = [("env#" + str(i + 1), k) for i, k in enumerate(env)]
     uk = clean_key(user_key)
-    if uk and "," not in uk and uk not in env and len(uk) >= 20:
+    if plausible_key(uk) and uk not in env:
         out.insert(0, ("propia", uk))
     good = [(l, k) for l, k in out if not key_is_bad(k)]
     return good or out
+
+
+def is_invalid_key_error(e):
+    t = str(e).lower()
+    return any(x in t for x in ("api_key_invalid", "api key not valid", "api key expired", "api key not found"))
 
 
 def is_key_error(e):
@@ -1454,8 +1489,7 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
     for label, key in gemini_keys(user_gemini_key):
         tried.append(label)
         try:
-            response = call_gemini_with_fallback(key, text_in, config)
-            out = (getattr(response, "text", None) or "").strip()
+            out = (call_gemini_with_fallback(key, text_in, config) or "").strip()
             if out:
                 return out
             last = soft = soft or Exception("respuesta vacía")
@@ -1463,7 +1497,7 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
             last = e
             if is_key_error(e):
                 mark_bad_key(key)
-                if label == "propia":
+                if label == "propia" and is_invalid_key_error(e):
                     _gk.user_invalid = True
             else:
                 soft = soft or e
@@ -1610,8 +1644,8 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
             raise ApiError("No hay nada que guardar.")
         if api_key and (re.search(r"\s", api_key) or not 16 <= len(api_key) <= 512):
             raise ApiError("La Clave API de Garmin no parece válida: no debe tener espacios y debe tener al menos 16 caracteres.")
-        if gemini_key and (re.search(r"\s", gemini_key) or not 20 <= len(gemini_key) <= 256):
-            raise ApiError("La API Key de Gemini no parece válida: no debe tener espacios y debe tener al menos 20 caracteres.")
+        if gemini_key and not plausible_key(gemini_key):
+            raise ApiError("La API Key de Gemini no parece válida: de 20 a 256 caracteres (letras, números, punto, guion o guion bajo) y sin espacios.")
         data = {"user_id": uid, "updated_at": now_iso()}
         result = {"status": "connected"}
         raw_token = (body.garmin_bearer_token or "").strip()

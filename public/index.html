@@ -1319,7 +1319,7 @@ $("sApiKey").value=key;$("sGemini").value=gem;$("sToken").value=man;
 if(man&&!validManual(man))return say($("sMsg"),"El token no es válido: pega un JWT (eyJ...) o un JSON de garth completo.",false);
 if(!key&&!gem&&!man)return say($("sMsg"),"Pega tu Clave API personal de Garmin Connect.",false);
 if(key&&(/\s/.test(key)||key.length<16||key.length>512))return say($("sMsg"),"La clave de Garmin no parece válida: sin espacios y de al menos 16 caracteres.",false);
-if(gem&&(/\s/.test(gem)||gem.length<20||gem.length>256))return say($("sMsg"),"La API Key de Gemini no parece válida: sin espacios y de al menos 20 caracteres.",false);
+if(gem&&!/^[A-Za-z0-9._~+\/=-]{20,256}$/.test(gem))return say($("sMsg"),"La API Key de Gemini no parece válida: de 20 a 256 caracteres (letras, números, punto o guion) y sin espacios.",false);
 say($("sMsg"),key?"Conectando con Garmin...":"Guardando...",true);
 $("btnSave").disabled=true;
 try{

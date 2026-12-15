@@ -1,7 +1,6 @@
 fastapi
 uvicorn
 requests
-google-genai
 supabase
 cryptography
 pydantic
