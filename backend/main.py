@@ -293,6 +293,72 @@ def summarize_acts(raw):
     return out
 
 
+def _find_laps(obj):
+    queue = [obj]
+    while queue:
+        node = queue.pop(0)
+        if isinstance(node, dict):
+            if isinstance(node.get("lapDTOs"), list):
+                return node["lapDTOs"]
+            queue.extend(node.values())
+        elif isinstance(node, list):
+            queue.extend(node)
+    return None
+
+
+def parse_laps(splits, limit=100):
+    laps = _find_laps(splits) if splits else None
+    if not isinstance(laps, list):
+        return None
+    out = []
+    for i, lap in enumerate(laps[:limit]):
+        if not isinstance(lap, dict):
+            continue
+        speed, hr, dist, secs = _num(lap.get("averageSpeed")), _num(lap.get("averageHR")), _num(lap.get("distance")), _num(lap.get("duration"))
+        cad = _num(lap.get("averageRunCadence")) or _num(lap.get("averageBikeCadence"))
+        mcad = _num(lap.get("maxRunCadence")) or _num(lap.get("maxBikeCadence"))
+        mhr, gain = _num(lap.get("maxHR")), _num(lap.get("elevationGain"))
+        power, mpower = _num(lap.get("averagePower")), _num(lap.get("maxPower"))
+        stride, gct = _num(lap.get("strideLength")), _num(lap.get("groundContactTime"))
+        vosc, vrat = _num(lap.get("verticalOscillation")), _num(lap.get("verticalRatio"))
+        kind = lap.get("intensityType")
+        out.append({
+            "n": i + 1,
+            "km": round(dist / 1000, 2) if dist else None,
+            "time_s": round(secs) if secs else None,
+            "pace": round(1000 / 60 / speed, 2) if speed else None,
+            "hr": round(hr) if hr else None,
+            "max_hr": round(mhr) if mhr else None,
+            "cad": round(cad) if cad else None,
+            "max_cad": round(mcad) if mcad else None,
+            "power": round(power) if power else None,
+            "max_power": round(mpower) if mpower else None,
+            "stride": round(stride / 100, 2) if stride and stride > 10 else (round(stride, 2) if stride else None),
+            "gct": round(gct) if gct else None,
+            "vosc": round(vosc, 1) if vosc else None,
+            "vratio": round(vrat, 1) if vrat else None,
+            "elev": round(gain) if gain else None,
+            "kind": str(kind).lower() if kind else None,
+        })
+    return out if out and any(x["pace"] or x["hr"] for x in out) else None
+
+
+DETAIL_MAX = 2
+
+
+def sync_details(client, items, gap=ACT_GAP):
+    out = {}
+    for a in (items or [])[:DETAIL_MAX]:
+        aid = a.get("activityId") if isinstance(a, dict) else None
+        if aid is None:
+            continue
+        time.sleep(gap)
+        splits = _guard(client.get_activity_splits, aid)
+        if splits is not None:
+            out[str(aid)] = parse_laps(splits) or []
+    return out
+
+
 def _guard(fn, *a):
     try:
         return fn(*a)
@@ -836,16 +902,75 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             "contacto_suelo_ms": num(a.get("avgGroundContactTime")),
             "temperatura_c": num(a.get("averageTemperature") if a.get("averageTemperature") is not None else a.get("avgTemperature"), 1),
             "temperatura_max_c": num(a.get("maxTemperature"), 1),
+            "cadencia_max": num(a.get("maxRunningCadenceInStepsPerMinute")),
+            "oscilacion_vertical_cm": num(a.get("avgVerticalOscillation"), 1),
+            "ratio_vertical": num(a.get("avgVerticalRatio"), 1),
+            "potencia_max_w": num(a.get("maxPower")),
         }
 
     def recent_acts(uid):
         return sorted(store().where("garmin_activities", "uid", uid).values(), key=lambda d: d.get("start", ""), reverse=True)[:10]
 
+    def pending_details(uid, acts):
+        out = []
+        for a in acts or []:
+            aid = a.get("activityId") if isinstance(a, dict) else None
+            if aid is None:
+                continue
+            doc = store().get("garmin_activities", uid + "_" + str(aid))
+            if not doc or not doc.get("laps_checked"):
+                out.append(a)
+        return out
+
+    def collect_details(uid, client, acts):
+        try:
+            pend = pending_details(uid, acts)
+            return sync_details(client, pend) if pend else {}
+        except Failure as f:
+            set_pause(f)
+            return {}
+        except Exception:
+            return {}
+
+    def apply_details(uid, details):
+        for aid, laps in (details or {}).items():
+            try:
+                doc = store().get("garmin_activities", uid + "_" + aid)
+                if doc:
+                    doc["laps_checked"] = True
+                    if laps:
+                        doc["laps"] = laps
+                    store().set("garmin_activities", uid + "_" + aid, doc)
+                if laps:
+                    deps.store_laps(uid, aid, laps)
+            except Exception:
+                pass
+
+    def fetch_splits(uid, aid):
+        if not str(aid).isdigit():
+            return None
+        check_pause()
+        with global_garmin_lock():
+            client = connected_client(uid)
+            splits = _guard(client.get_activity_splits, int(aid))
+            persist(uid, client)
+        if splits is None:
+            return None
+        return parse_laps(splits) or []
+
+    router.fetch_splits = fetch_splits
+
     def save_acts(uid, acts):
         new = []
         for a in acts or []:
             aid = a.get("activityId") if isinstance(a, dict) else None
-            if not aid or store().get("garmin_activities", uid + "_" + str(aid)):
+            if not aid:
+                continue
+            old = store().get("garmin_activities", uid + "_" + str(aid))
+            if old:
+                if "oscilacion_vertical_cm" not in (old.get("metrics") or {}):
+                    old["metrics"] = metrics_of(a)
+                    store().set("garmin_activities", uid + "_" + str(aid), old)
                 continue
             start = str(a.get("startTimeLocal") or "")
             doc = {"uid": uid, "activityId": aid, "name": str(a.get("activityName") or "Actividad")[:80], "type": ((a.get("activityType") or {}).get("typeKey") or ""),
@@ -892,6 +1017,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                         has_today = bool(cached) and cached.get("fecha") == t and cached.get("sleep_hours") is not None and cached.get("hrv") is not None
                         need_full = bool(force) or (not has_today and meta.get("full_day") != t)
                         full = sync_full(client, today, live) if need_full else {}
+                        details = collect_details(uid, client, raw)
                         persist(uid, client)
                 except Exception as e:
                     f = e if isinstance(e, Failure) else explain(e)
@@ -927,6 +1053,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                     deps.store_activity_summaries(uid, summary)
                 except Exception:
                     pass
+                apply_details(uid, details)
                 try:
                     saved = deps.store_metrics(uid, metrics)
                 except Exception:
@@ -964,6 +1091,8 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             today = local_today(tz)
             acts = client.get_activities_by_date((today - datetime.timedelta(days=2)).isoformat(), today.isoformat())
             new = save_acts(uid, acts)
+            ordered = sorted([x for x in (acts or []) if isinstance(x, dict)], key=lambda x: str(x.get("startTimeLocal") or ""), reverse=True)
+            apply_details(uid, collect_details(uid, client, ordered))
             persist(uid, client)
             try:
                 store().set("garmin_meta", "acts_" + uid, {"at": time.time(), "checked_at": now()})

@@ -1914,16 +1914,18 @@ def build_actual(key, a, with_samples=False):
         "te_anaerobic": num(a.get("anaerobicTrainingEffect")),
         "avg_power": num(a.get("avgPower")) or num(a.get("averagePower")),
         "max_power": num(a.get("maxPower")),
+        "max_cad": num(a.get("maxRunningCadenceInStepsPerMinute")),
         "stride_m": num(a.get("avgStrideLength")),
         "gct_ms": num(a.get("avgGroundContactTime")),
         "vert_osc_cm": num(a.get("avgVerticalOscillation")),
+        "vert_ratio": num(a.get("avgVerticalRatio")),
         "temp_c": num(a.get("averageTemperature")) if num(a.get("averageTemperature")) is not None else num(a.get("avgTemperature")),
         "temp_min": num(a.get("minTemperature")),
         "temp_max": num(a.get("maxTemperature")),
     }
     for k, v in extra.items():
         if v is not None:
-            actual[k] = round(v / 10, 2) if k == "stride_m" and v > 10 else round(v, 1)
+            actual[k] = round(v / 100, 2) if k == "stride_m" and v > 10 else round(v, 1)
     if aid is not None:
         zones = safe(lambda: garmin_get(key, "/activity-service/activity/" + str(aid) + "/hrTimeInZones"))
         if isinstance(zones, list):
@@ -1932,33 +1934,10 @@ def build_actual(key, a, with_samples=False):
             if values and any(values):
                 actual["zones_min"] = values
         splits = safe(lambda: garmin_get(key, "/activity-service/activity/" + str(aid) + "/splits"))
-        laps = find_key(splits, ["lapDTOs"]) if splits else None
-        if isinstance(laps, list):
-            out = []
-            for i, lap in enumerate(laps[:100]):
-                if not isinstance(lap, dict):
-                    continue
-                speed, hr, dist, secs = num(lap.get("averageSpeed")), num(lap.get("averageHR")), num(lap.get("distance")), num(lap.get("duration"))
-                lcad = num(lap.get("averageRunCadence")) or num(lap.get("averageBikeCadence"))
-                lmax, lgain = num(lap.get("maxHR")), num(lap.get("elevationGain"))
-                lpow, lstride, lgct = num(lap.get("averagePower")), num(lap.get("strideLength")), num(lap.get("groundContactTime"))
-                lkind = lap.get("intensityType")
-                out.append({
-                    "power": round(lpow) if lpow else None,
-                    "stride": round(lstride / 100, 2) if lstride and lstride > 10 else (round(lstride, 2) if lstride else None),
-                    "gct": round(lgct) if lgct else None,
-                    "kind": str(lkind).lower() if lkind else None,
-                    "n": i + 1,
-                    "km": round(dist / 1000, 2) if dist else None,
-                    "time_s": round(secs) if secs else None,
-                    "pace": round(1000 / 60 / speed, 2) if speed else None,
-                    "hr": round(hr) if hr else None,
-                    "max_hr": round(lmax) if lmax else None,
-                    "cad": round(lcad) if lcad else None,
-                    "elev": round(lgain) if lgain else None,
-                })
-            if out and any(x["pace"] or x["hr"] for x in out):
-                actual["laps"] = out
+        from backend.main import parse_laps
+        laps = parse_laps(splits)
+        if laps:
+            actual["laps"] = laps
         if with_samples:
             samples = det_samples(key, aid)
             if samples:
@@ -1976,6 +1955,11 @@ def store_activity(uid, actual):
         if actual.get(k):
             row[col] = actual[k]
     sb().table("activities").upsert(row, on_conflict="user_id,activity_id").execute()
+
+
+def store_laps(uid, aid, laps):
+    if laps:
+        sb().table("activities").update({"laps": laps, "updated_at": now_iso()}).eq("user_id", uid).eq("activity_id", str(aid)).execute()
 
 
 def store_activity_summaries(uid, activities):
@@ -2924,10 +2908,50 @@ def ana_save(uid, aid, text):
     safe(lambda: sb().table("activities").update({"analysis": text}).eq("user_id", uid).eq("activity_id", aid).execute())
 
 
+DYN_MAP = (
+    ("cadencia_media_ppm", ("cadence", "cadencia")),
+    ("cadencia_max_ppm", ("max_cad", "cadencia_max")),
+    ("zancada_m", ("stride_m", "zancada_m")),
+    ("contacto_suelo_ms", ("gct_ms", "contacto_suelo_ms")),
+    ("oscilacion_vertical_cm", ("vert_osc_cm", "oscilacion_vertical_cm")),
+    ("ratio_vertical_pct", ("vert_ratio", "ratio_vertical")),
+    ("potencia_media_w", ("avg_power", "potencia_w")),
+    ("potencia_max_w", ("max_power", "potencia_max_w")),
+)
+
+
+def run_dynamics(*sources):
+    out = {}
+    for name, keys in DYN_MAP:
+        for src in sources:
+            for k in keys:
+                v = (src or {}).get(k)
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and v:
+                    out[name] = v
+                    break
+            if name in out:
+                break
+    return out
+
+
+def compact_laps(laps, limit=60):
+    rows = [{k: v for k, v in l.items() if v is not None} for l in (laps or []) if isinstance(l, dict)]
+    if len(rows) > limit:
+        step = len(rows) / limit
+        rows = [rows[int(i * step)] for i in range(limit)]
+    return rows
+
+
 def analysis_prompt(act, similar, daily, prefs, rpes, plan):
+    base = {k: v for k, v in act.items() if k not in ("laps", "samples", "dinamica_carrera") and v not in (None, "N/D")}
+    laps = compact_laps(act.get("laps"))
+    dyn = act.get("dinamica_carrera") or {}
     return (
         "Analiza técnicamente esta sesión siguiendo EXACTAMENTE la estructura y profundidad del EJEMPLO DE ESTILO. Responde en Markdown (tabla de parciales + secciones en negrita), máximo 450 palabras, sin JSON.\n\n"
-        "SESIÓN A ANALIZAR (datos de Garmin; vueltas con ritmo en min/km, pulso, potencia W, cadencia, zancada m, contacto suelo ms, tipo de tramo en 'kind'):\n" + json.dumps(act, ensure_ascii=False, default=str)[:9000] + "\n\n"
+        "SESIÓN A ANALIZAR (resumen de Garmin):\n" + json.dumps(base, ensure_ascii=False, default=str, separators=(",", ":"))[:4000] + "\n\n"
+        "DINÁMICA DE CARRERA (valores reales de Garmin; analízalos y cítalos):\n" + (json.dumps(dyn, ensure_ascii=False, separators=(",", ":")) if dyn else "Garmin no registró dinámica de carrera en esta actividad.") + "\n\n"
+        "VUELTAS/PARCIALES REALES (n=" + str(len(act.get("laps") or [])) + "; n=vuelta, km, time_s, pace=min/km, hr, max_hr, cad y max_cad=ppm, power y max_power=W, stride=m, gct=ms, vosc=cm, vratio=%, elev=m, kind=tipo de tramo). "
+        "La tabla debe tener una fila por cada vuelta/km de esta lista, con sus valores reales; no digas que Garmin no registró parciales:\n" + (json.dumps(laps, ensure_ascii=False, separators=(",", ":"))[:12000] if laps else "Sin parciales por vuelta disponibles para esta actividad.") + "\n\n"
         "SESIONES SIMILARES PREVIAS:\n" + (json.dumps(similar, ensure_ascii=False, default=str)[:3000] if similar else "Sin sesiones previas comparables.") + "\n\n"
         "PREFERENCIAS Y OBJETIVO:\n" + prefs_text(prefs) + "\n" + countdown_text(prefs, plan) + "\n\n"
         "TENDENCIA Y CARGA (HRV, readiness, sueño):\n" + trend_text(daily, prefs, rpes) + "\n\n"
@@ -2953,15 +2977,32 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
             elif len(similar) < 4:
                 sm = r.get("summary") or {}
                 similar.append({k: sm.get(k) for k in ("name", "date", "distance_km", "duration_min", "pace_min_km", "avg_hr", "load", "te_aerobic", "te_anaerobic")})
-        if act is None and aid:
-            store = pause_store()
-            doc = safe(lambda: store.get("garmin_activities", uid + "_" + aid)) if store is not None else None
-            if doc:
-                act = {"name": doc.get("name"), "type": doc.get("type"), "date": doc.get("start"), **(doc.get("metrics") or {})}
+        store = pause_store()
+        fs_doc = safe(lambda: store.get("garmin_activities", uid + "_" + aid)) if aid and store is not None else None
+        if act is None and fs_doc:
+            act = {"name": fs_doc.get("name"), "type": fs_doc.get("type"), "date": fs_doc.get("start")}
         if act is None and isinstance(body.activity, dict):
             act = {k: v for k, v in body.activity.items() if k != "samples"}
         if not act:
             raise ApiError("No tengo los datos de esa actividad. Refresca los datos de Garmin primero.")
+        fs_metrics = (fs_doc or {}).get("metrics") or {}
+        act = {**{k: v for k, v in fs_metrics.items() if v not in (None, "N/D")}, **{k: v for k, v in act.items() if v not in (None, "N/D")}}
+        laps = act.get("laps") or (fs_doc or {}).get("laps")
+        fetcher = getattr(ROUTER, "fetch_splits", None)
+        if aid and not laps and fetcher and (body.force or not (fs_doc or {}).get("laps_checked")):
+            try:
+                fetched = fetcher(uid, aid)
+            except Exception as e:
+                fetched = None
+                print(json.dumps({"evt": "SPLITS_FETCH", "type": type(e).__name__, "msg": redact(e)[:200]}, ensure_ascii=False), flush=True)
+            if fetched is not None:
+                laps = fetched or None
+                if fetched:
+                    safe(lambda: store_laps(uid, aid, fetched))
+                if store is not None and fs_doc:
+                    safe(lambda: store.set("garmin_activities", uid + "_" + aid, {**fs_doc, "laps_checked": True, **({"laps": fetched} if fetched else {})}))
+        act["laps"] = laps
+        act["dinamica_carrera"] = run_dynamics(act, fs_metrics)
         profile = load_profile(uid)
         gemini_key = ((safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else "") or env_gemini_key()
         prefs = (profile or {}).get("preferences") or {}
@@ -2980,7 +3021,7 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
     except ApiError:
         raise
     except Exception as e:
-                return fail(e, "ANALYSIS_ERROR")
+        return fail(e, "ANALYSIS_ERROR")
 
 
 @app.delete("/api/session/{week}/{day}")
@@ -3328,9 +3369,10 @@ from types import SimpleNamespace
 
 from backend.main import create_router
 
-app.include_router(create_router(SimpleNamespace(
+ROUTER = create_router(SimpleNamespace(
     current_user=current_user, rate_limit=rate_limit, enc=enc, dec=dec, ApiError=ApiError,
     json=lambda body, status: JSONResponse(body, status_code=status),
     planned_day=planned_day, session_date=session_date, workout_items=workout_items, clear_personal_pause=clear_personal_pause,
-    latest_metrics=latest_metrics, store_metrics=store_metrics, store_activity_summaries=store_activity_summaries,
-)))
+    latest_metrics=latest_metrics, store_metrics=store_metrics, store_activity_summaries=store_activity_summaries, store_laps=store_laps,
+))
+app.include_router(ROUTER)
