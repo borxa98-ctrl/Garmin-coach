@@ -468,13 +468,16 @@ const DEFAULT_KEY="et7-cdKjeCwTE5zX_vPGNnWK7FZfwZpY";
 const appKey=()=>{try{return localStorage.getItem("api_key")||localStorage.getItem("gc_appkey")||DEFAULT_KEY}catch(e){return DEFAULT_KEY}};
 let wakeN=0;
 const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"Europe/Madrid"}catch(e){return"Europe/Madrid"}})();
+const LONG_API=/^\/api\/(activity\/(analysis|refresh)|metrics\/sync|activities\/sync|workouts\/sync|sync-and-plan|chat|knowledge\/upload|auth\/(login|mfa|import-token))/;
 async function api(path,opts={}){
 let shown=false;const wt=setTimeout(()=>{shown=true;wakeN++;$("wakeBar").classList.remove("hidden")},3000);
-try{var r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{}),...(opts.headers||{})}});
-}finally{clearTimeout(wt);if(shown){wakeN--;if(wakeN<=0){wakeN=0;$("wakeBar").classList.add("hidden")}}}
+const ac=new AbortController(),to=setTimeout(()=>ac.abort(),opts.timeoutMs||(LONG_API.test(path)?170000:80000));
+try{var r=await fetch(path,{...opts,signal:ac.signal,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{}),...(opts.headers||{})}});
+}catch(e){const er=new Error(e&&e.name==="AbortError"?"El servidor está tardando más de lo normal (puede estar despertando). Espera unos segundos y vuelve a intentarlo.":"No he podido conectar con el servidor (puede estar despertando). Reintenta en unos segundos.");er.network=true;throw er
+}finally{clearTimeout(to);clearTimeout(wt);if(shown){wakeN--;if(wakeN<=0){wakeN=0;$("wakeBar").classList.add("hidden")}}}
 let j={};try{j=await r.json()}catch(e){}
 if(j.key_invalid||j.key_reset){try{Object.keys(localStorage).filter(k=>/gemini|gem_key|gk_/i.test(k)).forEach(k=>localStorage.removeItem(k))}catch(e){}}
-if(!r.ok||j.error){const er=new Error(j.error||j.detail||("Error "+r.status));er.kind=j.kind;er.status=r.status;{const u=j.retry_at||j.blocked_until;if(u)showPause(u)}er.retry_at=j.retry_at||j.blocked_until;throw er}
+if(!r.ok||j.error){const er=new Error(j.error||j.detail||("Error "+r.status));er.kind=j.kind;er.status=r.status;er.retry_after=j.retry_after;{const u=j.retry_at||j.blocked_until;if(u)showPause(u)}er.retry_at=j.retry_at||j.blocked_until;throw er}
 return j}
 const EYE_ON='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 20C5 20 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 4.2A9.1 9.1 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/></svg>';

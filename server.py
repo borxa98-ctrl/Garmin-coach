@@ -1008,6 +1008,7 @@ Series muy bien hechas, y la HRV baja no se ha notado para nada en tu ejecución
 """
 GEN_TEMPERATURE = 0.25
 GEN_MAX_TOKENS = 2400
+ANALYSIS_MAX_TOKENS = 4096
 
 
 LIBRARY_HEADER = "BIBLIOTECA TEÓRICA Y METODOLÓGICA DEL COACH"
@@ -1380,8 +1381,8 @@ def gemini_reason(e):
         return "no hay clave de Gemini configurada (añádela en Ajustes o en GEMINI_API_KEY)."
     if is_key_error(e):
         return "la clave de Gemini no es válida."
-    if "429" in t or "quota" in t or "resource_exhausted" in t:
-        return "cuota de Gemini agotada."
+    if is_quota_error(e):
+        return QUOTA_TEXT
     if "404" in t or "not_found" in t:
         return "modelo no disponible."
     if "vacía" in t:
@@ -1389,7 +1390,17 @@ def gemini_reason(e):
     return "servicio de Gemini no disponible (" + redact(e)[:120] + ")."
 
 
+QUOTA_TEXT = "Gemini ha alcanzado su límite de peticiones por minuto. Espera 60 segundos y vuelve a intentarlo."
+
+
+def is_quota_error(e):
+    t = (str(getattr(e, "code", "")) + " " + str(e)).lower()
+    return "429" in t or "resource_exhausted" in t or "quota" in t or "rate limit" in t
+
+
 def gemini_fail_text(e):
+    if getattr(e, "quota", False):
+        return QUOTA_TEXT
     tried = getattr(e, "tried", None) or []
     return gemini_reason(e) + (" Claves probadas: " + ", ".join(tried) + "." if tried else "")
 
@@ -1485,7 +1496,7 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
         if lines:
             text_in = "CONVERSACIÓN PREVIA:\n" + "\n".join(lines) + "\n\n" + user_prompt
     _gk.user_invalid = False
-    last, soft, tried = None, None, []
+    last, soft, tried, quota = None, None, [], 0
     for label, key in gemini_keys(user_gemini_key):
         tried.append(label)
         try:
@@ -1501,10 +1512,13 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
                     _gk.user_invalid = True
             else:
                 soft = soft or e
+                if is_quota_error(e):
+                    quota += 1
             print(f"[GEMINI_CHAT_ERROR] clave={label} {type(e).__name__}: {redact(e)[:400]}", flush=True)
     pick = soft or last
     err = GeminiUnavailable(str(pick) if pick else "Sin claves de Gemini configuradas")
     err.tried = tried
+    err.quota = bool(tried) and quota == len(tried)
     raise err
 
 
@@ -1909,16 +1923,20 @@ def build_actual(key, a, with_samples=False):
         "elev_gain": round(gain) if gain else None,
         "elev_loss": round(loss) if loss else None,
     }
+    from backend.main import pick, flat_activity
+    fa = flat_activity(a)
     extra = {
         "te_aerobic": num(a.get("aerobicTrainingEffect")),
         "te_anaerobic": num(a.get("anaerobicTrainingEffect")),
-        "avg_power": num(a.get("avgPower")) or num(a.get("averagePower")),
-        "max_power": num(a.get("maxPower")),
-        "max_cad": num(a.get("maxRunningCadenceInStepsPerMinute")),
-        "stride_m": num(a.get("avgStrideLength")),
-        "gct_ms": num(a.get("avgGroundContactTime")),
-        "vert_osc_cm": num(a.get("avgVerticalOscillation")),
-        "vert_ratio": num(a.get("avgVerticalRatio")),
+        "avg_power": pick(fa, "power"),
+        "max_power": pick(fa, "mpower"),
+        "max_cad": pick(fa, "mcad"),
+        "stride_m": pick(fa, "stride"),
+        "gct_ms": pick(fa, "gct"),
+        "vert_osc_cm": pick(fa, "vosc"),
+        "vert_ratio": pick(fa, "vratio"),
+        "stamina_ini": pick(fa, "stam_ini"),
+        "stamina_fin": pick(fa, "stam_fin"),
         "temp_c": num(a.get("averageTemperature")) if num(a.get("averageTemperature")) is not None else num(a.get("avgTemperature")),
         "temp_min": num(a.get("minTemperature")),
         "temp_max": num(a.get("maxTemperature")),
@@ -2149,7 +2167,7 @@ def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
             text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or [], summary), json_mode=True, knowledge=safe(lambda: knowledge_block(uid)) or "")
         except GeminiUnavailable as e:
             print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
-            return {"reply": "No he podido contactar con Gemini: " + gemini_fail_text(e) + " Reintenta en unos segundos.", "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "ai_error": redact(e)[:300]}
+            return {"reply": QUOTA_TEXT if getattr(e, "quota", False) else "No he podido contactar con Gemini: " + gemini_fail_text(e) + " Reintenta en unos segundos.", "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "ai_error": redact(e)[:300]}
         key_reset = drop_bad_user_key(uid)
         result = parse_chat_json(text)
         result["key_reset"] = key_reset
@@ -2917,6 +2935,8 @@ DYN_MAP = (
     ("ratio_vertical_pct", ("vert_ratio", "ratio_vertical")),
     ("potencia_media_w", ("avg_power", "potencia_w")),
     ("potencia_max_w", ("max_power", "potencia_max_w")),
+    ("stamina_potencial_inicio", ("stamina_ini", "stamina_inicio")),
+    ("stamina_potencial_fin", ("stamina_fin",)),
 )
 
 
@@ -2950,7 +2970,7 @@ def analysis_prompt(act, similar, daily, prefs, rpes, plan):
         "Analiza técnicamente esta sesión siguiendo EXACTAMENTE la estructura y profundidad del EJEMPLO DE ESTILO. Responde en Markdown (tabla de parciales + secciones en negrita), máximo 450 palabras, sin JSON.\n\n"
         "SESIÓN A ANALIZAR (resumen de Garmin):\n" + json.dumps(base, ensure_ascii=False, default=str, separators=(",", ":"))[:4000] + "\n\n"
         "DINÁMICA DE CARRERA (valores reales de Garmin; analízalos y cítalos):\n" + (json.dumps(dyn, ensure_ascii=False, separators=(",", ":")) if dyn else "Garmin no registró dinámica de carrera en esta actividad.") + "\n\n"
-        "VUELTAS/PARCIALES REALES (n=" + str(len(act.get("laps") or [])) + "; n=vuelta, km, time_s, pace=min/km, hr, max_hr, cad y max_cad=ppm, power y max_power=W, stride=m, gct=ms, vosc=cm, vratio=%, elev=m, kind=tipo de tramo). "
+        "VUELTAS/PARCIALES REALES (n=" + str(len(act.get("laps") or [])) + "; n=vuelta, km, time_s, pace=min/km, hr, max_hr, cad y max_cad=ppm, power y max_power=W, stride=m, gct=ms, vosc=cm, vratio=%, elev=m, stamina_ini/stamina_fin=stamina potencial %, kind=tipo de tramo). "
         "La tabla debe tener una fila por cada vuelta/km de esta lista, con sus valores reales; no digas que Garmin no registró parciales:\n" + (json.dumps(laps, ensure_ascii=False, separators=(",", ":"))[:12000] if laps else "Sin parciales por vuelta disponibles para esta actividad.") + "\n\n"
         "SESIONES SIMILARES PREVIAS:\n" + (json.dumps(similar, ensure_ascii=False, default=str)[:3000] if similar else "Sin sesiones previas comparables.") + "\n\n"
         "PREFERENCIAS Y OBJETIVO:\n" + prefs_text(prefs) + "\n" + countdown_text(prefs, plan) + "\n\n"
@@ -3008,9 +3028,11 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
         prefs = (profile or {}).get("preferences") or {}
         daily = safe(lambda: load_daily(uid, 28)) or []
         try:
-            text = call_gemini_resilient(analysis_prompt(act, similar, daily, prefs, safe(lambda: rpe_list(uid)) or [], safe(lambda: (load_plan(uid) or {}).get("plan"))), gemini_key, False, safe(lambda: knowledge_block(uid)) or "", None, 2400, 0.25)
+            text = call_gemini_resilient(analysis_prompt(act, similar, daily, prefs, safe(lambda: rpe_list(uid)) or [], safe(lambda: (load_plan(uid) or {}).get("plan"))), gemini_key, False, safe(lambda: knowledge_block(uid)) or "", None, ANALYSIS_MAX_TOKENS, GEN_TEMPERATURE)
         except GeminiUnavailable as e:
             print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
+            if getattr(e, "quota", False):
+                return JSONResponse({"error": QUOTA_TEXT, "retry_after": 60}, status_code=429, headers={"Retry-After": "60"})
             bad = drop_bad_user_key(uid)
             return JSONResponse({"error": "No he podido contactar con Gemini: " + gemini_fail_text(e), "key_invalid": bad or is_key_error(e)}, status_code=503)
         if bad_analysis(text):

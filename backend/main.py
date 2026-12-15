@@ -293,6 +293,47 @@ def summarize_acts(raw):
     return out
 
 
+ALIASES = {
+    "speed": ("averageSpeed", "avgSpeed"),
+    "dist": ("distance",),
+    "secs": ("duration", "elapsedDuration", "movingDuration"),
+    "hr": ("averageHR", "avgHR", "averageHeartRate"),
+    "mhr": ("maxHR", "maxHeartRate"),
+    "cad": ("averageRunCadence", "averageRunningCadenceInStepsPerMinute", "avgRunCadence", "avgRunningCadenceInStepsPerMinute", "averageBikeCadence", "averageBikingCadenceInRevPerMinute"),
+    "mcad": ("maxRunCadence", "maxRunningCadenceInStepsPerMinute", "maxBikeCadence", "maxBikingCadenceInRevPerMinute"),
+    "power": ("averagePower", "avgPower", "averagePowerInWatts"),
+    "mpower": ("maxPower", "maxPowerInWatts"),
+    "stride": ("strideLength", "avgStrideLength", "averageStrideLength"),
+    "gct": ("groundContactTime", "avgGroundContactTime", "averageGroundContactTime"),
+    "vosc": ("verticalOscillation", "avgVerticalOscillation", "averageVerticalOscillation"),
+    "vratio": ("verticalRatio", "avgVerticalRatio", "averageVerticalRatio"),
+    "gain": ("elevationGain",),
+    "stam_ini": ("beginningPotentialStamina", "beginPotentialStamina", "startPotentialStamina"),
+    "stam_fin": ("endingPotentialStamina", "endPotentialStamina", "finishPotentialStamina"),
+}
+
+
+def pick(d, key):
+    if not isinstance(d, dict):
+        return None
+    for name in ALIASES[key]:
+        v = _num(d.get(name))
+        if v is not None:
+            return v
+    return None
+
+
+def flat_activity(a):
+    if not isinstance(a, dict):
+        return {}
+    out = dict(a)
+    for k in ("summaryDTO", "summary"):
+        if isinstance(a.get(k), dict):
+            for kk, vv in a[k].items():
+                out.setdefault(kk, vv)
+    return out
+
+
 def _find_laps(obj):
     queue = [obj]
     while queue:
@@ -314,13 +355,14 @@ def parse_laps(splits, limit=100):
     for i, lap in enumerate(laps[:limit]):
         if not isinstance(lap, dict):
             continue
-        speed, hr, dist, secs = _num(lap.get("averageSpeed")), _num(lap.get("averageHR")), _num(lap.get("distance")), _num(lap.get("duration"))
-        cad = _num(lap.get("averageRunCadence")) or _num(lap.get("averageBikeCadence"))
-        mcad = _num(lap.get("maxRunCadence")) or _num(lap.get("maxBikeCadence"))
-        mhr, gain = _num(lap.get("maxHR")), _num(lap.get("elevationGain"))
-        power, mpower = _num(lap.get("averagePower")), _num(lap.get("maxPower"))
-        stride, gct = _num(lap.get("strideLength")), _num(lap.get("groundContactTime"))
-        vosc, vrat = _num(lap.get("verticalOscillation")), _num(lap.get("verticalRatio"))
+        lap = flat_activity(lap)
+        speed, hr, dist, secs = pick(lap, "speed"), pick(lap, "hr"), pick(lap, "dist"), pick(lap, "secs")
+        cad, mcad = pick(lap, "cad"), pick(lap, "mcad")
+        mhr, gain = pick(lap, "mhr"), pick(lap, "gain")
+        power, mpower = pick(lap, "power"), pick(lap, "mpower")
+        stride, gct = pick(lap, "stride"), pick(lap, "gct")
+        vosc, vrat = pick(lap, "vosc"), pick(lap, "vratio")
+        sini, sfin = pick(lap, "stam_ini"), pick(lap, "stam_fin")
         kind = lap.get("intensityType")
         out.append({
             "n": i + 1,
@@ -338,6 +380,8 @@ def parse_laps(splits, limit=100):
             "vosc": round(vosc, 1) if vosc else None,
             "vratio": round(vrat, 1) if vrat else None,
             "elev": round(gain) if gain else None,
+            "stamina_ini": round(sini) if sini is not None else None,
+            "stamina_fin": round(sfin) if sfin is not None else None,
             "kind": str(kind).lower() if kind else None,
         })
     return out if out and any(x["pace"] or x["hr"] for x in out) else None
@@ -567,8 +611,12 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         return run(go)
 
     @router.delete("/api/auth/pause")
-    def auth_clear_pause(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+    def auth_clear_pause(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None), x_cron_secret: Optional[str] = Header(None), x_admin_secret: Optional[str] = Header(None)):
         uid = who(authorization, x_api_key)
+        admin = os.environ.get("CRON_SECRET") or ""
+        given = x_admin_secret or x_cron_secret or ""
+        if not admin or not given or not secrets.compare_digest(admin.encode(), given.encode()):
+            return deps.json({"error": "Solo el administrador puede levantar la pausa global de Garmin. Se reanuda sola cuando termine el bloqueo."}, 403)
 
         def go():
             store().delete("garmin_meta", "pause")
@@ -876,6 +924,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         def num(v, nd=0):
             return round(float(v), nd) if isinstance(v, (int, float)) and not isinstance(v, bool) else "N/D"
 
+        a = flat_activity(a)
         typ = ((a.get("activityType") or {}).get("typeKey") or "").lower()
         sp = a.get("averageSpeed")
         speed = "N/D"
@@ -886,26 +935,27 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             else:
                 speed = str(round(sp * 3.6, 1)) + " km/h"
         dist, dur = a.get("distance"), a.get("duration")
-        cad = a.get("averageRunningCadenceInStepsPerMinute")
-        if cad is None:
-            cad = a.get("averageBikingCadenceInRevPerMinute")
+        cad = pick(a, "cad")
+        stride = pick(a, "stride")
         return {
             "distancia_km": num(dist / 1000, 2) if isinstance(dist, (int, float)) else "N/D",
             "duracion_min": num(dur / 60, 1) if isinstance(dur, (int, float)) else "N/D",
             "ritmo_velocidad": speed,
             "fc_media": num(a.get("averageHR")), "fc_max": num(a.get("maxHR")),
             "calorias": num(a.get("calories")), "desnivel_m": num(a.get("elevationGain")),
-            "potencia_w": num(a.get("avgPower")), "cadencia": num(cad),
+            "potencia_w": num(pick(a, "power")), "cadencia": num(cad),
             "carga_entrenamiento": num(a.get("activityTrainingLoad")),
             "efecto_aerobico": num(a.get("aerobicTrainingEffect"), 1), "efecto_anaerobico": num(a.get("anaerobicTrainingEffect"), 1),
-            "zancada_m": num(a.get("avgStrideLength") / 100 if isinstance(a.get("avgStrideLength"), (int, float)) and a.get("avgStrideLength") > 10 else a.get("avgStrideLength"), 2),
-            "contacto_suelo_ms": num(a.get("avgGroundContactTime")),
+            "zancada_m": num(stride / 100 if stride is not None and stride > 10 else stride, 2),
+            "contacto_suelo_ms": num(pick(a, "gct")),
             "temperatura_c": num(a.get("averageTemperature") if a.get("averageTemperature") is not None else a.get("avgTemperature"), 1),
             "temperatura_max_c": num(a.get("maxTemperature"), 1),
-            "cadencia_max": num(a.get("maxRunningCadenceInStepsPerMinute")),
-            "oscilacion_vertical_cm": num(a.get("avgVerticalOscillation"), 1),
-            "ratio_vertical": num(a.get("avgVerticalRatio"), 1),
-            "potencia_max_w": num(a.get("maxPower")),
+            "cadencia_max": num(pick(a, "mcad")),
+            "oscilacion_vertical_cm": num(pick(a, "vosc"), 1),
+            "ratio_vertical": num(pick(a, "vratio"), 1),
+            "potencia_max_w": num(pick(a, "mpower")),
+            "stamina_inicio": num(pick(a, "stam_ini")),
+            "stamina_fin": num(pick(a, "stam_fin")),
         }
 
     def recent_acts(uid):
