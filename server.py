@@ -150,6 +150,11 @@ def fail(e, tag="API_ERROR", status=400):
 
 @app.exception_handler(ApiError)
 def api_error_handler(request, exc):
+    if exc.kind == "auth":
+        try:
+            reauth_mark(current_user(request.headers.get("authorization")), exc.message)
+        except Exception:
+            pass
     return JSONResponse({"error": exc.message, "kind": exc.kind, "retry_at": exc.retry_at}, status_code=exc.status)
 
 
@@ -167,6 +172,32 @@ def pause_store():
             print("[garmin] pausa sin Firestore, se usa memoria: " + str(e)[:120], flush=True)
             _pause_fs["s"] = None
     return _pause_fs["s"]
+
+
+_reauth_mem = {}
+
+
+def reauth_mark(uid, reason):
+    _reauth_mem[uid] = time.time()
+    bound(_reauth_mem, 2000)
+    fs = pause_store()
+    if fs:
+        try:
+            fs.set("garmin_meta", "reauth_" + uid, {"uid": uid, "at": time.time(), "reason": str(reason)[:200]})
+        except Exception as e:
+            print("[garmin] no se pudo guardar el aviso de reconexión: " + type(e).__name__, flush=True)
+
+
+def reauth_clear(uid):
+    if _reauth_mem.pop(uid, None) is None and pause_store() is None:
+        return
+    fs = pause_store()
+    if fs:
+        try:
+            if fs.get("garmin_meta", "reauth_" + uid):
+                fs.delete("garmin_meta", "reauth_" + uid)
+        except Exception:
+            pass
 
 
 def pause_id(ident):
@@ -344,8 +375,17 @@ DEMO_WORKOUT = """## Análisis de recuperación hoy
 _db = contextvars.ContextVar("db")
 
 
+def make_client():
+    url, key = os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"]
+    try:
+        from supabase.lib.client_options import ClientOptions
+        return create_client(url, key, options=ClientOptions(postgrest_client_timeout=20))
+    except Exception:
+        return create_client(url, key)
+
+
 def new_db():
-    client = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+    client = make_client()
     _db.set(client)
     return client
 
@@ -392,11 +432,30 @@ def current_user(authorization):
     return uid
 
 
+LOCAL_TZ = ZoneInfo(os.environ.get("APP_TZ") or "Europe/Madrid")
+
+
+def today_local():
+    return datetime.datetime.now(LOCAL_TZ).date()
+
+
+def bound(d, n):
+    if len(d) > n:
+        for k in list(d)[: len(d) - n]:
+            v = d.get(k)
+            if hasattr(v, "locked") and v.locked():
+                continue
+            d.pop(k, None)
+
+
 _hits = {}
 
 
 def rate_limit(uid, bucket, limit, window=3600):
     now = time.time()
+    if len(_hits) > 5000:
+        for k in [k for k, v in _hits.items() if not v or v[-1] < now - 3600]:
+            _hits.pop(k, None)
     q = _hits.setdefault((uid, bucket), deque())
     while q and q[0] < now - window:
         q.popleft()
@@ -700,7 +759,7 @@ def fetch_metrics_garth(dump):
 
     client = Garmin()
     client.garth.loads(dump)
-    today = datetime.date.today().isoformat()
+    today = today_local().isoformat()
     sleep = safe(lambda: client.get_sleep_data(today)) or {}
     dto = sleep.get("dailySleepDTO") or {}
     seconds = dto.get("sleepTimeSeconds")
@@ -754,8 +813,8 @@ def fetch_metrics(api_key, garth=None):
 
 def fetch_metrics_api(api_key):
     garmin_token(api_key)
-    today = datetime.date.today().isoformat()
-    yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+    today = today_local().isoformat()
+    yesterday = (today_local() - datetime.timedelta(days=1)).isoformat()
     lock = threading.Lock()
     used = [0]
 
@@ -872,10 +931,10 @@ def fresh_cache(uid, force):
 
 
 def demo_metrics():
-    now = datetime.datetime.now()
+    now = datetime.datetime.now(LOCAL_TZ).replace(tzinfo=None)
     stamp = lambda days: (now - datetime.timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     return {
-        "fecha": datetime.date.today().isoformat(),
+        "fecha": today_local().isoformat(),
         "demo": True,
         "sleep_hours": 7.6,
         "sleep_score": 85,
@@ -1107,7 +1166,7 @@ def perf_metrics(rows, prefs=None, rpes=None):
                 delta = round((r["sleep_hours"] - target) * 60)
                 out["sleep_24h"] = {"hours": r["sleep_hours"], "text": fmt_hm(r["sleep_hours"]), "target_h": target, "delta_min": delta, "label": "Sueño 24h: " + fmt_hm(r["sleep_hours"]) + " (" + fmt_delta(delta) + ")", "stale": i == 1}
                 break
-    today = datetime.date.today()
+    today = today_local()
     seen, acts = set(), []
     for r in rows:
         for a in (r.get("activities") or []):
@@ -1168,7 +1227,7 @@ def perf_metrics(rows, prefs=None, rpes=None):
     if sleep_def:
         reasons.append("sueño 24h " + str(s24["delta_min"]) + " min bajo tu objetivo")
     signals = sum([hrv_low, rhr_high, sleep_def])
-    today_d = datetime.date.today()
+    today_d = today_local()
     hard = 0
     for r in (rpes or []):
         try:
@@ -1282,7 +1341,7 @@ def acts_text(rows):
 
 
 def countdown_text(prefs, plan=None):
-    today = datetime.date.today()
+    today = today_local()
     target, label = None, ""
     if isinstance(prefs, dict):
         raw = str(prefs.get("fecha_objetivo") or "")
@@ -1587,6 +1646,8 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
             return {"metrics": fresh, "fresh": True, "last_synced_at": fresh_ts, "ttl": CACHE_TTL}
         key = resolve_api_key(profile, api_key, bearer, bearer_exp)
         metrics, warning = get_metrics(uid, key, garth)
+        if not warning:
+            reauth_clear(uid)
         result = {"metrics": metrics}
         if warning:
             result["cached"] = True
@@ -1610,6 +1671,8 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
         else:
             key = resolve_api_key(profile, api_key, bearer, bearer_exp)
             metrics, warning = get_metrics(uid, key, garth)
+            if not warning:
+                reauth_clear(uid)
             linked = [] if (warning or key.startswith("garth:")) else (safe(lambda: link_new_activities(uid, key, metrics.get("activities"))) or [])
 
     history = recent_history(uid, 7)
@@ -1640,7 +1703,7 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
 
 @app.get("/")
 def index():
-    return FileResponse(os.path.join(BASE_DIR, "public", "index.html"))
+    return FileResponse(os.path.join(BASE_DIR, "public", "index.html"), headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 @app.get("/api/config")
@@ -1778,7 +1841,7 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
     try:
         new_db()
         profiles = sb().table("user_profiles").select("user_id,garmin_api_key_enc,garmin_token_enc").execute().data
-        today = datetime.date.today().isoformat()
+        today = today_local().isoformat()
         synced, skipped, errors = 0, 0, []
         for p in profiles:
             if not (p.get("garmin_api_key_enc") or p.get("garmin_token_enc")):
@@ -1793,7 +1856,11 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
                 run_sync(uid, "sync_and_plan", "Running", "Mantener y mejorar la forma", "Intermedio", 60)
                 synced += 1
             except ApiError as e:
-                errors.append({"user_id": uid, "error": e.message})
+                item = {"user_id": uid, "error": e.message}
+                if e.kind == "auth":
+                    reauth_mark(uid, e.message)
+                    item["reauth"] = True
+                errors.append(item)
             except Exception as e:
                 errors.append({"user_id": uid, "error": redact(e)[:200]})
         return {"synced": synced, "skipped": skipped, "errors": errors}
@@ -1993,7 +2060,7 @@ def store_activity_summaries(uid, activities):
 def pick_activity(items, activity_id=None, started_at=None):
     if activity_id:
         return next((a for a in items if str(a.get("activityId")) == activity_id), None)
-    today = datetime.date.today().isoformat()
+    today = today_local().isoformat()
     todays = [a for a in items if str(a.get("startTimeLocal") or a.get("startTimeGMT") or "").startswith(today)]
     if not todays:
         return None
@@ -2275,6 +2342,8 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
 _chat_mem = {}
 CHAT_MAX_SESSIONS = 30
 CHAT_MAX_MSGS = 200
+CHAT_KEEP_MSGS = 60
+CHAT_SUMMARY_MAX = 6000
 SID_RE = re.compile(r"^[a-z0-9]{6,24}$")
 
 
@@ -2331,6 +2400,7 @@ def chat_save(doc):
     store = pause_store()
     if store is None:
         _chat_mem[doc["uid"] + "_" + doc["id"]] = doc
+        bound(_chat_mem, 1000)
     else:
         store.set("chat_sessions", doc["uid"] + "_" + doc["id"], doc)
 
@@ -2338,6 +2408,7 @@ def chat_save(doc):
 def maybe_compact(uid, sid, gemini_key, force=False):
     key = uid + "_" + sid
     with _compact_guard:
+        bound(_compact_locks, 2000)
         lock = _compact_locks.setdefault(key, threading.Lock())
     if not lock.acquire(blocking=False):
         return False
@@ -2359,7 +2430,7 @@ def maybe_compact(uid, sid, gemini_key, force=False):
             summary = compact_summary(doc.get("rolling_summary") or "", msgs[done:upto], gemini_key)
         except GeminiUnavailable:
             return False
-        doc.update(rolling_summary=summary, compacted_upto=upto, compacted_at=now_iso())
+        doc.update(rolling_summary=str(summary)[:CHAT_SUMMARY_MAX], compacted_upto=upto, compacted_at=now_iso())
         chat_save(doc)
         return True
     finally:
@@ -2446,11 +2517,15 @@ def chat_session_put(sid: str, body: ChatSaveIn, authorization: Optional[str] = 
             else:
                 store.delete("chat_sessions", uid + "_" + str(oldest.get("id")))
         prev = (_chat_mem.get(key) if store is None else store.get("chat_sessions", key)) or {}
-        doc = {"uid": uid, "id": sid, "title": (body.title or "Nueva conversación").strip()[:80] or "Nueva conversación", "messages": clean_msgs(body.messages),
+        full = clean_msgs(body.messages)
+        kept = full[-CHAT_KEEP_MSGS:]
+        dropped = len(full) - len(kept)
+        doc = {"uid": uid, "id": sid, "title": (body.title or "Nueva conversación").strip()[:80] or "Nueva conversación", "messages": kept,
                "created_at": prev.get("created_at") or now_iso(), "updated_at": now_iso(),
-               "rolling_summary": prev.get("rolling_summary") or "", "compacted_upto": min(int(prev.get("compacted_upto") or 0), len(clean_msgs(body.messages)))}
+               "rolling_summary": str(prev.get("rolling_summary") or "")[:CHAT_SUMMARY_MAX], "compacted_upto": max(0, min(int(prev.get("compacted_upto") or 0), len(full)) - dropped)}
         if store is None:
             _chat_mem[key] = doc
+            bound(_chat_mem, 1000)
         else:
             store.set("chat_sessions", key, doc)
         return {"id": sid, "updated_at": doc["updated_at"]}
@@ -2813,7 +2888,7 @@ def complete_session(body: CompleteIn, authorization: Optional[str] = Header(Non
             failure = e.message
         if actual is None:
             if live or elapsed:
-                actual = {"source": "live" if live else "manual", "duration_min": round(elapsed, 1) if elapsed else None, "date": datetime.datetime.now().isoformat(timespec="seconds")}
+                actual = {"source": "live" if live else "manual", "duration_min": round(elapsed, 1) if elapsed else None, "date": datetime.datetime.now(LOCAL_TZ).replace(tzinfo=None).isoformat(timespec="seconds")}
                 if live and live.get("distance_km"):
                     actual["distance_km"] = live["distance_km"]
                     actual["pace_min_km"] = live.get("pace_min_km")
@@ -2920,6 +2995,7 @@ def ana_save(uid, aid, text):
     key = uid + "_" + aid
     doc = {"uid": uid, "activity_id": aid, "analysis": text, "created_at": now_iso()}
     _ana_mem[key] = doc
+    bound(_ana_mem, 500)
     store = pause_store()
     if store is not None:
         safe(lambda: store.set("activity_analysis", key, doc))
@@ -3073,7 +3149,7 @@ def monday_of(day):
 
 
 def plan_start(old_plan, n_weeks):
-    today = datetime.date.today()
+    today = today_local()
     try:
         old = datetime.date.fromisoformat((old_plan or {}).get("start_date") or "")
         if 0 <= (today - old).days < 7 * max(n_weeks, 1):
@@ -3090,9 +3166,9 @@ def session_date(plan, week, day, roll=True, today=None):
     try:
         start = datetime.date.fromisoformat(plan.get("start_date") or "")
     except Exception:
-        start = monday_of(datetime.date.today())
+        start = monday_of(today_local())
     target = start + datetime.timedelta(days=7 * week + wd)
-    today = today or datetime.date.today()
+    today = today or today_local()
     if roll and target < today:
         target += datetime.timedelta(days=7 * (((today - target).days + 6) // 7))
     return target
@@ -3262,7 +3338,7 @@ def link_new_activities(uid, key, summaries):
     rows = sb().table("session_logs").select("week_idx,day_idx,activity_id,actual,live").eq("user_id", uid).execute().data or []
     linked_ids = {r["activity_id"] for r in rows if r.get("activity_id")}
     by_slot = {(r["week_idx"], r["day_idx"]): r for r in rows}
-    today, todo = datetime.date.today(), []
+    today, todo = today_local(), []
     for a in summaries:
         aid, ds = a.get("id"), str(a.get("date") or "")[:10]
         if not aid or aid in linked_ids:
@@ -3336,22 +3412,47 @@ ICON_SVG = (
     '<path d="M196 262l44 44 84-98" fill="none" stroke="#818CF8" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 )
 
-SW_JS = (
-    'var CACHE="gc-v1";\n'
+SW_TEMPLATE = (
+    'var CACHE="gc-__BUILD__";\n'
     'self.addEventListener("install",function(e){self.skipWaiting()});\n'
-    'self.addEventListener("activate",function(e){e.waitUntil(self.clients.claim())});\n'
+    'self.addEventListener("activate",function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==CACHE}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});\n'
+    'function put(key,res){if(res&&(res.ok||res.type==="opaque")){var c=res.clone();caches.open(CACHE).then(function(x){return x.put(key,c)}).catch(function(){})}}\n'
+    'function net(url,key,ms){return new Promise(function(ok,ko){\n'
+    '  var done=false,t=setTimeout(function(){caches.match(key).then(function(h){if(h&&!done){done=true;ok(h)}})},ms);\n'
+    '  fetch(url,{cache:"no-store",credentials:"same-origin"}).then(function(res){\n'
+    '    clearTimeout(t);put(key,res);if(done)return;done=true;\n'
+    '    if(res.ok){ok(res)}else{caches.match(key).then(function(h){ok(h||res)})}\n'
+    '  }).catch(function(err){clearTimeout(t);if(done)return;done=true;caches.match(key).then(function(h){if(h){ok(h)}else{ko(err)}})})\n'
+    '})}\n'
     'self.addEventListener("fetch",function(e){\n'
     '  var r=e.request;\n'
-    '  if(r.method!=="GET"||new URL(r.url).pathname.indexOf("/api/")===0){return}\n'
-    '  e.respondWith(fetch(r).then(function(res){\n'
-    '    var copy=res.clone();\n'
-    '    caches.open(CACHE).then(function(c){c.put(r,copy)}).catch(function(){});\n'
-    '    return res\n'
-    '  }).catch(function(){\n'
-    '    return caches.match(r).then(function(hit){return hit||new Response("Sin conexión",{status:503,headers:{"Content-Type":"text/plain; charset=utf-8"}})})\n'
+    '  if(r.method!=="GET"){return}\n'
+    '  var u=new URL(r.url);\n'
+    '  if(u.origin===self.location.origin){\n'
+    '    if(u.pathname.indexOf("/api/")===0||u.pathname==="/sw.js"){return}\n'
+    '    var key=(r.mode==="navigate"||u.pathname==="/"||u.pathname==="/index.html")?"/":r.url;\n'
+    '    e.respondWith(net(r.url,key,6000).catch(function(){return new Response("Sin conexión",{status:503,headers:{"Content-Type":"text/plain; charset=utf-8"}})}));\n'
+    '    return\n'
+    '  }\n'
+    '  e.respondWith(caches.match(r).then(function(hit){\n'
+    '    var f=fetch(r).then(function(res){put(r,res);return res}).catch(function(){return hit});\n'
+    '    return hit||f\n'
     '  }))\n'
     '});\n'
 )
+
+
+def build_id():
+    commit = (os.environ.get("RENDER_GIT_COMMIT") or "").strip()
+    if commit:
+        return re.sub(r"[^A-Za-z0-9]", "", commit)[:12]
+    try:
+        return str(int(os.path.getmtime(os.path.join(BASE_DIR, "public", "index.html"))))
+    except OSError:
+        return "0"
+
+
+SW_JS = SW_TEMPLATE.replace("__BUILD__", build_id())
 
 
 @app.get("/manifest.json")

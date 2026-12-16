@@ -100,6 +100,7 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 </section>
 
 <main id="app" class="hidden max-w-md mx-auto px-4 pt-6">
+<div id="reauthBar" class="hidden sticky top-0 z-[60] -mx-4 px-4 py-2 mb-3 flex items-center justify-between gap-3 text-sm" style="background:#dc2626;color:#fff"><span id="reauthMsg">Tu sesión de Garmin ha caducado. Reconecta tu cuenta en Ajustes para seguir sincronizando.</span><button id="reauthBtn" class="shrink-0 rounded-lg px-3 py-1 font-semibold" style="background:#fff;color:#b91c1c">Reconectar</button></div>
 <section id="tab-hoy">
 <div class="flex items-center justify-between">
 <div><p class="lbl" id="today"></p><h2 class="text-[28px] font-semibold mt-1">Mi Día</h2></div>
@@ -467,6 +468,8 @@ b.disabled=false});
 const DEFAULT_KEY="et7-cdKjeCwTE5zX_vPGNnWK7FZfwZpY";
 const appKey=()=>{try{return localStorage.getItem("api_key")||localStorage.getItem("gc_appkey")||DEFAULT_KEY}catch(e){return DEFAULT_KEY}};
 let wakeN=0;
+function showReauth(on,msg){const b=$("reauthBar");if(!b)return;b.classList.toggle("hidden",!on);if(on&&msg)$("reauthMsg").textContent=msg}
+
 const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"Europe/Madrid"}catch(e){return"Europe/Madrid"}})();
 const LONG_API=/^\/api\/(activity\/(analysis|refresh)|metrics\/sync|activities\/sync|workouts\/sync|sync-and-plan|chat|knowledge\/upload|auth\/(login|mfa|import-token))/;
 async function api(path,opts={}){
@@ -477,7 +480,8 @@ try{var r=await fetch(path,{...opts,signal:ac.signal,headers:{"Content-Type":"ap
 }finally{clearTimeout(to);clearTimeout(wt);if(shown){wakeN--;if(wakeN<=0){wakeN=0;$("wakeBar").classList.add("hidden")}}}
 let j={};try{j=await r.json()}catch(e){}
 if(j.key_invalid||j.key_reset){try{Object.keys(localStorage).filter(k=>/gemini|gem_key|gk_/i.test(k)).forEach(k=>localStorage.removeItem(k))}catch(e){}}
-if(!r.ok||j.error){const er=new Error(j.error||j.detail||("Error "+r.status));er.kind=j.kind;er.status=r.status;er.retry_after=j.retry_after;{const u=j.retry_at||j.blocked_until;if(u)showPause(u)}er.retry_at=j.retry_at||j.blocked_until;throw er}
+if(!r.ok||j.error){if((j.kind==="needs_login"||j.kind==="auth")&&!/^\/api\/auth\//.test(path))showReauth(true,"Tu sesión de Garmin ha caducado o no es válida. Reconecta tu cuenta en Ajustes para seguir sincronizando.");const er=new Error(j.error||j.detail||("Error "+r.status));er.kind=j.kind;er.status=r.status;er.retry_after=j.retry_after;{const u=j.retry_at||j.blocked_until;if(u)showPause(u)}er.retry_at=j.retry_at||j.blocked_until;throw er}
+if(/^\/api\/(metrics|activities)\/sync/.test(path)){if(j.warning&&/conecta en Ajustes|caduc|rechaz/i.test(j.warning))showReauth(true,j.warning);else if(!j.cached&&!j.warning)showReauth(false)}
 return j}
 const EYE_ON='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 20C5 20 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 4.2A9.1 9.1 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/></svg>';
@@ -955,6 +959,7 @@ ok.onclick=async()=>{const c=inp.value.replace(/\s/g,"");if(c.length<4)return sa
 ok.disabled=true;say(msg,"Verificando...",true);
 try{await api("/api/auth/mfa",{method:"POST",body:JSON.stringify({code:c})});ok.disabled=false;done(true)}
 catch(e){ok.disabled=false;say(msg,e.message,false);if(e.kind==="mfa_expired"||e.status===429||e.status===403)done(false)}}})}
+document.addEventListener("click",e=>{if(e.target&&e.target.id==="reauthBtn")gotoGarmin()});
 function gotoGarmin(){const t=document.querySelector('[data-tab="set"]');if(t)t.click();setStatus("Conecta tu cuenta de Garmin en Ajustes.",true);setTimeout(()=>{try{$("gcEmail").focus()}catch(e){}},300)}
 function celebrate(){
 const c=document.createElement("canvas");c.style.cssText="position:fixed;inset:0;width:100%;height:100%;z-index:80;pointer-events:none";document.body.appendChild(c);
@@ -999,6 +1004,7 @@ async function loadGc(){
 try{const j=await api("/api/auth/status");
 gcConn=!!j.connected;$("gcOk").classList.toggle("hidden",!j.connected);$("gcForm").classList.toggle("hidden",!!j.connected);
 $("gcOkMail").textContent=j.email||"";
+showReauth(!!j.reauth);
 $("gcState").textContent=j.awaiting_mfa?"Esperando el código de verificación.":"Sin conectar.";
 if(j.paused_until)showPause(j.paused_until)}catch(e){}}
 async function sendWatch(k,btn,retry){
@@ -1369,7 +1375,7 @@ else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];cha
 async function init(){
 eyeify();
 $("today").textContent=new Date().toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});
-if("serviceWorker" in navigator){try{navigator.serviceWorker.register("/sw.js").catch(()=>{})}catch(e){}}
+if("serviceWorker" in navigator){try{const had=!!navigator.serviceWorker.controller;let rl=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!had||rl)return;const ae=document.activeElement;if(ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName))return;rl=true;location.reload()});navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).then(reg=>{document.addEventListener("visibilitychange",()=>{if(!document.hidden)reg.update().catch(()=>{})})}).catch(()=>{})}catch(e){}}
 try{
 let cfg=null;
 try{cfg=await (await fetch("/api/config")).json();try{localStorage.setItem("gc_cfg",JSON.stringify(cfg))}catch(e){}}

@@ -31,6 +31,9 @@ STRENGTH_CATEGORIES = [
 ]
 
 
+FS_TIMEOUT = 20
+
+
 class FirestoreStore:
     def __init__(self):
         import firebase_admin
@@ -51,17 +54,17 @@ class FirestoreStore:
         self.db = firestore.client()
 
     def get(self, collection, doc_id):
-        snap = self.db.collection(collection).document(doc_id).get()
+        snap = self.db.collection(collection).document(doc_id).get(timeout=FS_TIMEOUT)
         return snap.to_dict() if snap.exists else None
 
     def set(self, collection, doc_id, data):
-        self.db.collection(collection).document(doc_id).set(data)
+        self.db.collection(collection).document(doc_id).set(data, timeout=FS_TIMEOUT)
 
     def delete(self, collection, doc_id):
-        self.db.collection(collection).document(doc_id).delete()
+        self.db.collection(collection).document(doc_id).delete(timeout=FS_TIMEOUT)
 
     def where(self, collection, field, value):
-        return {s.id: s.to_dict() for s in self.db.collection(collection).where(field, "==", value).stream()}
+        return {s.id: s.to_dict() for s in self.db.collection(collection).where(field, "==", value).stream(timeout=FS_TIMEOUT * 2)}
 
 
 class Failure(Exception):
@@ -364,7 +367,7 @@ def parse_laps(splits, limit=100):
         vosc, vrat = pick(lap, "vosc"), pick(lap, "vratio")
         sini, sfin = pick(lap, "stam_ini"), pick(lap, "stam_fin")
         kind = lap.get("intensityType")
-        out.append({
+        row = {
             "n": i + 1,
             "km": round(dist / 1000, 2) if dist else None,
             "time_s": round(secs) if secs else None,
@@ -383,8 +386,9 @@ def parse_laps(splits, limit=100):
             "stamina_ini": round(sini) if sini is not None else None,
             "stamina_fin": round(sfin) if sfin is not None else None,
             "kind": str(kind).lower() if kind else None,
-        })
-    return out if out and any(x["pace"] or x["hr"] for x in out) else None
+        }
+        out.append({k: v for k, v in row.items() if v is not None})
+    return out if out and any(x.get("pace") or x.get("hr") for x in out) else None
 
 
 DETAIL_MAX = 2
@@ -485,6 +489,21 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         store().set("garmin_auth", uid, doc)
         return dumped
 
+    def safe_get(col, doc_id):
+        try:
+            return store().get(col, doc_id)
+        except Exception:
+            return None
+
+    def mark_expired(uid, reason, doc=None):
+        try:
+            mark = {"uid": uid, "state": "expired", "reason": str(reason)[:200], "expired_at": now()}
+            if doc and doc.get("email"):
+                mark["email"] = doc["email"]
+            store().set("garmin_auth", uid, mark)
+        except Exception as e:
+            print("[garmin] no se pudo marcar la sesión como caducada: " + type(e).__name__, flush=True)
+
     def connected_client(uid):
         doc = store().get("garmin_auth", uid)
         if not doc or not doc.get("tokens"):
@@ -496,10 +515,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         except Exception as e:
             err = explain(e)
             if err.kind == "auth":
-                try:
-                    store().delete("garmin_auth", uid)
-                except Exception:
-                    pass
+                mark_expired(uid, err.message, doc)
                 err = Failure("Sesión no iniciada, conecta en Ajustes (la sesión de Garmin caducó)", 401, "needs_login")
             raise err
         client._loaded_tokens = tokens
@@ -602,7 +618,12 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         def go():
             doc = store().get("garmin_auth", uid)
             pending = store().get("garmin_mfa", uid)
+            flag = safe_get("garmin_meta", "reauth_" + uid)
+            reauth = bool(doc and doc.get("state") == "expired") or bool(flag and flag.get("at"))
+            reason = (doc or {}).get("reason") or (flag or {}).get("reason")
             return {
+                "reauth": reauth,
+                "reauth_reason": reason if reauth else None,
                 "connected": bool(doc and doc.get("tokens")),
                 "awaiting_mfa": bool(pending and now() - pending.get("created_at", 0) < MFA_TTL),
                 "email": deps.dec(doc["email"]) if doc and doc.get("email") else None,
@@ -1071,6 +1092,8 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                         persist(uid, client)
                 except Exception as e:
                     f = e if isinstance(e, Failure) else explain(e)
+                    if f.kind == "auth":
+                        mark_expired(uid, f.message, store().get("garmin_auth", uid))
                     try:
                         if f.kind not in ("rate_limited", "blocked", "needs_login"):
                             store().set("garmin_meta", "live_" + uid, {**meta, "at": time.time() - LIVE_INTERVAL + 120})
@@ -1137,6 +1160,19 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 pass
 
         def go():
+            lock = user_lock(uid)
+            if not lock.acquire(blocking=False):
+                return {"new": 0, "recent": recent_acts(uid), "busy": True}
+            try:
+                return body()
+            except Failure as f:
+                if f.kind == "auth":
+                    mark_expired(uid, f.message, safe_get("garmin_auth", uid))
+                raise
+            finally:
+                lock.release()
+
+        def body():
             client = connected_client(uid)
             today = local_today(tz)
             acts = client.get_activities_by_date((today - datetime.timedelta(days=2)).isoformat(), today.isoformat())
