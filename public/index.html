@@ -474,9 +474,9 @@ const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"Eur
 const LONG_API=/^\/api\/(activity\/(analysis|refresh)|metrics\/sync|activities\/sync|workouts\/sync|sync-and-plan|chat|knowledge\/upload|auth\/(login|mfa|import-token))/;
 async function api(path,opts={}){
 let shown=false;const wt=setTimeout(()=>{shown=true;wakeN++;$("wakeBar").classList.remove("hidden")},3000);
-const ac=new AbortController(),to=setTimeout(()=>ac.abort(),opts.timeoutMs||(LONG_API.test(path)?170000:80000));
+const ac=new AbortController(),to=setTimeout(()=>ac.abort(),opts.timeoutMs||(path==="/api/chat"?110000:LONG_API.test(path)?170000:80000));
 try{var r=await fetch(path,{...opts,signal:ac.signal,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{}),...(opts.headers||{})}});
-}catch(e){const er=new Error(e&&e.name==="AbortError"?"El servidor está tardando más de lo normal (puede estar despertando). Espera unos segundos y vuelve a intentarlo.":"No he podido conectar con el servidor (puede estar despertando). Reintenta en unos segundos.");er.network=true;throw er
+}catch(e){const ab=!!(e&&e.name==="AbortError");const er=new Error(ab?"El servidor está tardando más de lo normal (puede estar despertando). Espera unos segundos y vuelve a intentarlo.":"No he podido conectar con el servidor (puede estar despertando). Reintenta en unos segundos.");er.network=true;er.aborted=ab;throw er
 }finally{clearTimeout(to);clearTimeout(wt);if(shown){wakeN--;if(wakeN<=0){wakeN=0;$("wakeBar").classList.add("hidden")}}}
 let j={};try{j=await r.json()}catch(e){}
 if(j.key_invalid||j.key_reset){try{Object.keys(localStorage).filter(k=>/gemini|gem_key|gk_/i.test(k)).forEach(k=>localStorage.removeItem(k))}catch(e){}}
@@ -1241,12 +1241,14 @@ const prev=chat.slice(-4).map(m=>({role:m.role,content:m.content}));
 chat.push({role:"user",content:text});
 busy=true;$("chatSend").disabled=true;$("chatIn").value="";renderChat();
 try{
-const payload=JSON.stringify({message:text,history:prev,session_id:chatId||undefined});
+const rid=(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2,12)).replace(/[^A-Za-z0-9_-]/g,"").slice(0,36);
+const payload=JSON.stringify({message:text,history:prev,session_id:chatId||undefined,rid});
 let j;
-try{j=await api("/api/chat",{method:"POST",body:payload})}
+for(let n=0;;n++){
+try{j=await api("/api/chat",{method:"POST",body:payload});break}
 catch(e1){
-if(/load failed|failed to fetch|networkerror/i.test(String(e1.message))){await new Promise(z=>setTimeout(z,2000));j=await api("/api/chat",{method:"POST",body:payload})}
-else throw e1}
+if(e1.network&&n<3){await new Promise(z=>setTimeout(z,[1500,4000,8000][n]));continue}
+throw e1}}
 const msg={role:"assistant",content:j.reply||"Listo.",workout:false,prefs:false,quick:Array.isArray(j.quick_replies)?j.quick_replies.slice(0,4):[]};
 if(j.updated_workout!=null&&cur){
 cur.workout=j.updated_workout;
