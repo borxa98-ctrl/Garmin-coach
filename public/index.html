@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>try{const m=/[#&]k=([^&]+)/.exec(location.hash);if(m){localStorage.setItem("gc_appkey",decodeURIComponent(m[1]));history.replaceState(null,"",location.pathname+location.search)}}catch(e){}</script>
+<script>try{fetch("/api/health",{cache:"no-store",keepalive:true}).catch(function(){})}catch(e){}try{const m=/[#&]k=([^&]+)/.exec(location.hash);if(m){localStorage.setItem("gc_appkey",decodeURIComponent(m[1]));history.replaceState(null,"",location.pathname+location.search)}}catch(e){}</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Garmin AI Coach</title>

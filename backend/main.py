@@ -316,6 +316,48 @@ ALIASES = {
 }
 
 
+FUZZY = {
+    "vosc": (("vertical", "oscil"), ("ratio", "max", "min", "balance", "stddev")),
+    "vratio": (("vertical", "ratio"), ("max", "min", "balance", "stddev")),
+    "gct": (("ground", "contact"), ("balance", "max", "min", "stddev", "percent")),
+    "stride": (("stride",), ("max", "min", "stddev", "count")),
+    "power": (("power",), ("max", "min", "norm", "zone", "ftp", "weight", "time", "balance", "left", "right", "curve", "ratio", "stddev")),
+    "mpower": (("power", "max"), ("time", "zone", "norm", "ftp", "weight", "balance", "left", "right", "curve", "ratio", "20min", "1min", "5min")),
+    "cad": (("cadence",), ("max", "min", "total", "time", "zone", "stddev", "ratio", "percent")),
+    "mcad": (("cadence", "max"), ("time", "zone", "stddev", "ratio", "percent")),
+    "stam_ini": (("stamina", "begin"), ("end", "finish", "final", "minimum", "max")),
+    "stam_fin": (("stamina", "end"), ("begin", "start", "minimum", "max")),
+}
+FUZZY_EXTRA = {
+    "stam_ini": (("stamina", "start"), ("stamina", "initial")),
+    "stam_fin": (("stamina", "finish"), ("stamina", "final"), ("stamina", "last")),
+}
+
+
+def _norm(name):
+    return re.sub(r"[^a-z0-9]", "", str(name).lower())
+
+
+def fuzzy_pick(d, key):
+    rule = FUZZY.get(key)
+    if not rule:
+        return None
+    need, deny = rule
+    groups = [need] + list(FUZZY_EXTRA.get(key, ()))
+    found = []
+    for name, value in d.items():
+        v = _num(value)
+        if v is None:
+            continue
+        n = _norm(name)
+        if any(all(w in n for w in g) for g in groups) and not any(w in n for w in deny):
+            found.append((0 if ("avg" in n or "average" in n) else 1, len(n), n, v))
+    if not found:
+        return None
+    found.sort()
+    return found[0][3]
+
+
 def pick(d, key):
     if not isinstance(d, dict):
         return None
@@ -323,7 +365,7 @@ def pick(d, key):
         v = _num(d.get(name))
         if v is not None:
             return v
-    return None
+    return fuzzy_pick(d, key)
 
 
 def flat_activity(a):
