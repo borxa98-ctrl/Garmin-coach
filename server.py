@@ -1365,7 +1365,7 @@ def countdown_text(prefs, plan=None):
 
 
 MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
-FALLBACK_CODES = ("503", "429", "404", "500", "502", "unavailable", "resource_exhausted", "not_found", "overloaded", "internal", "timed out", "timeout", "connection")
+FALLBACK_CODES = ("503", "429", "404", "500", "502", "504", "deadline", "unavailable", "resource_exhausted", "not_found", "overloaded", "internal", "timed out", "timeout", "connection")
 DEAD_MODELS = set()
 
 
@@ -1391,6 +1391,7 @@ def gemini_budget(total=None, per_key=None, read_cap=None):
     _gk.total_dl = time.time() + total if total else None
     _gk.key_s = per_key
     _gk.read_cap = read_cap
+    _gk.fast = bool(total)
     _gk.deadline = None
 
 
@@ -1403,12 +1404,22 @@ class GeminiHTTPError(Exception):
 def gemini_post(api_key, model, contents, config):
     payload = dict(config or {})
     payload["contents"] = [{"role": "user", "parts": [{"text": contents}]}]
+    fast = getattr(_gk, "fast", False)
+    if fast:
+        thinking = {"thinkingBudget": 0} if model.startswith("gemini-2.5") else {"thinkingLevel": "low"}
+        payload["generationConfig"] = {**(payload.get("generationConfig") or {}), "thinkingConfig": thinking}
     r = requests.post(
         GEMINI_BASE + model + ":generateContent",
         headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         timeout=gemini_timeout(),
     )
+    if fast and r.status_code == 400 and "thinking" in r.text.lower():
+        _gk.fast = False
+        try:
+            return gemini_post(api_key, model, contents, config)
+        finally:
+            _gk.fast = True
     if r.status_code != 200:
         status = ""
         try:
@@ -2250,9 +2261,9 @@ def parse_chat_json(text):
     }
 
 
-CHAT_BUDGET_S = 70
-CHAT_KEY_S = 42
-CHAT_READ_S = 20
+CHAT_BUDGET_S = 90
+CHAT_KEY_S = 65
+CHAT_READ_S = 30
 CHAT_KB_CHARS = 9000
 CHAT_RID_RE = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
 _chat_jobs = {}
@@ -2320,7 +2331,7 @@ def chat(body: ChatIn, background: BackgroundTasks, authorization: Optional[str]
             jk = uid + "_" + rid
             with _chat_jobs_lock:
                 now = time.time()
-                for k in [k for k, v in _chat_jobs.items() if v["t"] < now - 300]:
+                for k in [k for k, v in _chat_jobs.items() if v["t"] < now - 1800]:
                     _chat_jobs.pop(k, None)
                 job = _chat_jobs.get(jk)
                 if job is None:
@@ -2335,7 +2346,7 @@ def chat(body: ChatIn, background: BackgroundTasks, authorization: Optional[str]
                 job = None
         result = chat_run(uid, body, background)
         if owner:
-            job["res"] = result
+            job["res"], job["t"] = result, time.time()
         return result
     except ApiError:
         raise

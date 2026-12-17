@@ -478,7 +478,7 @@ const ac=new AbortController(),to=setTimeout(()=>ac.abort(),opts.timeoutMs||(pat
 try{var r=await fetch(path,{...opts,signal:ac.signal,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{}),...(opts.headers||{})}});
 }catch(e){const ab=!!(e&&e.name==="AbortError");const er=new Error(ab?"El servidor está tardando más de lo normal (puede estar despertando). Espera unos segundos y vuelve a intentarlo.":"No he podido conectar con el servidor (puede estar despertando). Reintenta en unos segundos.");er.network=true;er.aborted=ab;throw er
 }finally{clearTimeout(to);clearTimeout(wt);if(shown){wakeN--;if(wakeN<=0){wakeN=0;$("wakeBar").classList.add("hidden")}}}
-let j={};try{j=await r.json()}catch(e){}
+let j={};try{j=await r.json()}catch(e){if(path==="/api/chat"&&(r.ok||[502,503,504].includes(r.status))){const er=new Error("No he podido conectar con el servidor (puede estar despertando). Reintenta en unos segundos.");er.network=true;throw er}}
 if(j.key_invalid||j.key_reset){try{Object.keys(localStorage).filter(k=>/gemini|gem_key|gk_/i.test(k)).forEach(k=>localStorage.removeItem(k))}catch(e){}}
 if(!r.ok||j.error){if((j.kind==="needs_login"||j.kind==="auth")&&!/^\/api\/auth\//.test(path))showReauth(true,"Tu sesión de Garmin ha caducado o no es válida. Reconecta tu cuenta en Ajustes para seguir sincronizando.");const er=new Error(j.error||j.detail||("Error "+r.status));er.kind=j.kind;er.status=r.status;er.retry_after=j.retry_after;{const u=j.retry_at||j.blocked_until;if(u)showPause(u)}er.retry_at=j.retry_at||j.blocked_until;throw er}
 if(/^\/api\/(metrics|activities)\/sync/.test(path)){if(j.warning&&/conecta en Ajustes|caduc|rechaz/i.test(j.warning))showReauth(true,j.warning);else if(!j.cached&&!j.warning)showReauth(false)}
@@ -1247,7 +1247,7 @@ let j;
 for(let n=0;;n++){
 try{j=await api("/api/chat",{method:"POST",body:payload});break}
 catch(e1){
-if(e1.network&&n<3){await new Promise(z=>setTimeout(z,[1500,4000,8000][n]));continue}
+if(e1.network&&n<3){if(document.hidden)await new Promise(z=>{const f=()=>{if(!document.hidden){document.removeEventListener("visibilitychange",f);z()}};document.addEventListener("visibilitychange",f)});await new Promise(z=>setTimeout(z,[1500,4000,8000][n]));continue}
 throw e1}}
 const msg={role:"assistant",content:j.reply||"Listo.",workout:false,prefs:false,quick:Array.isArray(j.quick_replies)?j.quick_replies.slice(0,4):[]};
 if(j.updated_workout!=null&&cur){
