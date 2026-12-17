@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 import requests
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import BackgroundTasks, FastAPI, Header, Path as PathParam
+from fastapi import FastAPI, Header, Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from supabase import create_client
@@ -101,8 +101,13 @@ def ip_limited(ip, bucket, limit, window):
     return False
 
 
+GEMINI_TOTAL_S = 82
+_gemini_deadline = contextvars.ContextVar("gemini_deadline", default=None)
+
+
 @app.middleware("http")
 async def security_layer(request, call_next):
+    _gemini_deadline.set(time.time() + GEMINI_TOTAL_S)
     path = request.url.path
     blocked = None
     if path.startswith("/api/") and request.method != "OPTIONS":
@@ -1378,13 +1383,14 @@ class GeminiDeadline(Exception):
 
 def gemini_timeout():
     cap = getattr(_gk, "read_cap", None) or 75
+    connect = 4.0
     dl = getattr(_gk, "deadline", None)
     if dl is not None:
         left = dl - time.time()
-        if left < 4:
+        if left < 6:
             raise GeminiDeadline("tiempo agotado")
-        cap = min(cap, left)
-    return (8, cap)
+        cap = min(cap, left - connect)
+    return (connect, cap)
 
 
 def gemini_budget(total=None, per_key=None, read_cap=None):
@@ -1406,7 +1412,8 @@ def gemini_post(api_key, model, contents, config):
     payload["contents"] = [{"role": "user", "parts": [{"text": contents}]}]
     fast = getattr(_gk, "fast", False)
     if fast:
-        thinking = {"thinkingBudget": 0} if model.startswith("gemini-2.5") else {"thinkingLevel": "low"}
+        level = getattr(_gk, "level", None) or "low"
+        thinking = {"thinkingBudget": 0} if model.startswith("gemini-2.5") else {"thinkingLevel": level}
         payload["generationConfig"] = {**(payload.get("generationConfig") or {}), "thinkingConfig": thinking}
     r = requests.post(
         GEMINI_BASE + model + ":generateContent",
@@ -1432,6 +1439,7 @@ def gemini_post(api_key, model, contents, config):
     except ValueError:
         raise GeminiHTTPError(502, "BAD_GATEWAY", "respuesta no válida")
     cands = data.get("candidates") or [{}]
+    _gk.truncated = (cands[0] or {}).get("finishReason") == "MAX_TOKENS"
     parts = ((cands[0] or {}).get("content") or {}).get("parts") or []
     return "".join(p.get("text") or "" for p in parts if isinstance(p, dict) and not p.get("thought"))
 
@@ -1540,15 +1548,19 @@ def key_is_bad(k):
     return True
 
 
-def env_gemini_keys():
-    seen, keys = set(), []
+def env_gemini_entries() -> List[tuple]:
+    seen, out = set(), []
     for name in ("GEMINI_API_KEY", "DEFAULT_GEMINI_KEY"):
-        for part in re.split(r"[,;\s]+", os.environ.get(name) or ""):
-            k = clean_key(part)
-            if plausible_key(k) and k not in seen:
+        parts = [k for k in (clean_key(p) for p in re.split(r"[,;\s]+", os.environ.get(name) or "")) if plausible_key(k)]
+        for n, k in enumerate(parts, 1):
+            if k not in seen:
                 seen.add(k)
-                keys.append(k)
-    return keys
+                out.append((name + ("#" + str(n) if len(parts) > 1 else ""), k))
+    return out
+
+
+def env_gemini_keys() -> List[str]:
+    return [k for _, k in env_gemini_entries()]
 
 
 def env_gemini_key():
@@ -1556,18 +1568,19 @@ def env_gemini_key():
     return keys[0] if keys else ""
 
 
-def gemini_keys(user_key=None):
-    env = env_gemini_keys()
+def gemini_keys(user_key: Optional[str] = None) -> List[tuple]:
+    env = env_gemini_entries()
     if env:
         with _rr_lock:
             off = _rr[0] % len(env)
             _rr[0] += 1
         env = env[off:] + env[:off]
-    out = [("env#" + str(i + 1), k) for i, k in enumerate(env)]
     uk = clean_key(user_key)
-    if plausible_key(uk) and uk not in env:
-        out.insert(0, ("propia", uk))
-    good = [(l, k) for l, k in out if not key_is_bad(k)]
+    out = env
+    if plausible_key(uk):
+        mine = next((label for label, k in env if k == uk), "propia")
+        out = [(mine, uk)] + [(label, k) for label, k in env if k != uk]
+    good = [(label, k) for label, k in out if not key_is_bad(k)]
     return good or out
 
 
@@ -1581,8 +1594,25 @@ def is_key_error(e):
     return any(x in t for x in ("api_key_invalid", "api key not valid", "api key expired", "permission_denied", "unauthenticated", "access_token_type_unsupported"))
 
 
-def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_key=None, json_mode=False, knowledge="", max_tokens=None, temperature=None):
-    config = gen_config(json_mode, knowledge, system_prompt, max_tokens, temperature)
+PLAN_RE = re.compile(r"\b(plan(es|ific\w*)?|tabla|bloque|mesociclo|macrociclo|semanal|mensual|calendario|(\d+|dos|tres|cuatro|cinco|seis|ocho|diez|doce) (semanas|meses)|(una|la pr[oó]xima|pr[oó]xima) semana|un mes|rutina (detallada|completa))\b", re.I)
+SHORT_TOKENS = GEN_MAX_TOKENS
+PLAN_TOKENS = 4096
+RETRY_TOKENS = 8192
+
+
+def wants_long_plan(message: str, turns: Optional[List[Dict[str, Any]]] = None) -> bool:
+    text = str(message or "")
+    if PLAN_RE.search(text):
+        return True
+    if len(text.split()) > 6:
+        return False
+    last_coach = next((str(t.get("content", "")) for t in reversed(turns or []) if t.get("role") != "user"), "")
+    return bool(PLAN_RE.search(last_coach[-600:]))
+
+
+def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_key=None, json_mode=False, knowledge="", max_tokens=None, temperature=None, long_plan: bool = False):
+    limit = max_tokens or (PLAN_TOKENS if long_plan else SHORT_TOKENS)
+    config = gen_config(json_mode, knowledge, system_prompt, limit, temperature)
     text_in = user_prompt
     if history:
         lines = []
@@ -1592,11 +1622,32 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
         if lines:
             text_in = "CONVERSACIÓN PREVIA:\n" + "\n".join(lines) + "\n\n" + user_prompt
     _gk.user_invalid = False
+    _gk.truncated = False
+    _gk.level = "minimal" if long_plan else "low"
+    own_budget = getattr(_gk, "total_dl", None) is None
+    if own_budget:
+        _gk.total_dl = _gemini_deadline.get() or time.time() + GEMINI_TOTAL_S
+    try:
+        out = run_gemini_keys(user_gemini_key, text_in, config)
+        if getattr(_gk, "fast", False) and _gk.truncated and limit < RETRY_TOKENS and _gk.total_dl - time.time() > 35:
+            _gk.level = "minimal"
+            try:
+                out = run_gemini_keys(user_gemini_key, text_in, gen_config(json_mode, knowledge, system_prompt, RETRY_TOKENS, temperature))
+            except GeminiUnavailable:
+                _gk.truncated = True
+        return out
+    finally:
+        _gk.deadline = None
+        if own_budget:
+            _gk.total_dl = None
+
+
+def run_gemini_keys(user_gemini_key: Optional[str], text_in: str, config: Dict[str, Any]) -> str:
     last, soft, tried, quota = None, None, [], 0
     for label, key in gemini_keys(user_gemini_key):
         now = time.time()
         tdl, ks = getattr(_gk, "total_dl", None), getattr(_gk, "key_s", None)
-        if tdl is not None and tdl - now < 4:
+        if tdl is not None and tdl - now < 6:
             break
         ends = [x for x in (tdl, now + ks if ks else None) if x is not None]
         _gk.deadline = min(ends) if ends else None
@@ -1605,12 +1656,16 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
             out = (call_gemini_with_fallback(key, text_in, config) or "").strip()
             if out:
                 return out
+            if getattr(_gk, "truncated", False) and getattr(_gk, "fast", False):
+                return ""
             last = soft = soft or Exception("respuesta vacía")
         except Exception as e:
             last = e
+            code = getattr(e, "code", None)
+            rejected = is_key_error(e) or code == 401
             if isinstance(e, GeminiDeadline):
                 soft = soft or e
-            elif is_key_error(e):
+            elif rejected:
                 mark_bad_key(key)
                 if label == "propia" and is_invalid_key_error(e):
                     _gk.user_invalid = True
@@ -1618,17 +1673,21 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
                 soft = soft or e
                 if is_quota_error(e):
                     quota += 1
-            print(f"[GEMINI_CHAT_ERROR] clave={label} {type(e).__name__}: {redact(e)[:400]}", flush=True)
-    _gk.deadline = None
+            source = "clave propia del usuario" if label == "propia" else "variable " + label
+            verdict = " RECHAZADA" if rejected else ""
+            print(f"[GEMINI_CHAT_ERROR] clave={label} ({source}{verdict} HTTP {code or '-'}) {type(e).__name__}: {' '.join(redact(e).split())[:300]}", flush=True)
     pick = soft or last
+    tdl = getattr(_gk, "total_dl", None)
+    if pick is None and tdl is not None and tdl - time.time() < 6:
+        pick = GeminiDeadline("tiempo agotado")
     err = GeminiUnavailable(str(pick) if pick else "Sin claves de Gemini configuradas")
     err.tried = tried
     err.quota = bool(tried) and quota == len(tried)
     raise err
 
 
-def call_gemini_resilient(prompt, user_key=None, json_mode=False, knowledge="", system=None, max_tokens=None, temperature=None):
-    return generate_ai_response(system, prompt, None, user_key, json_mode, knowledge, max_tokens, temperature)
+def call_gemini_resilient(prompt, user_key=None, json_mode=False, knowledge="", system=None, max_tokens=None, temperature=None, long_plan: bool = False):
+    return generate_ai_response(system, prompt, None, user_key, json_mode, knowledge, max_tokens, temperature, long_plan)
 
 
 def drop_bad_user_key(uid):
@@ -1639,8 +1698,8 @@ def drop_bad_user_key(uid):
     return False
 
 
-def generate_workout(gemini_key, prompt, json_mode=False, knowledge=""):
-    return call_gemini_resilient(prompt, gemini_key, json_mode, knowledge)
+def generate_workout(gemini_key, prompt, json_mode=False, knowledge="", long_plan: bool = False):
+    return call_gemini_resilient(prompt, gemini_key, json_mode, knowledge, long_plan=long_plan)
 
 
 def vitals(metrics, daily):
@@ -1711,7 +1770,7 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
         gemini_key = gemini_key or env_gemini_key()
         metrics = demo_metrics()
     else:
-        gemini_key = ((safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else "") or env_gemini_key()
+        gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
         if fresh:
             metrics, warning, linked = fresh, None, []
         else:
@@ -1895,6 +1954,7 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
             uid = p["user_id"]
             try:
                 new_db()
+                _gemini_deadline.set(None)
                 done = sb().table("workout_history").select("id").eq("user_id", uid).eq("date", today).limit(1).execute().data
                 if done:
                     skipped += 1
@@ -1916,6 +1976,7 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
 
 class ChatIn(BaseModel):
     message: str = Field(..., max_length=4000)
+    request_id: Optional[str] = Field(None, max_length=40)
     rid: Optional[str] = Field(None, max_length=40)
     session_id: Optional[str] = Field(None, max_length=24)
     history: List[Dict[str, Any]] = Field(default_factory=list, max_length=30)
@@ -2261,36 +2322,47 @@ def parse_chat_json(text):
     }
 
 
-CHAT_BUDGET_S = 90
-CHAT_KEY_S = 65
+CHAT_BUDGET_S = 80
+CHAT_KEY_S = 62
 CHAT_READ_S = 30
+CHAT_PLAN_READ_S = 55
+CHAT_WAIT_S = 82
+CHAT_JOB_TTL_S = 1800
+PLAN_COMPACT_RULE = "\n\nSi updated_plan abarca 3 semanas o más: escribe el JSON minificado, omite blocks y notes en cada día, usa en session un máximo de 4 palabras, limita reply a 120 palabras e incluye todas las semanas completas. El máximo son 12 semanas: si piden más, genera las 12 primeras y dilo en reply."
+TRUNCATED_TEXT = "La respuesta era demasiado larga para generarla de una vez y no he guardado nada. Si es un plan, pídemelo en bloques de 4 a 6 semanas."
 CHAT_KB_CHARS = 9000
 CHAT_RID_RE = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
 _chat_jobs = {}
 _chat_jobs_lock = threading.Lock()
 
 
-def chat_run(uid, body, background):
+def chat_run(uid: str, body: ChatIn, started: float) -> tuple:
     message = body.message.strip()
     if not message:
         raise ApiError("Escribe un mensaje.")
     rate_limit(uid, "gemini", limit_per_hour("GEMINI_RATE_PER_HOUR", 30))
     profile = load_profile(uid)
-    gemini_key = ((safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else "") or env_gemini_key()
+    gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
     prefs = (profile or {}).get("preferences") or {}
     record = last_record(uid)
     current_plan = safe(lambda: (load_plan(uid) or {}).get("plan"))
     sid = body.session_id if body.session_id and SID_RE.match(body.session_id) else None
     summary = (safe(lambda: chat_context(uid, sid)) or "") if sid else ""
+    long_plan = wants_long_plan(message, body.history)
     try:
-        gemini_budget(CHAT_BUDGET_S, CHAT_KEY_S, CHAT_READ_S)
-        text = generate_workout(gemini_key, chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or [], summary), json_mode=True, knowledge=safe(lambda: knowledge_block(uid, CHAT_KB_CHARS)) or "")
+        prompt = chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or [], summary) + (PLAN_COMPACT_RULE if long_plan else "")
+        knowledge = safe(lambda: knowledge_block(uid, CHAT_KB_CHARS)) or ""
+        gemini_budget(max(10, CHAT_BUDGET_S - (time.time() - started)), CHAT_KEY_S, CHAT_PLAN_READ_S if long_plan else CHAT_READ_S)
+        text = generate_workout(gemini_key, prompt, json_mode=True, knowledge=knowledge, long_plan=long_plan)
+        truncated = getattr(_gk, "truncated", False)
     except GeminiUnavailable as e:
         print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
-        return {"reply": QUOTA_TEXT if getattr(e, "quota", False) else "No he podido contactar con Gemini: " + gemini_fail_text(e) + " Reintenta en unos segundos.", "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "ai_error": redact(e)[:300]}
+        return {"reply": QUOTA_TEXT if getattr(e, "quota", False) else "No he podido contactar con Gemini: " + gemini_fail_text(e) + " Reintenta en unos segundos.", "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "ai_error": redact(e)[:300]}, None
     finally:
         gemini_budget()
     key_reset = drop_bad_user_key(uid)
+    if truncated:
+        return {"reply": TRUNCATED_TEXT, "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "key_reset": key_reset}, None
     result = parse_chat_json(text)
     result["key_reset"] = key_reset
     if result["updated_workout"] and record:
@@ -2316,45 +2388,52 @@ def chat_run(uid, body, background):
     else:
         result["updated_preferences"] = None
     result["compacted"] = False
-    if sid:
-        background.add_task(safe, lambda: maybe_compact(uid, sid, gemini_key))
-    return result
+    return result, ((lambda: maybe_compact(uid, sid, gemini_key)) if sid else None)
+
+
+def chat_work(uid: str, body: ChatIn, job: Dict[str, Any], started: float) -> None:
+    after = None
+    try:
+        job["res"], after = chat_run(uid, body, started)
+    except Exception as e:
+        job["err"] = e
+    finally:
+        job["t"] = time.time()
+        job["ev"].set()
+    if after:
+        _gemini_deadline.set(None)
+        safe(after)
 
 
 @app.post("/api/chat")
-def chat(body: ChatIn, background: BackgroundTasks, authorization: Optional[str] = Header(None)):
-    job, owner = None, False
+def chat(body: ChatIn, authorization: Optional[str] = Header(None)):
+    started = time.time()
     try:
         uid = current_user(authorization)
-        rid = body.rid if body.rid and CHAT_RID_RE.match(body.rid) else None
-        if rid:
-            jk = uid + "_" + rid
+        rid = body.request_id or body.rid
+        if not (rid and CHAT_RID_RE.match(rid)):
+            rid = uuid.uuid4().hex
+        jk = uid + "_" + rid
+        with _chat_jobs_lock:
+            for k in [k for k, v in _chat_jobs.items() if v["ev"].is_set() and v["t"] < started - CHAT_JOB_TTL_S]:
+                _chat_jobs.pop(k, None)
+            job = _chat_jobs.get(jk)
+            if job is None:
+                job = _chat_jobs[jk] = {"ev": threading.Event(), "res": None, "err": None, "t": started}
+                context = contextvars.copy_context()
+                threading.Thread(target=context.run, args=(chat_work, uid, body, job, started), daemon=True).start()
+        if not job["ev"].wait(max(1.0, CHAT_WAIT_S - (time.time() - started))):
+            return JSONResponse({"pending": True, "request_id": rid}, status_code=202)
+        if job["err"] is not None:
             with _chat_jobs_lock:
-                now = time.time()
-                for k in [k for k, v in _chat_jobs.items() if v["t"] < now - 1800]:
-                    _chat_jobs.pop(k, None)
-                job = _chat_jobs.get(jk)
-                if job is None:
-                    job = _chat_jobs[jk] = {"ev": threading.Event(), "res": None, "t": now}
-                    owner = True
-            if not owner:
-                job["ev"].wait(100)
-                if job["res"] is not None:
-                    return job["res"]
-                if not job["ev"].is_set():
-                    raise ApiError("La respuesta anterior sigue en curso. Reintenta en unos segundos.", 409)
-                job = None
-        result = chat_run(uid, body, background)
-        if owner:
-            job["res"], job["t"] = result, time.time()
-        return result
+                if _chat_jobs.get(jk) is job:
+                    _chat_jobs.pop(jk, None)
+            raise job["err"]
+        return job["res"]
     except ApiError:
         raise
     except Exception as e:
         return fail(e, "CHAT_ERROR")
-    finally:
-        if owner and job is not None:
-            job["ev"].set()
 
 
 _rpe_mem = {}
@@ -2551,7 +2630,7 @@ def chat_compact(body: CompactIn, authorization: Optional[str] = Header(None)):
         if not SID_RE.match(body.session_id):
             raise ApiError("Conversación no válida.", 400)
         profile = load_profile(uid)
-        gemini_key = ((safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else "") or env_gemini_key()
+        gemini_key = ((safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else "")
         done = maybe_compact(uid, body.session_id, gemini_key, force=True)
         doc = chat_load(uid, body.session_id) or {}
         return {"compacted": done, "rolling_summary": doc.get("rolling_summary") or "", "compacted_upto": doc.get("compacted_upto") or 0}
@@ -2753,10 +2832,14 @@ def clean_text(t):
 def synthesize_document(title, text, gemini_key):
     text = text[:KB_MAX_CHARS]
     chunks = [text[i:i + KB_CHUNK] for i in range(0, len(text), KB_CHUNK)] or [text]
-    parts = []
-    for i, ch in enumerate(chunks):
+    def summarize(item: tuple) -> str:
+        i, ch = item
         head = "TÍTULO: " + title + ("  (parte " + str(i + 1) + " de " + str(len(chunks)) + ")" if len(chunks) > 1 else "") + "\n\nDOCUMENTO:\n"
-        parts.append(call_gemini_resilient(KB_PROMPT + head + ch, gemini_key, system=KB_SYSTEM, max_tokens=4096, temperature=0.2))
+        return call_gemini_resilient(KB_PROMPT + head + ch, gemini_key, system=KB_SYSTEM, max_tokens=4096, temperature=0.2)
+
+    contexts = [contextvars.copy_context() for _ in chunks]
+    with ThreadPoolExecutor(max_workers=min(2, len(chunks))) as pool:
+        parts = list(pool.map(lambda pair: pair[0].run(summarize, pair[1]), zip(contexts, enumerate(chunks))))
     if len(parts) == 1:
         return parts[0]
     merge = "Fusiona estas síntesis parciales del mismo documento en una única síntesis estructurada y densa (mismas secciones, sin repetir, conservando todos los datos numéricos):\n\n" + "\n\n---\n\n".join(parts)
@@ -2828,7 +2911,7 @@ def knowledge_upload(body: KnowledgeIn, authorization: Optional[str] = Header(No
         if len(text) < 200:
             raise ApiError("No se ha encontrado texto suficiente (¿PDF escaneado como imagen?). Pega el texto manualmente.", 400)
         profile = load_profile(uid)
-        gemini_key = ((safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else "") or env_gemini_key()
+        gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
         doc_id = uid + "_" + uuid.uuid4().hex[:10]
         excerpt = text[:KB_EXCERPT]
         doc = {"uid": uid, "id": doc_id, "title": body.title.strip(), "category": (body.category or "General").strip() or "General", "status": "pending",
@@ -2864,7 +2947,7 @@ def knowledge_resynthesize(doc_id: str = PathParam(..., pattern=r"^[A-Za-z0-9_\-
         if len(text) < 200:
             raise ApiError("No queda texto original para re-sintetizar: vuelve a subir el documento.", 400)
         profile = load_profile(uid)
-        gemini_key = ((safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else "") or env_gemini_key()
+        gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
         try:
             summary = synthesize_document(doc.get("title") or "Documento", text, gemini_key)
         except GeminiUnavailable:
@@ -3190,7 +3273,7 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
         act["laps"] = laps
         act["dinamica_carrera"] = run_dynamics(act, fs_metrics)
         profile = load_profile(uid)
-        gemini_key = ((safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else "") or env_gemini_key()
+        gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
         prefs = (profile or {}).get("preferences") or {}
         daily = safe(lambda: load_daily(uid, 28)) or []
         try:

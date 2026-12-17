@@ -1233,22 +1233,30 @@ const cur=o.cur&&map[o.cur]?o.cur:(chats.length?[...chats].sort((a,b)=>String(b.
 if(!cur){const id=newSid();chats=[{id,title:"Nueva conversación",updated_at:new Date().toISOString(),count:0}];chOpen(id,[]);return}
 const loc=o.items[cur];chOpen(cur,loc?loc.messages:[]);
 if(!loc||String((map[cur]||{}).updated_at)>String(loc.updated_at)){try{const d=await api("/api/chat/sessions/"+cur);if(chatId===cur&&d.messages){chat=d.messages;renderChat()}}catch(e){}}}
+let lastFail=null;
 async function ask(text){
 text=String(text||"").trim().replace(/\s+/g," ");
 if(!text||busy)return;
 if(text.length>1000){text=text.slice(0,1000)}
+const reuse=lastFail&&lastFail.text===text&&lastFail.chat===chatId?lastFail.id:null;lastFail=null;
+if(reuse&&chat.length>1&&chat[chat.length-2].content===text&&String(chat[chat.length-1].content).startsWith("**Error:**"))chat.splice(-2,2);
 const prev=chat.slice(-4).map(m=>({role:m.role,content:m.content}));
 chat.push({role:"user",content:text});
-busy=true;$("chatSend").disabled=true;$("chatIn").value="";renderChat();
+const sentChat=chatId;busy=true;$("chatSend").disabled=true;$("chatIn").value="";renderChat();
 try{
-const rid=(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2,12)).replace(/[^A-Za-z0-9_-]/g,"").slice(0,36);
-const payload=JSON.stringify({message:text,history:prev,session_id:chatId||undefined,rid});
+const rid=reuse||(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2,12)).replace(/[^A-Za-z0-9_-]/g,"").slice(0,36);
+const payload=JSON.stringify({message:text,history:prev,session_id:chatId||undefined,request_id:rid});
+const visible=()=>document.hidden?new Promise(z=>{const f=()=>{if(!document.hidden){document.removeEventListener("visibilitychange",f);z()}};document.addEventListener("visibilitychange",f)}):Promise.resolve();
 let j;
-for(let n=0;;n++){
-try{j=await api("/api/chat",{method:"POST",body:payload});break}
+try{
+for(let n=0,p=0;;){
+try{j=await api("/api/chat",{method:"POST",body:payload});if(!j.pending)break;
+if(++p>3){const er=new Error("La respuesta sigue generándose. Vuelve a enviar el mismo mensaje en un minuto y la recuperarás.");er.network=true;er.final=true;throw er}
+await visible();await new Promise(z=>setTimeout(z,2000))}
 catch(e1){
-if(e1.network&&n<3){if(document.hidden)await new Promise(z=>{const f=()=>{if(!document.hidden){document.removeEventListener("visibilitychange",f);z()}};document.addEventListener("visibilitychange",f)});await new Promise(z=>setTimeout(z,[1500,4000,8000][n]));continue}
+if(e1.network&&!e1.final&&n<3){await visible();await new Promise(z=>setTimeout(z,[1500,4000,8000][n++]));continue}
 throw e1}}
+}catch(e2){if(e2.network)lastFail={text,chat:sentChat,id:rid};throw e2}
 const msg={role:"assistant",content:j.reply||"Listo.",workout:false,prefs:false,quick:Array.isArray(j.quick_replies)?j.quick_replies.slice(0,4):[]};
 if(j.updated_workout!=null&&cur){
 cur.workout=j.updated_workout;
