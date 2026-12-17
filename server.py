@@ -71,7 +71,7 @@ def _valid_ip(v):
 
 
 def client_ip(request):
-    for h in ("cf-connecting-ip", "true-client-ip"):
+    for h in ("cf-connecting-ip",):
         ip = _valid_ip(request.headers.get(h))
         if ip:
             return ip
@@ -1698,8 +1698,8 @@ def drop_bad_user_key(uid):
     return False
 
 
-def generate_workout(gemini_key, prompt, json_mode=False, knowledge="", long_plan: bool = False):
-    return call_gemini_resilient(prompt, gemini_key, json_mode, knowledge, long_plan=long_plan)
+def generate_workout(gemini_key, prompt, json_mode=False, knowledge="", long_plan: bool = False, system: Optional[str] = None, max_tokens: Optional[int] = None):
+    return call_gemini_resilient(prompt, gemini_key, json_mode, knowledge, system, max_tokens, long_plan=long_plan)
 
 
 def vitals(metrics, daily):
@@ -2231,7 +2231,37 @@ _compact_locks = {}
 _compact_guard = threading.Lock()
 
 
-def chat_prompt(message, turns, record, prefs, plan=None, logs="", daily=None, rpes=None, summary=""):
+CHAT_PROFILE = """
+
+PERFIL DEL CHAT: FISIÓLOGO Y BIOMECÁNICO DE ALTO RENDIMIENTO
+- En cada respuesta de entrenamiento cita las cifras exactas del atleta que sean pertinentes entre: VFC, sueño, Body Battery, ACWR, readiness, ritmos, zonas de FC, potencia, cadencia, tiempo de contacto con el suelo, oscilación vertical, ratio vertical y zancada. Si una cifra necesaria no está en el contexto, escribe "sin dato"; nunca la estimes como si fuera medida.
+- Explica el mecanismo fisiológico (sistema energético, adaptación, fatiga autonómica y neuromuscular) y, cuando haya dinámica de carrera, el mecánico (rigidez, fase de apoyo, economía, cómo cambia con la fatiga).
+- Estructura los análisis, comparaciones y planes con tablas Markdown detalladas (columnas como sesión, volumen, ritmo, zona, ppm, recuperación y objetivo) seguidas de la justificación.
+- Cierra con la decisión concreta y el criterio medible para ajustarla.
+- Los saludos, confirmaciones y los rechazos fuera de alcance son breves. El rechazo de nutrición o dieta es siempre de UNA sola frase."""
+CHAT_SYSTEM = COACH_SYSTEM + CHAT_PROFILE
+CHAT_DYN_ACTIVITIES = 6
+
+
+def chat_dynamics_text(uid: str) -> str:
+    store = pause_store()
+    if store is None:
+        return "Sin dinámica de carrera registrada."
+    docs = sorted(store.where("garmin_activities", "uid", uid).values(), key=lambda d: str(d.get("start", "")), reverse=True)
+    lines = []
+    for doc in docs:
+        if "run" not in str(doc.get("type") or "").lower():
+            continue
+        metrics = doc.get("metrics") or {}
+        dynamics = run_dynamics(metrics, doc)
+        if dynamics:
+            lines.append("- " + str(doc.get("date")) + " " + str(doc.get("type") or "") + " " + str(doc.get("name") or "")[:60] + ": " + json.dumps(dynamics, ensure_ascii=False, separators=(",", ":")))
+        if len(lines) >= CHAT_DYN_ACTIVITIES:
+            break
+    return "\n".join(lines) if lines else "Sin dinámica de carrera registrada."
+
+
+def chat_prompt(message, turns, record, prefs, plan=None, logs="", daily=None, rpes=None, summary="", dynamics=""):
     transcript = []
     for t in turns[-CHAT_WINDOW:]:
         role = "Atleta" if t.get("role") == "user" else "Coach"
@@ -2239,7 +2269,7 @@ def chat_prompt(message, turns, record, prefs, plan=None, logs="", daily=None, r
     metrics = (record or {}).get("metrics")
     return (
         ("RESUMEN TÉCNICO ACUMULADO DE ESTA CONVERSACIÓN (mensajes antiguos compactados; solo contiene lo acordado o dicho en el chat):\n" + summary + "\n\n" if summary else "")
-        + "Actúas como el entrenador personal del atleta en una conversación. Prohibido inventar métricas, sesiones o marcas personales que no figuren en los datos de este turno. En reply sé técnico y concreto (hasta unas 350 palabras): cruza sus datos reales, justifica fisiológicamente y prescribe con cifras (series, ritmos min/km, zonas, ppm, recuperaciones).\n\n"
+        + "Actúas como el entrenador personal del atleta en una conversación. Prohibido inventar métricas, sesiones o marcas personales que no figuren en los datos de este turno. En reply sé técnico y profundo (entre 350 y 700 palabras en consultas de entrenamiento, con tablas Markdown): cruza sus datos reales, justifica fisiológica y biomecánicamente y prescribe con cifras (series, ritmos min/km, zonas, ppm, recuperaciones).\n\n"
         "Responde SIEMPRE con un único JSON válido con exactamente estas claves:\n"
         '{"reply": string, "updated_workout": string o null, "updated_preferences": objeto o null, "updated_plan": objeto o null, "quick_replies": lista de strings}\n'
         "- reply: tu respuesta al atleta.\n"
@@ -2256,6 +2286,7 @@ def chat_prompt(message, turns, record, prefs, plan=None, logs="", daily=None, r
         "TENDENCIA Y CARGA DE LOS ÚLTIMOS DÍAS (calculada):\n" + trend_text(daily, prefs, rpes) + "\n\n"
         "HISTORIAL DIARIO (más reciente primero):\n" + daily_summary((daily or [])[:14]) + "\n\n"
         "ACTIVIDADES RECIENTES:\n" + acts_text(daily) + "\n\n"
+        "DINÁMICA DE CARRERA DE LAS ÚLTIMAS SESIONES (valores reales de Garmin):\n" + (dynamics or "Sin dinámica de carrera registrada.") + "\n\n"
         "ÚLTIMAS MÉTRICAS DE GARMIN" + (" (DEMOSTRACIÓN)" if (metrics or {}).get("demo") else "") + ":\n"
         + (json.dumps(metrics, ensure_ascii=False) if metrics else "Sin métricas todavía.") + "\n\n"
         "PLAN DE ENTRENAMIENTO ACTUAL (JSON):\n" + (json.dumps(plan, ensure_ascii=False) if plan else "Todavía no hay plan.") + "\n\n"
@@ -2324,11 +2355,11 @@ def parse_chat_json(text):
 
 CHAT_BUDGET_S = 80
 CHAT_KEY_S = 62
-CHAT_READ_S = 30
+CHAT_READ_S = 45
 CHAT_PLAN_READ_S = 55
 CHAT_WAIT_S = 82
 CHAT_JOB_TTL_S = 1800
-PLAN_COMPACT_RULE = "\n\nSi updated_plan abarca 3 semanas o más: escribe el JSON minificado, omite blocks y notes en cada día, usa en session un máximo de 4 palabras, limita reply a 120 palabras e incluye todas las semanas completas. El máximo son 12 semanas: si piden más, genera las 12 primeras y dilo en reply."
+PLAN_COMPACT_RULE = "\n\nSi updated_plan abarca 3 semanas o más: escribe el JSON minificado, omite blocks y notes en cada día, usa en session un máximo de 4 palabras, limita reply a 250 palabras con una tabla resumen por semana e incluye todas las semanas completas. El máximo son 12 semanas: si piden más, genera las 12 primeras y dilo en reply."
 TRUNCATED_TEXT = "La respuesta era demasiado larga para generarla de una vez y no he guardado nada. Si es un plan, pídemelo en bloques de 4 a 6 semanas."
 CHAT_KB_CHARS = 9000
 CHAT_RID_RE = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
@@ -2350,10 +2381,10 @@ def chat_run(uid: str, body: ChatIn, started: float) -> tuple:
     summary = (safe(lambda: chat_context(uid, sid)) or "") if sid else ""
     long_plan = wants_long_plan(message, body.history)
     try:
-        prompt = chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or [], summary) + (PLAN_COMPACT_RULE if long_plan else "")
+        prompt = chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or [], summary, safe(lambda: chat_dynamics_text(uid)) or "") + (PLAN_COMPACT_RULE if long_plan else "")
         knowledge = safe(lambda: knowledge_block(uid, CHAT_KB_CHARS)) or ""
         gemini_budget(max(10, CHAT_BUDGET_S - (time.time() - started)), CHAT_KEY_S, CHAT_PLAN_READ_S if long_plan else CHAT_READ_S)
-        text = generate_workout(gemini_key, prompt, json_mode=True, knowledge=knowledge, long_plan=long_plan)
+        text = generate_workout(gemini_key, prompt, json_mode=True, knowledge=knowledge, long_plan=long_plan, system=CHAT_SYSTEM, max_tokens=PLAN_TOKENS)
         truncated = getattr(_gk, "truncated", False)
     except GeminiUnavailable as e:
         print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
@@ -2526,12 +2557,18 @@ def chat_docs(uid):
     return sorted(docs, key=lambda d: d.get("updated_at", ""), reverse=True)
 
 
+def is_error_msg(m: Any) -> bool:
+    return isinstance(m, dict) and m.get("role") == "assistant" and str(m.get("content", "")).startswith("**Error:**")
+
+
 def clean_msgs(msgs):
     out = []
     for m in msgs[-CHAT_MAX_MSGS:]:
         if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
             continue
-        item = {"role": m["role"], "content": str(m.get("content", ""))[:6000]}
+        if is_error_msg(m):
+            continue
+        item = {"role": m["role"], "content": str(m.get("content", ""))[:8000]}
         for k in ("workout", "prefs", "plan"):
             if m.get(k):
                 item[k] = True
@@ -2548,7 +2585,7 @@ COMPACT_SYSTEM = (
 
 
 def compact_summary(prev, msgs, gemini_key):
-    transcript = "\n".join(("Atleta: " if m.get("role") == "user" else "Coach: ") + str(m.get("content", ""))[:1500] for m in msgs)
+    transcript = "\n".join(("Atleta: " if m.get("role") == "user" else "Coach: ") + str(m.get("content", ""))[:1500] for m in msgs if not is_error_msg(m))
     prompt = (
         "Fusiona el RESUMEN PREVIO con los MENSAJES NUEVOS en un único resumen técnico estructurado y conciso (máximo 350 palabras), en Markdown, con estas secciones solo si hay contenido: "
         "## Acuerdos de entrenamiento, ## Ritmos y zonas pactadas, ## Molestias físicas, ## Disponibilidad y material, ## Decisiones clave. "
@@ -2614,7 +2651,7 @@ def chat_context(uid, sid):
     pending = msgs[done:len(msgs) - CHAT_WINDOW] if len(msgs) - done > CHAT_WINDOW else []
     out = str(doc.get("rolling_summary") or "")
     if pending:
-        out += ("\n\n" if out else "") + "Mensajes previos aún sin compactar:\n" + "\n".join(("Atleta: " if m.get("role") == "user" else "Coach: ") + str(m.get("content", ""))[:300] for m in pending)
+        out += ("\n\n" if out else "") + "Mensajes previos aún sin compactar:\n" + "\n".join(("Atleta: " if m.get("role") == "user" else "Coach: ") + str(m.get("content", ""))[:300] for m in pending if not is_error_msg(m))
     return out.strip()
 
 
@@ -2686,11 +2723,13 @@ def chat_session_put(sid: str, body: ChatSaveIn, authorization: Optional[str] = 
                 store.delete("chat_sessions", uid + "_" + str(oldest.get("id")))
         prev = (_chat_mem.get(key) if store is None else store.get("chat_sessions", key)) or {}
         full = clean_msgs(body.messages)
+        upto = int(prev.get("compacted_upto") or 0)
+        upto -= sum(1 for m in (prev.get("messages") or [])[:upto] if is_error_msg(m))
         kept = full[-CHAT_KEEP_MSGS:]
         dropped = len(full) - len(kept)
         doc = {"uid": uid, "id": sid, "title": (body.title or "Nueva conversación").strip()[:80] or "Nueva conversación", "messages": kept,
                "created_at": prev.get("created_at") or now_iso(), "updated_at": now_iso(),
-               "rolling_summary": str(prev.get("rolling_summary") or "")[:CHAT_SUMMARY_MAX], "compacted_upto": max(0, min(int(prev.get("compacted_upto") or 0), len(full)) - dropped)}
+               "rolling_summary": str(prev.get("rolling_summary") or "")[:CHAT_SUMMARY_MAX], "compacted_upto": max(0, min(upto, len(full)) - dropped)}
         if store is None:
             _chat_mem[key] = doc
             bound(_chat_mem, 1000)

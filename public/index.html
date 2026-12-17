@@ -1193,7 +1193,7 @@ sel.innerHTML=list.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.title||"Nueva c
 if(chatId)sel.value=chatId}
 function chNote(t){const n=$("chNote");if(!n)return;n.textContent=t||"Contexto compactado";n.classList.remove("hidden");clearTimeout(n._t);n._t=setTimeout(()=>n.classList.add("hidden"),3500)}
 function chPersist(){if(!chKey())return Promise.resolve();if(!chatId)chatId=newSid();
-const msgs=chat.slice(-200),title=chTitle(),at=new Date().toISOString();
+const msgs=chat.filter(m=>!isErr(m)).slice(-200),title=chTitle(),at=new Date().toISOString();
 const o=chRead();o.cur=chatId;o.items[chatId]={id:chatId,title,messages:msgs,updated_at:at,dirty:true};chWrite(o);
 const i=chats.findIndex(c=>c.id===chatId);const meta={id:chatId,title,updated_at:at,count:msgs.length};
 if(i>=0)chats[i]=meta;else chats.unshift(meta);
@@ -1233,14 +1233,16 @@ const cur=o.cur&&map[o.cur]?o.cur:(chats.length?[...chats].sort((a,b)=>String(b.
 if(!cur){const id=newSid();chats=[{id,title:"Nueva conversación",updated_at:new Date().toISOString(),count:0}];chOpen(id,[]);return}
 const loc=o.items[cur];chOpen(cur,loc?loc.messages:[]);
 if(!loc||String((map[cur]||{}).updated_at)>String(loc.updated_at)){try{const d=await api("/api/chat/sessions/"+cur);if(chatId===cur&&d.messages){chat=d.messages;renderChat()}}catch(e){}}}
+const isErr=m=>m.role==="assistant"&&String(m.content).startsWith("**Error:**");
 let lastFail=null;
 async function ask(text){
 text=String(text||"").trim().replace(/\s+/g," ");
 if(!text||busy)return;
 if(text.length>1000){text=text.slice(0,1000)}
 const reuse=lastFail&&lastFail.text===text&&lastFail.chat===chatId?lastFail.id:null;lastFail=null;
-if(reuse&&chat.length>1&&chat[chat.length-2].content===text&&String(chat[chat.length-1].content).startsWith("**Error:**"))chat.splice(-2,2);
-const prev=chat.slice(-4).map(m=>({role:m.role,content:m.content}));
+if(chat.length>1&&chat[chat.length-2].content===text&&isErr(chat[chat.length-1]))chat.splice(-2,2);
+const prev=chat.filter(m=>!isErr(m)).slice(-4).map(m=>({role:m.role,content:m.content}));
+if(!chatId)chatId=newSid();
 chat.push({role:"user",content:text});
 const sentChat=chatId;busy=true;$("chatSend").disabled=true;$("chatIn").value="";renderChat();
 try{
@@ -1257,16 +1259,23 @@ catch(e1){
 if(e1.network&&!e1.final&&n<3){await visible();await new Promise(z=>setTimeout(z,[1500,4000,8000][n++]));continue}
 throw e1}}
 }catch(e2){if(e2.network)lastFail={text,chat:sentChat,id:rid};throw e2}
-const msg={role:"assistant",content:j.reply||"Listo.",workout:false,prefs:false,quick:Array.isArray(j.quick_replies)?j.quick_replies.slice(0,4):[]};
+const msg={role:"assistant",content:j.ai_error?"**Error:** "+j.reply:j.reply||"Listo.",workout:false,prefs:false,quick:Array.isArray(j.quick_replies)?j.quick_replies.slice(0,4):[]};
 if(j.updated_workout!=null&&cur){
 cur.workout=j.updated_workout;
 const h=history.find(x=>x.id===cur.id);if(h)h.workout_md=j.updated_workout;
 updated=true;msg.workout=true;showRoutine()}
 if(j.updated_plan){plan=j.updated_plan;planAt=new Date().toISOString();msg.plan=true;renderPlan()}
 if(j.updated_preferences!=null){prefs=j.updated_preferences;msg.prefs=true;renderPrefs()}
-chat.push(msg);saveCache();if(j.compacted)chNote("Contexto compactado")
-}catch(e){chat.push({role:"assistant",content:"**Error:** "+e.message})}
-busy=false;$("chatSend").disabled=false;renderChat();chPersist()}
+deliver(sentChat,msg);saveCache();if(j.compacted)chNote("Contexto compactado")
+}catch(e){deliver(sentChat,{role:"assistant",content:"**Error:** "+e.message})}
+busy=false;$("chatSend").disabled=false;renderChat();if(chatId===sentChat)chPersist()}
+function deliver(id,msg){
+if(chatId===id){chat.push(msg);return}
+const it=chRead().items[id];
+if(!it||isErr(msg))return;
+const msgs=(it.messages||[]).concat(msg).slice(-200),at=new Date().toISOString();
+const o=chRead();o.items[id]={id,title:it.title,messages:msgs,updated_at:at,dirty:true};chWrite(o);
+api("/api/chat/sessions/"+id,{method:"PUT",body:JSON.stringify({title:it.title,messages:msgs})}).then(()=>{const q=chRead();if(q.items[id])q.items[id].dirty=false;chWrite(q)}).catch(()=>{})}
 function pick(id){
 const el=$(id),v=String(el.value||"").trim();
 return [...el.options].some(o=>o.value===v||o.text===v)?v:el.options[el.selectedIndex].text.trim()}
