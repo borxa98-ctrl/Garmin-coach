@@ -1376,8 +1376,8 @@ def countdown_text(prefs, plan=None):
     return label + ": " + target.isoformat() + " (" + ("faltan " + str(d) + " días, " + str(d // 7) + " semanas" if d >= 0 else "ya pasó hace " + str(-d) + " días") + ")"
 
 
-MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
-CHAT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"]
+MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+CHAT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
 FALLBACK_CODES = ("503", "429", "404", "500", "502", "504", "deadline", "unavailable", "resource_exhausted", "not_found", "overloaded", "internal", "timed out", "timeout", "connection")
 DEAD_MODELS = set()
 
@@ -1414,6 +1414,15 @@ class GeminiHTTPError(Exception):
     def __init__(self, code, status, body):
         super().__init__(str(code) + " " + str(status) + ". " + str(body)[:600])
         self.code = code
+        self.reason = ""
+        try:
+            data = json.loads(body) if isinstance(body, str) else {}
+            for d in ((data.get("error") or {}).get("details") or []):
+                if isinstance(d, dict) and d.get("reason"):
+                    self.reason = str(d["reason"]).upper()
+                    break
+        except (ValueError, AttributeError, TypeError):
+            pass
 
 
 def gemini_post(api_key, model, contents, config):
@@ -1531,7 +1540,7 @@ BAD_KEY_TTL = 600
 
 
 KEY_FORMAT_RE = re.compile(r"[A-Za-z0-9._~+/=\-]{20,256}")
-KEY_PREFIX_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9_]*\s*=\s*|bearer\s+)", re.I)
+KEY_PREFIX_RE = re.compile(r"^(?:[A-Z][A-Z0-9_]*(?:KEY|TOKEN)\s*=\s*|(?i:bearer)\s+)")
 
 
 def clean_key(k):
@@ -1595,8 +1604,9 @@ def gemini_keys(user_key: Optional[str] = None) -> List[tuple]:
 
 
 def is_invalid_key_error(e):
-    t = str(e).lower()
-    return any(x in t for x in ("api_key_invalid", "api key not valid", "api key expired", "api key not found"))
+    if getattr(e, "code", None) not in (400, 403):
+        return False
+    return getattr(e, "reason", "") == "API_KEY_INVALID" or "api_key_invalid" in str(e).lower()
 
 
 def is_key_error(e):
