@@ -1141,7 +1141,7 @@ showRoutine();mfmt(j.metrics);
 setCached(!!j.cached);if(j.contingency)setStatus("Gemini no disponible: rutina de contingencia calculada con tu última recuperación.",true);
 if(action!=="demo"){live=j.metrics;lastSync=Date.now();upsertDaily(live);applyLinked(j);setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Rutina creada con los últimos datos guardados.":"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning)}
 saveCache();
-}catch(e){if(netFail(e)&&history.length){setCached(true);setStatus("Sin conexión con el servidor o Garmin. Mostrando últimos datos guardados.",true)}else{$("err").textContent=e.message;$("err").classList.remove("hidden")}}
+}catch(e){if(netFail(e)&&history.length){setCached(true);setStatus("Sin conexión con el servidor o Garmin. Mostrando últimos datos guardados.",true)}else{$("err").textContent=e.message;$("err").classList.remove("hidden");setStatus("")}}
 $("loader").classList.add("hidden");
 $("btnReal").disabled=$("btnDemo").disabled=false}
 async function sendFb(v){
@@ -1300,7 +1300,7 @@ history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,worko
 history=history.slice(0,14);live=j.metrics;upsertDaily(live);applyLinked(j);
 showRoutine();mfmt(j.metrics);saveCache();
 setStatus("Rutina actualizada automáticamente · "+hhmm(new Date()))
-}catch(e){setStatus("No se pudo actualizar la rutina: "+e.message,true)}}
+}catch(e){setStatus("No se pudo actualizar la rutina. Pulsa Sincronizar y Crear Rutina para reintentar.",true)}}
 async function autoSync(force){
 if(!session||syncing)return;
 if(!connected&&!gcConn)return;

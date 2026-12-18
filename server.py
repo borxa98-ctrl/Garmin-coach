@@ -478,7 +478,7 @@ def limit_per_hour(name, default):
 
 SPORTS = {"Running", "Ciclismo", "Natación", "Fuerza", "Triatlón", "Senderismo"}
 GOALS = {"Mejorar resistencia", "Ganar velocidad", "Perder grasa", "Ganar fuerza", "Preparar competición", "Recuperación activa"}
-LEVELS = {"Principiante", "Intermedio", "Avanzado"}
+LEVEL_LABELS = {"Principiante", "Intermedio", "Avanzado"}
 
 
 def now_iso():
@@ -1369,7 +1369,8 @@ def countdown_text(prefs, plan=None):
     return label + ": " + target.isoformat() + " (" + ("faltan " + str(d) + " días, " + str(d // 7) + " semanas" if d >= 0 else "ya pasó hace " + str(-d) + " días") + ")"
 
 
-MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
+CHAT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"]
 FALLBACK_CODES = ("503", "429", "404", "500", "502", "504", "deadline", "unavailable", "resource_exhausted", "not_found", "overloaded", "internal", "timed out", "timeout", "connection")
 DEAD_MODELS = set()
 
@@ -1398,6 +1399,7 @@ def gemini_budget(total=None, per_key=None, read_cap=None):
     _gk.key_s = per_key
     _gk.read_cap = read_cap
     _gk.fast = bool(total)
+    _gk.models = CHAT_MODELS if total else None
     _gk.deadline = None
 
 
@@ -1445,10 +1447,10 @@ def gemini_post(api_key, model, contents, config):
 
 
 def call_gemini_with_fallback(api_key, contents, config=None):
-    if all(m in DEAD_MODELS for m in MODELS):
+    if all(m in DEAD_MODELS for m in (getattr(_gk, "models", None) or MODELS)):
         DEAD_MODELS.clear()
     first, last = None, None
-    for model in MODELS:
+    for model in getattr(_gk, "models", None) or MODELS:
         if model in DEAD_MODELS:
             continue
         try:
@@ -1491,7 +1493,9 @@ def gemini_reason(e):
         return "respuesta vacía del modelo."
     if "tiempo agotado" in t:
         return "Gemini está tardando demasiado en responder."
-    return "servicio de Gemini no disponible (" + redact(e)[:120] + ")."
+    if any(k in t for k in ("timed out", "timeout", "connection", "unavailable", "503", "502", "504", "500", "overloaded")):
+        return "Gemini está saturado o tarda demasiado."
+    return "servicio de Gemini no disponible."
 
 
 QUOTA_TEXT = "Gemini ha alcanzado su límite de peticiones por minuto. Espera 60 segundos y vuelve a intentarlo."
@@ -1505,8 +1509,7 @@ def is_quota_error(e):
 def gemini_fail_text(e):
     if getattr(e, "quota", False):
         return QUOTA_TEXT
-    tried = getattr(e, "tried", None) or []
-    return gemini_reason(e) + (" Claves probadas: " + ", ".join(tried) + "." if tried else "")
+    return gemini_reason(e)
 
 
 _gk = threading.local()
@@ -1908,7 +1911,8 @@ def sync_and_plan(body: SyncIn, authorization: Optional[str] = Header(None)):
         uid = current_user(authorization)
         mode = "sync_and_plan" if body.action == "real" else body.action
         sport, goal, level = body.sport.strip(), body.goal.strip(), body.level.strip()
-        if sport not in SPORTS or goal not in GOALS or level not in LEVELS:
+        level = level.capitalize()
+        if sport not in SPORTS or goal not in GOALS or level not in LEVEL_LABELS:
             raise ApiError("Deporte, objetivo o nivel no válidos.")
         if mode == "sync_metrics":
             rate_limit(uid, "metrics", limit_per_hour("METRICS_RATE_PER_HOUR", 120))
@@ -2388,7 +2392,7 @@ def chat_run(uid: str, body: ChatIn, started: float) -> tuple:
         truncated = getattr(_gk, "truncated", False)
     except GeminiUnavailable as e:
         print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
-        return {"reply": QUOTA_TEXT if getattr(e, "quota", False) else "No he podido contactar con Gemini: " + gemini_fail_text(e) + " Reintenta en unos segundos.", "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "ai_error": redact(e)[:300]}, None
+        return {"reply": QUOTA_TEXT if getattr(e, "quota", False) else "No he podido contactar con Gemini: " + gemini_fail_text(e) + " Reintenta en unos segundos.", "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "ai_error": "gemini"}, None
     finally:
         gemini_budget()
     key_reset = drop_bad_user_key(uid)
