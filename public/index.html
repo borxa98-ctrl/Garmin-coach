@@ -1007,8 +1007,11 @@ $("gcOkMail").textContent=j.email||"";
 showReauth(!!j.reauth);
 $("gcState").textContent=j.awaiting_mfa?"Esperando el código de verificación.":"Sin conectar.";
 if(j.paused_until)showPause(j.paused_until)}catch(e){}}
+const wBusy={};
 async function sendWatch(k,btn,retry){
-if(btn.disabled)return;
+if(btn.disabled||wBusy[k])return;
+wBusy[k]=1;try{await sendWatchRun(k,btn,retry)}finally{delete wBusy[k]}}
+async function sendWatchRun(k,btn,retry){
 const [w,d]=k.split("-").map(Number),old=btn.textContent;
 btn.disabled=true;btn.textContent="Enviando...";
 try{

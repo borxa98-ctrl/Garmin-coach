@@ -5,6 +5,7 @@ import contextvars
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -977,6 +978,8 @@ def prefs_text(prefs):
 def daily_summary(rows):
     lines = []
     for r in rows:
+        if not isinstance(r, dict):
+            continue
         acts = r.get("activities") or []
         lines.append(
             "- " + str(r.get("date")) + ": sueño " + str(r.get("sleep_hours")) + " h (score " + str(r.get("sleep_score")) +
@@ -1094,7 +1097,7 @@ def gen_config(json_mode=False, knowledge="", system=None, max_tokens=None, temp
 
 
 def _n(v):
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
 
 
 def _avg(vals):
@@ -1235,6 +1238,8 @@ def perf_metrics(rows, prefs=None, rpes=None):
     today_d = today_local()
     hard = 0
     for r in (rpes or []):
+        if not isinstance(r, dict):
+            continue
         try:
             d = datetime.date.fromisoformat(str(r.get("at") or "")[:10])
         except ValueError:
@@ -1322,7 +1327,7 @@ def trend_text(rows, prefs=None, rpes=None):
     mins7 = 0
     mins28 = 0
     for i, r in enumerate(rows):
-        m = sum(a.get("duration_min") or 0 for a in (r.get("activities") or []) if isinstance(a, dict))
+        m = sum(_n(a.get("duration_min")) or 0 for a in (r.get("activities") or []) if isinstance(a, dict))
         mins28 += m
         if i < 7:
             mins7 += m
@@ -1334,6 +1339,8 @@ def trend_text(rows, prefs=None, rpes=None):
 def acts_text(rows):
     seen, lines = set(), []
     for r in rows or []:
+        if not isinstance(r, dict):
+            continue
         for a in (r.get("activities") or []):
             if not isinstance(a, dict):
                 continue
@@ -2326,8 +2333,12 @@ def clean_prefs(new, old):
     return out or None
 
 
+THINK_RE = re.compile(r"<think>.*?</think>|<think>[^{]*|</think>", re.S | re.I)
+
+
 def parse_chat_json(text):
-    raw = text.strip()
+    text = THINK_RE.sub("", str(text or "")).strip()
+    raw = text
     if raw.startswith("```"):
         raw = raw.strip("`")
         if raw.lower().startswith("json"):
@@ -3271,10 +3282,21 @@ def analysis_prompt(act, similar, daily, prefs, rpes, plan):
     )
 
 
+_ana_inflight = set()
+_ana_lock = threading.Lock()
+
+
 @app.post("/api/activity/analysis")
 def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(None)):
+    slot = None
     try:
         uid = current_user(authorization)
+        slot = (uid, (body.activity_id or "").strip())
+        with _ana_lock:
+            if slot in _ana_inflight:
+                slot = None
+                raise ApiError("Ya se está generando este análisis. Espera unos segundos.", 409)
+            _ana_inflight.add(slot)
         rate_limit(uid, "gemini", limit_per_hour("GEMINI_RATE_PER_HOUR", 30))
         act, similar = None, []
         aid = (body.activity_id or "").strip()
@@ -3336,6 +3358,10 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
         raise
     except Exception as e:
         return fail(e, "ANALYSIS_ERROR")
+    finally:
+        if slot is not None:
+            with _ana_lock:
+                _ana_inflight.discard(slot)
 
 
 @app.delete("/api/session/{week}/{day}")

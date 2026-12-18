@@ -67,6 +67,8 @@ class FirestoreStore:
         return {s.id: s.to_dict() for s in self.db.collection(collection).where(field, "==", value).stream(timeout=FS_TIMEOUT * 2)}
 
 
+_sync_lock = threading.Lock()
+
 class Failure(Exception):
     def __init__(self, message, status=400, kind="error", retry_after=None):
         super().__init__(message)
@@ -163,7 +165,7 @@ CALL_GAP = 0.7
 
 
 def _num(v):
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
 
 
 def _find(obj, names):
@@ -950,6 +952,10 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         deps.rate_limit(uid, "garmin_sync", 60, 3600)
 
         def go():
+            with _sync_lock:
+                return go_locked()
+
+        def go_locked():
             plan, day = deps.planned_day(uid, body.week, body.day)
             if day.get("type") == "Descanso":
                 raise Failure("Es un día de descanso: no hay entrenamiento que sincronizar.", 400, "rest")
