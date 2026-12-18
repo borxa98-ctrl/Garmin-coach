@@ -42,6 +42,8 @@ body.srv-wait .btn:not(#liveOv .btn){opacity:.45;pointer-events:none}
 .num{font-variant-numeric:tabular-nums}
 .big{font-weight:500;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:#fff}
 .grad-text{color:var(--blue)}
+.cs{font-size:11px;color:var(--dim);opacity:.75;background:none;border:0;padding:2px 0;cursor:pointer}
+.cs:hover{opacity:1;text-decoration:underline}
 .md h2{font-size:.95rem;font-weight:700;margin:1.1rem 0 .4rem;color:var(--blue);display:inline-block}
 .md h2:first-child{margin-top:0}
 .md ul{list-style:disc;padding-left:1.2rem;margin:.3rem 0}
@@ -153,6 +155,11 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <p class="text-sm font-semibold mb-1">Carga semanal y ACWR</p>
 <p id="perfNote" class="text-xs mb-2" style="color:var(--dim)">Sin actividades suficientes todavía.</p>
 <div class="relative h-48 w-full min-w-0 overflow-hidden"><canvas id="perfChart" style="max-width:100%"></canvas></div>
+</div>
+<div class="glass p-4 mt-3">
+<p class="text-sm font-semibold">Tendencias 28 días</p>
+<p id="trendNote" class="text-xs mb-2" style="color:var(--dim)">Sin datos todavía.</p>
+<div class="relative h-56 w-full min-w-0 overflow-hidden"><canvas id="trendChart" style="max-width:100%"></canvas></div>
 </div>
 <div class="glass p-4 mt-3">
 <p class="text-sm font-semibold mb-2">Evolución 14 días</p>
@@ -363,11 +370,34 @@ parts.push('<div class="overflow-x-auto rounded-xl border border-white/10 my-2">
 else buf.push(lines[i])}
 flush();return parts.join("")}
 const anaTxt={},anaBusy={},anaErr={};
+const RPE_FEELS=["Bien","Piernas cargadas","Fatiga","Molestias"];
+let arpe={};
+function actRpeHtml(id){
+const v=arpe[id]||{};
+return '<div class="rpe10"><p class="text-xs mb-1" style="color:var(--dim)">¿Cómo de duro fue? (RPE 1-10)</p><div class="grid grid-cols-10 gap-1">'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<button type="button" class="btn btn-ghost !px-0 !py-1.5 text-xs'+(v.rpe===n?" !bg-sky-500/30":"")+'" data-arpe="'+n+'" data-aid="'+esc(id)+'">'+n+'</button>').join("")+'</div><div class="flex flex-wrap gap-1.5 mt-2">'+RPE_FEELS.map(f=>'<button type="button" class="btn btn-ghost !px-2.5 !py-1 text-xs'+(v.feel===f?" !bg-sky-500/30":"")+'" data-afeel="'+f+'" data-aid="'+esc(id)+'">'+f+'</button>').join("")+'</div></div>'}
+function actMeta(aid){const a=merged(aid,{}),g=(gs.recent||[]).find(x=>String(x.activityId)===String(aid));return{name:String(a.name||(g&&g.name)||a.type||"").slice(0,120),date:String(a.date||(g&&g.date)||"").slice(0,32)}}
+async function loadActRpe(){try{const j=await api("/api/activity/rpe");arpe={};(j.items||[]).forEach(x=>{arpe[x.activity_id]={rpe:x.rpe,feel:x.feel}});renderActs();renderSyncCard();renderPlan()}catch(e){}}
+async function saveActRpe(aid,patch){
+const old=arpe[aid];arpe[aid]=Object.assign({},old||{},patch);renderActs();renderSyncCard();renderPlan();
+try{await api("/api/activity/rpe",{method:"POST",body:JSON.stringify(Object.assign({activity_id:aid},patch,actMeta(aid)))})}
+catch(e){if(old)arpe[aid]=old;else delete arpe[aid];renderActs();renderSyncCard();renderPlan();setStatus("No se pudo guardar la valoración: "+e.message,true)}}
+function shareText(ref){const i=ref.indexOf(":"),k=ref.slice(0,i),v=ref.slice(i+1);if(k==="chat"){const m=chat[parseInt(v,10)];return m?String(m.content||""):""}return String(anaTxt[v]||"")}
+async function copyText(t){
+try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(t);return true}}catch(e){}
+try{const a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.cssText="position:fixed;top:0;left:0;opacity:0";document.body.appendChild(a);a.select();a.setSelectionRange(0,t.length);const ok=document.execCommand("copy");a.remove();return ok}catch(e){return false}}
+function shareBar(ref){return '<div class="mt-2 flex gap-4"><button type="button" class="cs" data-cp="'+esc(ref)+'">Copiar</button>'+(navigator.share?'<button type="button" class="cs" data-sh="'+esc(ref)+'">Compartir</button>':"")+'</div>'}
+document.addEventListener("click",async e=>{
+const b=e.target.closest("[data-arpe],[data-afeel],[data-cp],[data-sh]");if(!b)return;
+e.stopPropagation();e.preventDefault();
+if(b.dataset.arpe){await saveActRpe(b.dataset.aid,{rpe:parseInt(b.dataset.arpe,10)});return}
+if(b.dataset.afeel){await saveActRpe(b.dataset.aid,{feel:b.dataset.afeel});return}
+if(b.dataset.cp){const ok=await copyText(shareText(b.dataset.cp));const o=b.textContent;b.textContent=ok?"Copiado":"No se pudo copiar";setTimeout(()=>{b.textContent=o},1600);return}
+const t=shareText(b.dataset.sh);if(t&&navigator.share){try{await navigator.share({text:t})}catch(er){}}},true);
 function anaHtml(a,idOverride){
 const id=idOverride||(a&&a.activity_id);if(!id)return"";
-let s='<button class="btn btn-grad text-sm" data-act="analyze" data-force="'+(anaTxt[id]?1:0)+'" data-aid="'+esc(id)+'"'+(anaBusy[id]?" disabled":"")+'>'+(anaBusy[id]?"Analizando datos...":(anaTxt[id]?"Repetir análisis":"Análisis Técnico del Coach IA"))+'</button>';
+let s=actRpeHtml(id)+'<button class="btn btn-grad text-sm" data-act="analyze" data-force="'+(anaTxt[id]?1:0)+'" data-aid="'+esc(id)+'"'+(anaBusy[id]?" disabled":"")+'>'+(anaBusy[id]?"Analizando datos...":(anaTxt[id]?"Repetir análisis":"Análisis Técnico del Coach IA"))+'</button>';
 if(anaErr[id])s+='<div class="bubble-a p-3.5 text-sm">No he podido generar el análisis: '+esc(anaErr[id])+'</div>';
-if(anaTxt[id])s+='<div class="bubble-a p-3.5 text-sm md">'+mdx(anaTxt[id])+'</div>';
+if(anaTxt[id])s+='<div class="bubble-a p-3.5 text-sm"><div class="md">'+mdx(anaTxt[id])+'</div>'+shareBar("ana:"+id)+'</div>';
 return s}
 async function analyzeAct(aid,force){
 if(!aid||anaBusy[aid])return;
@@ -442,7 +472,18 @@ async function setRpe(k,v){const [w,d]=k.split("-").map(Number);const old=rpes[k
 try{await api("/api/session/rpe",{method:"POST",body:JSON.stringify({week:w,day:d,rpe:v})});loadPerf()}catch(e){rpes[k]=old;renderPlan();setStatus("No se pudo guardar el esfuerzo: "+e.message,true)}}
 async function saveSettings(){const lvl=$("sLevel").value,h=parseFloat($("sSleep").value);
 try{const j=await api("/api/profile/settings",{method:"POST",body:JSON.stringify({perfil_atleta:lvl,sueno_objetivo_h:Number.isFinite(h)?h:undefined})});prefs=j.preferences||prefs;saveCache();setStatus("Perfil guardado.");loadPerf()}catch(e){setStatus("No se pudo guardar el perfil: "+e.message,true)}}
-async function loadPerf(){try{perf=await api("/api/performance");renderPerf()}catch(e){}}
+let trends=null,trendCh=null;
+function renderTrends(){
+const n=$("trendNote"),cv=$("trendChart");if(!n||!cv)return;
+if(trendCh){trendCh.destroy();trendCh=null}
+if(!trends||!Array.isArray(trends.days)){return}
+const col={optimal:"#34d399",high:"#f59e0b",low:"#38bdf8",none:"#8b909c"};
+n.textContent=trends.label||"";n.style.color=col[trends.zone]||"#8b909c";
+if(!window.Chart)return;
+const d=trends.days,ln=(label,key,color,yAxisID,extra)=>Object.assign({label,data:d.map(x=>x[key]),borderColor:color,backgroundColor:color,tension:.3,spanGaps:true,pointRadius:0,borderWidth:2,yAxisID},extra||{});
+trendCh=new Chart(cv,{type:"line",data:{labels:d.map(x=>String(x.date).slice(5)),datasets:[ln("VFC (ms)","hrv","#0099ff","y"),ln("Sueño (h)","sleep_h","#a78bfa","y1"),ln("ACWR","acwr","#f59e0b","y2",{borderDash:[5,4]})]},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{legend:{labels:{color:"#94a3b8",boxWidth:10}}},scales:{x:{ticks:{color:"#94a3b8",maxTicksLimit:7},grid:{display:false}},y:{ticks:{color:"#94a3b8"},grid:{color:"#1e222b"}},y1:{display:false,min:3,max:11},y2:{position:"right",min:0,max:2.5,ticks:{color:"#f59e0b",stepSize:.5},grid:{display:false}}}}})}
+async function loadTrends(){try{trends=await api("/api/metrics/trends");renderTrends()}catch(e){}}
+async function loadPerf(){try{perf=await api("/api/performance");renderPerf()}catch(e){}loadTrends()}
 const QK="pending_sync_queue";
 function qGet(){try{return JSON.parse(localStorage.getItem(QK)||"[]")}catch(e){return[]}}
 function qSet(a){try{localStorage.setItem(QK,JSON.stringify(a))}catch(e){}}
@@ -535,6 +576,7 @@ $("mHRVS").textContent=m&&m.hrv_status?m.hrv_status+" · ms":"ms";
 $("mRHR").textContent=has("resting_hr")?m.resting_hr:"--";
 ring("rRHR",has("resting_hr")?(80-m.resting_hr)/40:0);hoyFmt(m)}
 function renderMetrics(){
+renderTrends();
 mfmt(live||daily[0]||(cur&&cur.metrics));
 const byDay=new Map();
 if(daily.length){for(const d of daily.slice().reverse())byDay.set(String(d.date),d)}
@@ -1174,18 +1216,23 @@ const box=$("chatBox");box.innerHTML="";
 if(!chat.length){
 const d=document.createElement("div");d.className="bubble-a p-3.5 text-sm text-slate-200";
 d.textContent="Soy tu entrenador personal. Conozco tu última rutina y tus métricas de Garmin: pídeme cambios o cuéntame lesiones, horarios y material.";box.appendChild(d)}
+let ci=-1;
 for(const m of chat){
+ci++;
 const d=document.createElement("div");
 if(m.role==="user"){d.className="bubble-u p-3.5 text-sm ml-10";d.textContent=m.content}
 else{d.className="bubble-a p-3.5 text-sm text-slate-200 mr-6";
-d.innerHTML='<div class="md">'+mdx(m.content)+"</div>"+(m.workout?'<div class="mt-2"><span class="badge-ok">&#10003; Rutina actualizada</span></div>':"")+(m.prefs?'<div class="mt-2"><span class="badge-soft">Preferencias guardadas</span></div>':"")+(m.plan?'<div class="mt-2"><span class="badge-ok">&#10003; Tabla de entrenamientos actualizada</span> <button type="button" class="text-xs underline ml-1" style="color:#0099ff" data-go="plan">Ver en Plan</button></div>':"")}
+d.innerHTML='<div class="md">'+mdx(m.content)+"</div>"+(m.workout?'<div class="mt-2"><span class="badge-ok">&#10003; Rutina actualizada</span></div>':"")+(m.prefs?'<div class="mt-2"><span class="badge-soft">Preferencias guardadas</span></div>':"")+(m.plan?'<div class="mt-2"><span class="badge-ok">&#10003; Tabla de entrenamientos actualizada</span> <button type="button" class="text-xs underline ml-1" style="color:#0099ff" data-go="plan">Ver en Plan</button></div>':"")+(isErr(m)?"":shareBar("chat:"+ci))}
 d.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>show(b.dataset.go));
 box.appendChild(d)
 if(m.quick&&m.quick.length&&m===chat[chat.length-1]&&!busy){
 const q=document.createElement("div");q.className="flex flex-wrap gap-2";
 for(const opt of m.quick){const b=document.createElement("button");b.type="button";b.className="bg-white/10 hover:bg-sky-500/30 border border-white/15 text-sm px-3.5 py-2 rounded-full active:scale-95 transition";b.textContent=opt;b.onclick=()=>ask(opt);q.appendChild(b)}
 box.appendChild(q)}}
-if(busy){const d=document.createElement("div");d.className="bubble-a p-3.5 text-sm mr-16";d.style.color="var(--dim)";d.textContent="Analizando datos...";box.appendChild(d)}
+if(busy){const d=document.createElement("div");
+if(streaming&&streaming.chat===chatId&&streaming.shown){d.id="streamBub";d.className="bubble-a p-3.5 text-sm text-slate-200 mr-6";d.innerHTML='<div class="md">'+mdx(streaming.shown)+"</div>"}
+else{d.className="bubble-a p-3.5 text-sm mr-16";d.style.color="var(--dim)";d.textContent="Analizando datos..."}
+box.appendChild(d)}
 $("chips").classList.toggle("hidden",chat.length>0);
 window.scrollTo(0,document.body.scrollHeight)}
 let chats=[],chatId=null;
@@ -1241,7 +1288,39 @@ if(!cur){const id=newSid();chats=[{id,title:"Nueva conversación",updated_at:new
 const loc=o.items[cur];chOpen(cur,loc?loc.messages:[]);
 if(!loc||String((map[cur]||{}).updated_at)>String(loc.updated_at)){try{const d=await api("/api/chat/sessions/"+cur);if(chatId===cur&&d.messages){chat=d.messages;renderChat()}}catch(e){}}}
 const isErr=m=>m.role==="assistant"&&String(m.content).startsWith("**Error:**");
-let lastFail=null;
+let lastFail=null,streaming=null,streamFails=0;
+function streamTick(){
+const st=streaming;if(!st)return;st.timer=null;
+if(st.shown.length<st.target.length){
+const back=st.target.length-st.shown.length;let n=back>700?4:back>250?2:1,i=st.shown.length;
+while(n-->0&&i<st.target.length){const m=/^\s*\S+\s?/.exec(st.target.slice(i));i+=m?m[0].length:st.target.length-i}
+st.shown=st.target.slice(0,i);
+if(st.chat===chatId){const el=$("streamBub");if(el){el.innerHTML='<div class="md">'+mdx(st.shown)+"</div>";window.scrollTo(0,document.body.scrollHeight)}else renderChat()}}
+if(st.shown.length<st.target.length)st.timer=setTimeout(streamTick,28)}
+function streamDelta(d){
+const st=streaming;if(!st)return;
+if(d===null){st.target="";st.shown=""}else st.target+=d;
+if(!st.timer)st.timer=setTimeout(streamTick,0)}
+async function streamChat(payload,sentChat){
+if(streamFails>=2||typeof TextDecoder==="undefined"||typeof ReadableStream==="undefined")return null;
+streaming={chat:sentChat,target:"",shown:"",timer:null};
+const ac=new AbortController(),to=setTimeout(()=>ac.abort(),100000);
+let res=null;
+try{
+const r=await fetch("/api/chat/stream",{method:"POST",signal:ac.signal,body:payload,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{})}});
+if(!r.ok||!r.body)throw new Error("stream");
+const rd=r.body.getReader(),dec=new TextDecoder();let buf="";
+for(;;){const x=await rd.read();if(x.done)break;buf+=dec.decode(x.value,{stream:true});
+let i;while((i=buf.indexOf("\n\n"))>=0){const ev=buf.slice(0,i);buf=buf.slice(i+2);
+const line=ev.split("\n").find(l=>l.startsWith("data:"));if(!line)continue;
+let o;try{o=JSON.parse(line.slice(5))}catch(er){continue}
+if(o.t==="delta")streamDelta(o.d);else if(o.t==="reset")streamDelta(null);else if(o.t==="done")res=o.r;else if(o.t==="error")throw new Error("stream")}}
+}catch(e){res=null}
+clearTimeout(to);
+if(streaming&&streaming.timer)clearTimeout(streaming.timer);
+streaming=null;
+if(res&&typeof res==="object"&&!res.pending){streamFails=0;return res}
+streamFails++;return null}
 async function ask(text){
 text=String(text||"").trim().replace(/\s+/g," ");
 if(!text||busy)return;
@@ -1256,9 +1335,9 @@ try{
 const rid=reuse||(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2,12)).replace(/[^A-Za-z0-9_-]/g,"").slice(0,36);
 const payload=JSON.stringify({message:text,history:prev,session_id:chatId||undefined,request_id:rid});
 const visible=()=>document.hidden?new Promise(z=>{const f=()=>{if(!document.hidden){document.removeEventListener("visibilitychange",f);z()}};document.addEventListener("visibilitychange",f)}):Promise.resolve();
-let j;
+let j=await streamChat(payload,sentChat);
 try{
-for(let n=0,p=0;;){
+if(!j)for(let n=0,p=0;;){
 try{j=await api("/api/chat",{method:"POST",body:payload});if(!j.pending)break;
 if(++p>3){const er=new Error("La respuesta sigue generándose. Vuelve a enviar el mismo mensaje en un minuto y la recuperarás.");er.network=true;er.final=true;throw er}
 await visible();await new Promise(z=>setTimeout(z,2000))}
@@ -1396,7 +1475,7 @@ async function loadStatus(){
 try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint);if(j.paused_until)showPause(j.paused_until);loadGc()}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts(),loadPerf(),loadGc(),loadRpe(),loadKnow(),loadChats()]);flushQueue();autoActs();startAuto();autoSync(false)}
+if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts(),loadPerf(),loadGc(),loadRpe(),loadActRpe(),loadKnow(),loadChats()]);flushQueue();autoActs();startAuto();autoSync(false)}
 else{stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];chats=[];chatId=null;prefs=null;plan=null;planAt=null;logs={};acts={};openKey=null;openAct=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();

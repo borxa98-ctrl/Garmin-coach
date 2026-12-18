@@ -15,3 +15,9 @@ description: Reglas obligatorias para modificar Garmin AI Coach.
 - Fallback de IA: Gemini (propia, GEMINI_API_KEY, DEFAULT_GEMINI_KEY) y después OpenRouter con OPENROUTER_API_KEY, modelos gratuitos en rotación, presupuesto total < 85 s, sin bloques think y sin cachear mensajes que empiecen por "Error:".
 - Login, MFA e import-token: bloqueo de 15 min tras 5 fallos consecutivos por cuenta, correo y uid; MFA caduca a los 5 min, es de un solo uso y se invalida tras 3 códigos erróneos.
 - Contraseña mínima de 8 caracteres al registrar; el cierre de sesión limpia localStorage y sessionStorage.
+
+## Chat en streaming, RPE y tendencias
+- POST /api/chat/stream emite SSE (start, delta, reset, done, error) y comparte el trabajo por request_id con POST /api/chat; si el stream falla el cliente reintenta por JSON con el mismo request_id.
+- Gemini usa streamGenerateContent?alt=sse (Vertex para claves AQ.) y OpenRouter stream:true; los bloques think nunca se emiten.
+- RPE por actividad (1-10 y sensación) en la colección session_rpe con activity_id; se incluye en el contexto del chat y del análisis técnico.
+- GET /api/metrics/trends devuelve 28 días de VFC, sueño y ACWR con una etiqueta informativa, sin alertas.
