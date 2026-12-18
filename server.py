@@ -137,7 +137,7 @@ class ApiError(Exception):
 
 
 SECRET_ENV = ("API_SECRET_KEY", "APP_API_KEY", "CRON_SECRET", "ENCRYPTION_KEY", "SUPABASE_KEY", "SUPABASE_ANON_KEY", "GEMINI_API_KEY", "DEFAULT_GEMINI_KEY", "OPENROUTER_API_KEY", "GARMIN_TOKEN_PROXY_SECRET")
-REDACT_RE = re.compile(r"AIza[0-9A-Za-z_\-]{35}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*|sk-or-[A-Za-z0-9_\-]{10,}|(?i:bearer)\s+[A-Za-z0-9._\-]{16,}|[A-Za-z0-9_\-+/=]{40,}")
+REDACT_RE = re.compile(r"AQ\.[A-Za-z0-9._\-+/=]{16,}|(?i:key)=[^&\s'\")]{8,}|AIza[0-9A-Za-z_\-]{35}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*|sk-or-[A-Za-z0-9_\-]{10,}|(?i:bearer)\s+[A-Za-z0-9._\-]{16,}|[A-Za-z0-9_\-+/=]{40,}")
 
 
 def redact(t):
@@ -1383,6 +1383,13 @@ DEAD_MODELS = set()
 
 
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
+VERTEX_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models/"
+
+
+def gemini_request(api_key, model):
+    if str(api_key).startswith("AQ."):
+        return VERTEX_BASE + model + ":generateContent?key=" + api_key, {"Content-Type": "application/json"}
+    return GEMINI_BASE + model + ":generateContent", {"x-goog-api-key": api_key, "Content-Type": "application/json"}
 
 
 class GeminiDeadline(Exception):
@@ -1433,9 +1440,10 @@ def gemini_post(api_key, model, contents, config):
         level = getattr(_gk, "level", None) or "low"
         thinking = {"thinkingBudget": 0} if model.startswith("gemini-2.5") else {"thinkingLevel": level}
         payload["generationConfig"] = {**(payload.get("generationConfig") or {}), "thinkingConfig": thinking}
+    url, headers = gemini_request(api_key, model)
     r = requests.post(
-        GEMINI_BASE + model + ":generateContent",
-        headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+        url,
+        headers=headers,
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         timeout=gemini_timeout(),
     )
