@@ -92,7 +92,7 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <p class="mt-2 mb-8" style="color:var(--dim)">Tu entrenador personal con IA.</p>
 <div class="glass p-5 space-y-3">
 <input id="aEmail" type="email" autocomplete="email" placeholder="Email" class="field">
-<input id="aPass" type="password" data-eye autocomplete="current-password" placeholder="Contraseña (mín. 6)" class="field">
+<input id="aPass" type="password" data-eye autocomplete="current-password" placeholder="Contraseña (mín. 8 al registrarte)" class="field">
 <button id="aLogin" class="btn btn-grad">Entrar</button>
 <button id="aSignup" class="btn btn-ghost">Registro</button>
 <p id="aMsg" class="text-sm text-center min-h-[1.25rem]"></p>
@@ -516,7 +516,7 @@ async function auth(kind){
 const email=$("aEmail").value.trim().toLowerCase(),password=$("aPass").value;
 $("aEmail").value=email;
 if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))return say($("aMsg"),"Introduce un email válido.",false);
-if(password.length<6||password.length>128)return say($("aMsg"),"La contraseña debe tener entre 6 y 128 caracteres.",false);
+if(password.length>128||(kind!=="in"&&password.length<8)||password.length<1)return say($("aMsg"),kind==="in"?"Introduce tu contraseña.":"La contraseña debe tener entre 8 y 128 caracteres.",false);
 say($("aMsg"),"Un momento...",true);
 const {data,error}=kind==="in"?await sb.auth.signInWithPassword({email,password}):await sb.auth.signUp({email,password});
 if(error)return say($("aMsg"),error.message,false);
@@ -1007,6 +1007,10 @@ $("gcOkMail").textContent=j.email||"";
 showReauth(!!j.reauth);
 $("gcState").textContent=j.awaiting_mfa?"Esperando el código de verificación.":"Sin conectar.";
 if(j.paused_until)showPause(j.paused_until)}catch(e){}}
+function wipeStorage(){
+let keep={};try{["gc_appkey","tutorial_seen"].forEach(k=>{const v=localStorage.getItem(k);if(v!==null)keep[k]=v})}catch(e){}
+try{localStorage.clear()}catch(e){}try{sessionStorage.clear()}catch(e){}
+try{Object.keys(keep).forEach(k=>localStorage.setItem(k,keep[k]))}catch(e){}}
 const wBusy={};
 async function sendWatch(k,btn,retry){
 if(btn.disabled||wBusy[k])return;
@@ -1414,7 +1418,7 @@ $("btnReal").onclick=()=>sync("real");
 $("btnDemo").onclick=()=>sync("demo");
 $("btnIcs").onclick=ics;
 $("btnSave").onclick=save;wireInitPlan();$("planAsk").onclick=planAsk;$("planClear").onclick=planClear;$("mode1").onclick=()=>setMode(1);$("mode2").onclick=()=>setMode(2);
-$("btnOut").onclick=()=>{bearer=null;srvExp=0;rememberKey(null);try{if(session)localStorage.removeItem("gc_cache_"+session.user.id)}catch(e){}$("sApiKey").value="";$("sGemini").value="";$("sToken").value="";sb.auth.signOut()};
+$("btnOut").onclick=()=>{bearer=null;srvExp=0;rememberKey(null);try{if(session)localStorage.removeItem("gc_cache_"+session.user.id)}catch(e){}$("sApiKey").value="";$("sGemini").value="";$("sToken").value="";wipeStorage();sb.auth.signOut().catch(function(){}).then(wipeStorage).then(function(){location.reload()})};
 $("chatForm").onsubmit=e=>{e.preventDefault();ask($("chatIn").value)};
 document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>ask(b.textContent));
 document.querySelectorAll(".fb").forEach(b=>b.onclick=()=>sendFb(b.dataset.fb));

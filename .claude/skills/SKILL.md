@@ -10,3 +10,8 @@ description: Reglas obligatorias para modificar Garmin AI Coach.
 - `/api/chat` es idempotente por `request_id`; responde 202 `pending` si el trabajo sigue en curso.
 - La clave Gemini propia del usuario se prueba siempre antes que las de entorno.
 - Verificación mínima: `python -m py_compile server.py`, `pyflakes`, sintaxis JS de `public/index.html` y prueba del flujo tocado.
+
+## IA y sesión
+- Fallback de IA: Gemini (propia, GEMINI_API_KEY, DEFAULT_GEMINI_KEY) y después OpenRouter con OPENROUTER_API_KEY, modelos gratuitos en rotación, presupuesto total < 85 s, sin bloques think y sin cachear mensajes que empiecen por "Error:".
+- Login, MFA e import-token: bloqueo de 15 min tras 5 fallos consecutivos por cuenta, correo y uid; MFA caduca a los 5 min, es de un solo uso y se invalida tras 3 códigos erróneos.
+- Contraseña mínima de 8 caracteres al registrar; el cierre de sesión limpia localStorage y sessionStorage.

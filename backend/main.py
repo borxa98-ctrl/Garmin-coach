@@ -15,7 +15,10 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, BackgroundTasks, Header
 from pydantic import BaseModel, Field, field_validator
 
-MFA_TTL = 600
+MFA_TTL = 300
+MFA_MAX_TRIES = 3
+AUTH_MAX_FAILS = 5
+AUTH_LOCK_S = 900
 UNSUPPORTED = {"Senderismo", "Caminata", "Andar", "Caminar", "Hiking", "Walking"}
 KINDS = {"Running": "running", "Triatlón": "running", "Ciclismo": "cycling", "Natación": "swimming", "Fuerza": "strength"}
 SPORT_IDS = {
@@ -539,6 +542,42 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         except Exception:
             return None
 
+    def lock_id(scope, ident):
+        return "lock_" + scope + "_" + hashlib.sha256(str(ident).strip().lower().encode()).hexdigest()[:24]
+
+    def lock_ids(uid, email=None):
+        ids = [lock_id("uid", uid)]
+        if email:
+            ids.append(lock_id("mail", email))
+        return ids
+
+    def lock_check(ids):
+        for i in ids:
+            until = float((safe_get("garmin_meta", i) or {}).get("until") or 0)
+            if until > now():
+                raise Failure("Demasiados intentos fallidos. Inténtalo de nuevo en " + str(max(1, math.ceil((until - now()) / 60))) + " min.", 429, "locked", int(until - now()))
+
+    def lock_fail(ids):
+        for i in ids:
+            try:
+                d = safe_get("garmin_meta", i) or {}
+                fresh = now() - float(d.get("at") or 0) < AUTH_LOCK_S
+                count = (int(d.get("count") or 0) if fresh else 0) + 1
+                if count >= AUTH_MAX_FAILS:
+                    store().set("garmin_meta", i, {"count": 0, "at": now(), "until": now() + AUTH_LOCK_S})
+                else:
+                    store().set("garmin_meta", i, {"count": count, "at": now(), "until": 0})
+            except Exception:
+                pass
+
+    def lock_clear(ids):
+        for i in ids:
+            try:
+                if safe_get("garmin_meta", i):
+                    store().delete("garmin_meta", i)
+            except Exception:
+                pass
+
     def mark_expired(uid, reason, doc=None):
         try:
             mark = {"uid": uid, "state": "expired", "reason": str(reason)[:200], "expired_at": now()}
@@ -662,6 +701,9 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         def go():
             doc = store().get("garmin_auth", uid)
             pending = store().get("garmin_mfa", uid)
+            if pending and now() - pending.get("created_at", 0) >= MFA_TTL:
+                store().delete("garmin_mfa", uid)
+                pending = None
             flag = safe_get("garmin_meta", "reauth_" + uid)
             reauth = bool(doc and doc.get("state") == "expired") or bool(flag and flag.get("at"))
             reason = (doc or {}).get("reason") or (flag or {}).get("reason")
@@ -704,8 +746,10 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
     def auth_login(body: LoginIn, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
         uid = who(authorization, x_api_key)
         deps.rate_limit(uid, "garmin_login", 6, 3600)
+        ids = lock_ids(uid, body.email)
 
         def go():
+            lock_check(ids)
             existing = store().get("garmin_auth", uid)
             if existing and existing.get("tokens"):
                 raise Failure("Ya estás conectado", 409, "already_connected")
@@ -726,7 +770,12 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             try:
                 status, state = client.login()
             except Exception as e:
-                raise explain(e)
+                f = explain(e)
+                if f.kind == "auth":
+                    lock_fail(ids)
+                raise f
+            if status != "needs_mfa":
+                lock_clear(ids)
             if status == "needs_mfa":
                 store().set("garmin_mfa", uid, {"uid": uid, "state": deps.enc(json.dumps(state)), "email": deps.enc(email), "created_at": now()})
                 return {"status": "needs_mfa"}
@@ -744,6 +793,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         deps.rate_limit(uid, "garmin_mfa", 10, 3600)
 
         def go():
+            lock_check(lock_ids(uid))
             with _gate:
                 if uid in _inflight:
                     raise Failure("Ya hay una verificación en curso. Espera unos segundos.", 429, "busy")
@@ -755,8 +805,14 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
 
         def do_mfa():
             pending = store().get("garmin_mfa", uid)
-            if not pending or now() - pending.get("created_at", 0) > MFA_TTL:
-                raise Failure("No hay ninguna verificación pendiente o ha caducado (10 min). Vuelve a pulsar conectar.", 400, "mfa_expired")
+            if pending and now() - pending.get("created_at", 0) >= MFA_TTL:
+                store().delete("garmin_mfa", uid)
+                pending = None
+            if not pending:
+                raise Failure("No hay ninguna verificación pendiente o ha caducado (5 min). Vuelve a pulsar conectar.", 400, "mfa_expired")
+            email = deps.dec(pending["email"]) if pending.get("email") else None
+            ids = lock_ids(uid, email)
+            lock_check(ids)
             state = json.loads(deps.dec(pending["state"]))
             client = new_garmin(return_on_mfa=True)
             try:
@@ -765,9 +821,16 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 low = str(e).lower()
                 if "429" in low or "403" in low or "too many" in low or "cloudflare" in low:
                     raise explain(e)
-                raise Failure("Código incorrecto o caducado. Comprueba el código e inténtalo de nuevo.", 400, "mfa_invalid")
-            save_tokens(uid, client, deps.dec(pending["email"]) if pending.get("email") else None)
+                tries = int(pending.get("attempts") or 0) + 1
+                lock_fail(ids)
+                if tries >= MFA_MAX_TRIES:
+                    store().delete("garmin_mfa", uid)
+                    raise Failure("Has agotado los 3 intentos. Vuelve a pulsar conectar para recibir un código nuevo.", 400, "mfa_expired")
+                store().set("garmin_mfa", uid, {**pending, "attempts": tries})
+                raise Failure("Código incorrecto o caducado. Te quedan " + str(MFA_MAX_TRIES - tries) + " intento(s).", 400, "mfa_invalid")
             store().delete("garmin_mfa", uid)
+            lock_clear(ids)
+            save_tokens(uid, client, email)
             return {"status": "ok"}
         return run(go, True)
 
@@ -775,8 +838,20 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
     def auth_import_token(body: TokenIn, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
         uid = who(authorization, x_api_key)
         deps.rate_limit(uid, "garmin_import", 10, 3600)
+        ids = lock_ids(uid)
 
         def go():
+            lock_check(ids)
+            try:
+                out = go_import()
+            except Failure as f:
+                if f.kind == "token_invalid":
+                    lock_fail(ids)
+                raise
+            lock_clear(ids)
+            return out
+
+        def go_import():
             raw = body.tokens.strip()
             try:
                 data = json.loads(raw)

@@ -136,8 +136,8 @@ class ApiError(Exception):
         self.retry_at = None
 
 
-SECRET_ENV = ("API_SECRET_KEY", "APP_API_KEY", "CRON_SECRET", "ENCRYPTION_KEY", "SUPABASE_KEY", "SUPABASE_ANON_KEY", "GEMINI_API_KEY", "DEFAULT_GEMINI_KEY", "GARMIN_TOKEN_PROXY_SECRET")
-REDACT_RE = re.compile(r"AIza[0-9A-Za-z_\-]{35}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*|(?i:bearer)\s+[A-Za-z0-9._\-]{16,}|[A-Za-z0-9_\-+/=]{40,}")
+SECRET_ENV = ("API_SECRET_KEY", "APP_API_KEY", "CRON_SECRET", "ENCRYPTION_KEY", "SUPABASE_KEY", "SUPABASE_ANON_KEY", "GEMINI_API_KEY", "DEFAULT_GEMINI_KEY", "OPENROUTER_API_KEY", "GARMIN_TOKEN_PROXY_SECRET")
+REDACT_RE = re.compile(r"AIza[0-9A-Za-z_\-]{35}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*|sk-or-[A-Za-z0-9_\-]{10,}|(?i:bearer)\s+[A-Za-z0-9._\-]{16,}|[A-Za-z0-9_\-+/=]{40,}")
 
 
 def redact(t):
@@ -1637,8 +1637,19 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
     own_budget = getattr(_gk, "total_dl", None) is None
     if own_budget:
         _gk.total_dl = _gemini_deadline.get() or time.time() + GEMINI_TOTAL_S
+    _gk.gemini_dl = _gk.total_dl - OPENROUTER_RESERVE_S if openrouter_key() else None
     try:
-        out = run_gemini_keys(user_gemini_key, text_in, config)
+        try:
+            out = run_gemini_keys(user_gemini_key, text_in, config)
+        except GeminiUnavailable as gemini_err:
+            if not openrouter_key():
+                raise
+            print("[GEMINI_CHAT_ERROR] Gemini agotado, probando OpenRouter", flush=True)
+            _gk.gemini_dl = None
+            try:
+                return call_openrouter(config, text_in)
+            except GeminiUnavailable:
+                raise gemini_err
         if getattr(_gk, "fast", False) and _gk.truncated and limit < RETRY_TOKENS and _gk.total_dl - time.time() > 35:
             _gk.level = "minimal"
             try:
@@ -1648,15 +1659,104 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
         return out
     finally:
         _gk.deadline = None
+        _gk.gemini_dl = None
         if own_budget:
             _gk.total_dl = None
+
+
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_MODELS = ["meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free", "deepseek/deepseek-r1-0528:free", "openrouter/free"]
+OPENROUTER_RESERVE_S = 25
+OPENROUTER_READ_S = 28
+OPENROUTER_RETRY_CODES = ("429", "500", "502", "503", "504", "404", "408", "timeout", "timed out", "connection", "empty", "malformed")
+CLOSED_THINK_RE = re.compile(r"<think>.*?</think>", re.S | re.I)
+
+
+def openrouter_key() -> str:
+    k = clean_key(os.environ.get("OPENROUTER_API_KEY"))
+    return k if len(k) >= 20 else ""
+
+
+def strip_think(text: str) -> str:
+    t = CLOSED_THINK_RE.sub("", str(text or ""))
+    low = t.lower()
+    if "</think>" in low:
+        t = t[low.rfind("</think>") + len("</think>"):]
+        low = t.lower()
+    if "<think>" in low:
+        t = t[:low.index("<think>")]
+    return t.strip()
+
+
+def openrouter_payload(model: str, config: Dict[str, Any], text_in: str, json_mode: bool) -> Dict[str, Any]:
+    gen = (config or {}).get("generationConfig") or {}
+    system = "".join(p.get("text", "") for p in ((config or {}).get("systemInstruction") or {}).get("parts") or [] if isinstance(p, dict))
+    messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": text_in}]
+    payload: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": int(gen.get("maxOutputTokens") or GEN_MAX_TOKENS), "temperature": gen.get("temperature", GEN_TEMPERATURE)}
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    return payload
+
+
+def call_openrouter(config: Dict[str, Any], text_in: str) -> str:
+    key = openrouter_key()
+    if not key:
+        raise GeminiUnavailable("OpenRouter sin clave")
+    json_mode = ((config or {}).get("generationConfig") or {}).get("responseMimeType") == "application/json"
+    last: Optional[Exception] = None
+    for model in OPENROUTER_MODELS:
+        tdl = getattr(_gk, "total_dl", None)
+        left = (tdl - time.time()) if tdl is not None else OPENROUTER_READ_S + 4
+        if left < 7:
+            break
+        read = min(OPENROUTER_READ_S, left - 4)
+        use_json = json_mode
+        for attempt in (0, 1):
+            try:
+                r = requests.post(
+                    OPENROUTER_URL,
+                    headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "X-Title": "Garmin AI Coach"},
+                    data=json.dumps(openrouter_payload(model, config, text_in, use_json), ensure_ascii=False).encode("utf-8"),
+                    timeout=(4.0, read),
+                )
+                if r.status_code == 400 and use_json and attempt == 0:
+                    use_json = False
+                    continue
+                if r.status_code in (401, 402, 403):
+                    print(f"[OPENROUTER_ERROR] HTTP {r.status_code} clave rechazada o sin crédito", flush=True)
+                    raise GeminiUnavailable("OpenRouter rechazó la clave")
+                if r.status_code != 200:
+                    raise GeminiHTTPError(r.status_code, "OPENROUTER", r.text)
+                try:
+                    data = r.json()
+                    choice = (data.get("choices") or [{}])[0]
+                    content = (choice.get("message") or {}).get("content")
+                except (ValueError, AttributeError, IndexError, TypeError):
+                    raise GeminiHTTPError(502, "malformed", "respuesta no válida")
+                if isinstance(content, list):
+                    content = "".join(str(p.get("text", "")) for p in content if isinstance(p, dict))
+                text = strip_think(content if isinstance(content, str) else "")
+                if not text:
+                    raise GeminiHTTPError(502, "empty", "respuesta vacía")
+                _gk.truncated = choice.get("finish_reason") == "length"
+                return text
+            except GeminiUnavailable:
+                raise
+            except Exception as e:
+                last = e
+                low = (str(getattr(e, "code", "")) + " " + str(e)).lower()
+                print(f"[OPENROUTER_ERROR] modelo={model} {type(e).__name__}: {' '.join(redact(e).split())[:200]}", flush=True)
+                if not any(k in low for k in OPENROUTER_RETRY_CODES):
+                    break
+                break
+    raise GeminiUnavailable(str(last) if last else "OpenRouter sin tiempo")
 
 
 def run_gemini_keys(user_gemini_key: Optional[str], text_in: str, config: Dict[str, Any]) -> str:
     last, soft, tried, quota = None, None, [], 0
     for label, key in gemini_keys(user_gemini_key):
         now = time.time()
-        tdl, ks = getattr(_gk, "total_dl", None), getattr(_gk, "key_s", None)
+        tdl, ks = getattr(_gk, "gemini_dl", None) or getattr(_gk, "total_dl", None), getattr(_gk, "key_s", None)
         if tdl is not None and tdl - now < 6:
             break
         ends = [x for x in (tdl, now + ks if ks else None) if x is not None]
