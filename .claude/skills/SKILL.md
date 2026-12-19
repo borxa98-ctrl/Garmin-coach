@@ -5,7 +5,7 @@ description: Reglas obligatorias para modificar Garmin AI Coach.
 - Stack: FastAPI (`server.py`, `backend/main.py`), PWA en `public/index.html`, Supabase, Firestore, Gemini por REST, Render (Docker).
 - Sin placeholders, sin funciones simuladas, sin comentarios en el código, errores gestionados de verdad.
 - Nunca llamar ni iniciar sesión contra el Garmin real. Las pruebas simulan Gemini y la base de datos.
-- Sin referencias a Groq. El coach no da consejos de nutrición ni dieta.
+- Sin referencias a Groq. El coach da nutrición deportiva basada en ACSM, ISSN y COI, sin dietas extremas ni suplementos sin evidencia A, deriva a dietista-nutricionista colegiado o médico deportivo ante condiciones médicas y añade nota indicativa.
 - Render corta las peticiones a los 100 s: ningún endpoint puede esperar más de 85 s.
 - `/api/chat` es idempotente por `request_id`; responde 202 `pending` si el trabajo sigue en curso.
 - La clave Gemini propia del usuario se prueba siempre antes que las de entorno.
