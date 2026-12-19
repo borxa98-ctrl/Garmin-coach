@@ -21,3 +21,8 @@ description: Reglas obligatorias para modificar Garmin AI Coach.
 - Gemini usa streamGenerateContent?alt=sse (Vertex para claves AQ.) y OpenRouter stream:true; los bloques think nunca se emiten.
 - RPE por actividad (1-10 y sensación) en la colección session_rpe con activity_id; se incluye en el contexto del chat y del análisis técnico.
 - GET /api/metrics/trends devuelve 28 días de VFC, sueño y ACWR con una etiqueta informativa, sin alertas.
+
+## Historial de rutinas
+- Se alimenta de workout_history (Supabase) vía GET /api/history (DESC por created_at, sin caché); la fecha se guarda con el día de Europe/Madrid.
+- Cada envío al reloj (POST /api/workouts/sync) registra una fila con metrics.origen = "reloj"; las filas del reloj se excluyen de last_record, recent_history y de la comprobación del cron diario.
+- El frontend recarga el historial al abrir Métricas, al abrir el desplegable y tras generar o enviar una rutina.

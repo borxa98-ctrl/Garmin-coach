@@ -492,16 +492,85 @@ def load_profile(uid):
     return rows[0] if rows else None
 
 
+WATCH_ORIGIN = "reloj"
+
+
+def is_watch_row(r):
+    m = r.get("metrics") if isinstance(r, dict) else None
+    return isinstance(m, dict) and m.get("origen") == WATCH_ORIGIN
+
+
 def recent_history(uid, limit=7):
-    return (
+    rows = (
         sb().table("workout_history")
         .select("id,date,metrics,feedback,created_at")
         .eq("user_id", uid)
         .order("created_at", desc=True)
-        .limit(limit)
+        .limit(limit + 30)
         .execute()
         .data
-    )
+    ) or []
+    return [r for r in rows if not is_watch_row(r)][:limit]
+
+
+def day_markdown(name, sport, when, day):
+    d = day if isinstance(day, dict) else {}
+    lines = ["## Enviada al reloj: " + name, "- Deporte: " + sport, "- Fecha de la sesión: " + when]
+    meta = [x for x in (d.get("type"), d.get("intensity"), (str(d.get("duration_min")) + " min") if d.get("duration_min") else None) if x]
+    if meta:
+        lines.append("- " + " · ".join(str(x) for x in meta))
+    if d.get("notes"):
+        lines.append("- Notas: " + str(d["notes"]))
+    blocks = [b for b in (d.get("blocks") or []) if isinstance(b, dict) and b.get("name")]
+    if blocks:
+        lines.append("")
+        lines.append("### Bloques")
+        for b in blocks:
+            parts = [str(b["name"])]
+            if b.get("reps"):
+                parts.append(str(b["reps"]) + " rep")
+            if b.get("duration_min"):
+                parts.append(format(b["duration_min"], "g") + " min")
+            if b.get("intensity"):
+                parts.append(str(b["intensity"]))
+            lines.append("- " + " · ".join(parts))
+    return "\n".join(lines)
+
+
+def log_watch_routine(uid, name, sport, when, day):
+    try:
+        today = today_local().isoformat()
+        row = sb().table("workout_history").insert({
+            "user_id": uid, "date": today,
+            "metrics": {"origen": WATCH_ORIGIN, "fecha": today, "sesion": name, "deporte": sport, "fecha_sesion": when},
+            "workout_md": day_markdown(name, sport, when, day),
+        }).execute().data
+        return bool(row)
+    except Exception as e:
+        print("[HISTORY_LOG_ERROR] " + redact(type(e).__name__ + ": " + str(e))[:200])
+        return False
+
+
+@app.get("/api/history")
+def history_list(limit: int = 30, authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        n = max(1, min(int(limit), 60))
+        rows = (
+            sb().table("workout_history")
+            .select("id,date,metrics,workout_md,feedback,created_at")
+            .eq("user_id", uid)
+            .order("created_at", desc=True)
+            .limit(n)
+            .execute()
+            .data
+        ) or []
+        rows.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
+        return JSONResponse({"items": rows}, headers={"Cache-Control": "no-store"})
+    except ApiError:
+        raise
+    except Exception as e:
+        return fail(e)
 
 
 def safe(fn):
@@ -2097,7 +2166,7 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
             contingency = True
 
     row = sb().table("workout_history").insert(
-        {"user_id": uid, "metrics": metrics, "workout_md": workout}
+        {"user_id": uid, "date": today_local().isoformat(), "metrics": metrics, "workout_md": workout}
     ).execute().data[0]
     result = {"id": row["id"], "metrics": metrics, "workout": workout, "history": history}
     if contingency:
@@ -2260,7 +2329,7 @@ def cron_sync(x_cron_secret: Optional[str] = Header(None)):
             try:
                 new_db()
                 _gemini_deadline.set(None)
-                done = sb().table("workout_history").select("id").eq("user_id", uid).eq("date", today).limit(1).execute().data
+                done = [r for r in (sb().table("workout_history").select("id,metrics").eq("user_id", uid).eq("date", today).limit(30).execute().data or []) if not is_watch_row(r)]
                 if done:
                     skipped += 1
                     continue
@@ -2293,10 +2362,11 @@ def last_record(uid):
         .select("id,date,metrics,workout_md,feedback,created_at")
         .eq("user_id", uid)
         .order("created_at", desc=True)
-        .limit(1)
+        .limit(30)
         .execute()
         .data
-    )
+    ) or []
+    rows = [r for r in rows if not is_watch_row(r)]
     return rows[0] if rows else None
 
 
@@ -4253,6 +4323,6 @@ ROUTER = create_router(SimpleNamespace(
     current_user=current_user, rate_limit=rate_limit, enc=enc, dec=dec, ApiError=ApiError,
     json=lambda body, status: JSONResponse(body, status_code=status),
     planned_day=planned_day, session_date=session_date, workout_items=workout_items, clear_personal_pause=clear_personal_pause,
-    latest_metrics=latest_metrics, store_metrics=store_metrics, store_activity_summaries=store_activity_summaries, store_laps=store_laps,
+    log_routine=log_watch_routine, latest_metrics=latest_metrics, store_metrics=store_metrics, store_activity_summaries=store_activity_summaries, store_laps=store_laps,
 ))
 app.include_router(ROUTER)

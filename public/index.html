@@ -540,7 +540,7 @@ try{sessionStorage.setItem("gc_tab",tab)}catch(e){}
 for(const t of TABS)$("tab-"+t).classList.toggle("hidden",t!==tab);
 document.querySelectorAll(".tb").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
 $("chatForm").classList.toggle("hidden",tab!=="chat");
-if(tab==="met")renderMetrics();
+if(tab==="met"){renderMetrics();refreshHistory()}
 if(tab==="plan")renderPlan();
 if(tab==="chat")renderChat();
 if(tab==="set"){renderPrefs();loadGc();try{$("userMail").textContent=session&&session.user?"Sesión iniciada como "+session.user.email:""}catch(e){}}
@@ -591,13 +591,22 @@ const ds=(label,k,color)=>({label,data:g(k),borderColor:color,backgroundColor:co
 chart=new Chart($("chart"),{type:"line",data:{labels:days.map(d=>d.slice(5)),datasets:[ds("VFC","hrv","#0099ff"),ds("RHR","resting_hr","#ef4444"),ds("Body Battery","body_battery","#10b981")]},
 options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#c9ccd3",boxWidth:10}}},scales:{x:{ticks:{color:"#8b909c"},grid:{color:"#1d2027"}},y:{ticks:{color:"#8b909c"},grid:{color:"#1d2027"}}}}})}
 sessionChart();renderActs();redrawM();
-const box=$("hist");box.innerHTML="";
+renderHist()}
+const isWatch=h=>!!(h&&h.metrics&&h.metrics.origen==="reloj");
+function renderHist(){
+const box=$("hist");if(!box)return;
+const open=new Set([...box.querySelectorAll("details[open][data-hid]")].map(x=>x.dataset.hid));
+box.innerHTML="";
 if(!history.length)box.innerHTML='<p class="text-sm" style="color:var(--dim)">Aún no hay rutinas.</p>';
 for(const h of history){
 const d=document.createElement("details");
 d.className="rounded-2xl bg-white/5 border border-white/10 p-3";
-d.innerHTML='<summary class="text-sm cursor-pointer">'+esc(h.date||"")+" · "+esc(h.feedback||"sin valorar")+'</summary><div class="md text-sm text-slate-200 mt-2">'+(h.workout_md?md(h.workout_md):"")+"</div>";
+d.dataset.hid=String(h.id||"");if(open.has(d.dataset.hid))d.open=true;
+const tag=isWatch(h)?"Enviada al reloj"+(h.metrics.sesion?": "+h.metrics.sesion:""):(h.feedback||"sin valorar");
+d.innerHTML='<summary class="text-sm cursor-pointer">'+esc(h.date||"")+" · "+esc(tag)+'</summary><div class="md text-sm text-slate-200 mt-2">'+(h.workout_md?md(h.workout_md):"")+"</div>";
 box.appendChild(d)}}
+let histBusy=false;
+async function refreshHistory(){if(histBusy||!session)return;histBusy=true;try{await loadHistory()}finally{histBusy=false}}
 function renderPrefs(){
 if($("sLevel")&&prefs){if(prefs.perfil_atleta)$("sLevel").value=prefs.perfil_atleta;if(prefs.sueno_objetivo_h)$("sSleep").value=prefs.sueno_objetivo_h}
 const n=prefs&&prefs.notas;
@@ -1065,7 +1074,7 @@ await warm();
 const j=await api("/api/workouts/sync",{method:"POST",body:JSON.stringify({week:w,day:d,sport:pick("sport"),tz:TZ})});
 if(j.status==="no_soportado"){setStatus(j.warning,true);alert(j.warning)}
 else{wst[k]={status:j.status,workoutId:j.workoutId,date:j.date,updated_at:Date.now()/1000,name:(plan&&plan.weeks[w]&&plan.weeks[w].days[d]&&plan.weeks[w].days[d].session)||"Sesión"};
-setStatus(j.already?"Esa sesión ya estaba enviada.":"Enviando en segundo plano a Garmin...");pollW();if(!j.already)silentWake()}
+setStatus(j.already?"Esa sesión ya estaba enviada.":"Enviando en segundo plano a Garmin...");pollW();if(!j.already)silentWake();refreshHistory()}
 }catch(e){
 if(e.kind==="needs_login"&&!retry){btn.textContent=old;btn.disabled=false;gotoGarmin();return}
 await loadWorkouts();setStatus(e.message,true);alert(e.message)}
@@ -1120,14 +1129,15 @@ async function loadHistory(){
 if(!sb||!session)return;
 try{
 const [h,d]=await Promise.all([
-sb.from("workout_history").select("id,date,metrics,workout_md,feedback,created_at").order("created_at",{ascending:false}).limit(14),
+api("/api/history?limit=30&_="+Date.now()).then(j=>({data:j.items||[]})).catch(()=>sb.from("workout_history").select("id,date,metrics,workout_md,feedback,created_at").order("created_at",{ascending:false}).limit(30)),
 sb.from("daily_metrics").select("date,sleep_hours,sleep_score,resting_hr,hrv,hrv_status,body_battery,activities").order("date",{ascending:false}).limit(14)]);
 if(h.error)throw h.error;
 history=h.data||[];
 if(!d.error&&d.data)daily=d.data;
 if(!live&&daily.length)live=toMetrics(daily[0]);
-if(!cur&&history.length&&history[0].workout_md)cur={id:history[0].id,metrics:history[0].metrics,workout:history[0].workout_md};
-saveCache()
+const top=history.find(x=>!isWatch(x));
+if(!cur&&top&&top.workout_md)cur={id:top.id,metrics:top.metrics,workout:top.workout_md};
+saveCache();renderHist()
 }catch(e){setStatus("Sin conexión: mostrando datos guardados en el dispositivo.",true)}
 if(cur&&!$("routineBody").innerHTML)showRoutine();
 mfmt(live||(cur&&cur.metrics))}
@@ -1185,7 +1195,7 @@ const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({actio
 cur={id:j.id,metrics:j.metrics,workout:j.workout};
 updated=false;
 history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
-history=history.slice(0,14);
+history=history.slice(0,30);renderHist();refreshHistory();
 showRoutine();mfmt(j.metrics);
 setCached(!!j.cached);if(j.contingency)setStatus("Gemini no disponible: rutina de contingencia calculada con tu última recuperación.",true);
 if(action!=="demo"){live=j.metrics;lastSync=Date.now();upsertDaily(live);applyLinked(j);setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Rutina creada con los últimos datos guardados.":"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning)}
@@ -1372,7 +1382,7 @@ const hhmm=d=>d.toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"});
 function setStatus(txt,err){const el=$("syncStatus");el.textContent=txt;el.style.color=err?"#fca5a5":"var(--dim)"}
 const actKey=a=>a?((a.date||"")+"|"+(a.name||"")):"";
 function needsPlan(m){
-const last=history[0];
+const last=history.find(x=>!isWatch(x));
 if(!last||!last.metrics)return false;
 const lm=last.metrics;
 return lm.fecha!==m.fecha||actKey(m.activities&&m.activities[0])!==actKey(lm.activities&&lm.activities[0])}
@@ -1383,7 +1393,7 @@ await ensureBearer();
 const j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_and_plan",...prefsBody(),...tokenBody()})});
 cur={id:j.id,metrics:j.metrics,workout:j.workout};updated=false;
 history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,workout_md:j.workout,feedback:null});
-history=history.slice(0,14);live=j.metrics;upsertDaily(live);applyLinked(j);
+history=history.slice(0,30);renderHist();refreshHistory();live=j.metrics;upsertDaily(live);applyLinked(j);
 showRoutine();mfmt(j.metrics);saveCache();
 setStatus("Rutina actualizada automáticamente · "+hhmm(new Date()))
 }catch(e){setStatus("No se pudo actualizar la rutina. Pulsa Sincronizar y Crear Rutina para reintentar.",true)}}

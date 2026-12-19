@@ -1058,7 +1058,8 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             check_pause()
             wid = prev.get("workoutId") if same and prev.get("workoutId") else None
             scheduled = bool(wid and prev.get("date") == when and (prev.get("scheduled") or prev.get("status") in done))
-            base = {"uid": uid, "week": body.week, "day": body.day, "date": when, "name": name, "sport": sport, "fingerprint": fp}
+            logged = bool(same and prev.get("logged")) or bool(deps.log_routine(uid, name, sport, when, day))
+            base = {"uid": uid, "week": body.week, "day": body.day, "date": when, "name": name, "sport": sport, "fingerprint": fp, "logged": logged}
             store().set("garmin_workouts", key, {**base, "status": "enviando", "workoutId": wid, "scheduled": scheduled, "updated_at": now()})
             bg.add_task(pipeline, uid, key, base, sport, day, when, wid, scheduled)
             return {"status": "enviando", "date": when}
