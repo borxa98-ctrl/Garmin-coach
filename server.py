@@ -1764,6 +1764,7 @@ def gemini_reason(e):
 
 
 QUOTA_TEXT = "Gemini ha alcanzado su límite de peticiones por minuto. Espera 60 segundos y vuelve a intentarlo."
+AI_DOWN_TEXT = "Los servicios de IA no están disponibles ahora mismo. Inténtalo de nuevo en unos minutos."
 
 
 def is_quota_error(e):
@@ -1860,7 +1861,7 @@ def is_invalid_key_error(e):
 
 def is_key_error(e):
     t = str(e).lower()
-    return any(x in t for x in ("api_key_invalid", "api key not valid", "api key expired", "permission_denied", "unauthenticated", "access_token_type_unsupported"))
+    return any(x in t for x in ("api_key_invalid", "api key not valid", "api key expired", "permission_denied", "unauthenticated", "access_token_type_unsupported", "service_disabled"))
 
 
 PLAN_RE = re.compile(r"\b(plan(es|ific\w*)?|tabla|bloque|mesociclo|macrociclo|semanal|mensual|calendario|(\d+|dos|tres|cuatro|cinco|seis|ocho|diez|doce) (semanas|meses)|(una|la pr[oó]xima|pr[oó]xima) semana|un mes|rutina (detallada|completa))\b", re.I)
@@ -1924,7 +1925,7 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
 
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-OPENROUTER_MODELS = ["meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free", "deepseek/deepseek-r1-0528:free", "openrouter/free"]
+OPENROUTER_MODELS = ["google/gemini-2.0-flash-001", "meta-llama/llama-3.3-70b-instruct", "google/gemma-3-27b-it", "deepseek/deepseek-r1-0528"]
 OPENROUTER_RESERVE_S = 25
 OPENROUTER_READ_S = 28
 OPENROUTER_RETRY_CODES = ("429", "500", "502", "503", "504", "404", "408", "timeout", "timed out", "connection", "empty", "malformed")
@@ -2044,12 +2045,12 @@ def run_gemini_keys(user_gemini_key: Optional[str], text_in: str, config: Dict[s
         except Exception as e:
             last = e
             code = getattr(e, "code", None)
-            rejected = is_key_error(e) or code == 401
+            rejected = is_key_error(e) or code in (401, 403)
             if isinstance(e, GeminiDeadline):
                 soft = soft or e
             elif rejected:
                 mark_bad_key(key)
-                if label == "propia" and is_invalid_key_error(e):
+                if label == "propia":
                     _gk.user_invalid = True
             else:
                 soft = soft or e
@@ -2170,9 +2171,12 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
     else:
         try:
             workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily, safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: rpe_list(uid)) or []), knowledge=safe(lambda: knowledge_block(uid)) or "")
+            if bad_analysis(workout):
+                raise GeminiUnavailable("respuesta no válida")
         except GeminiUnavailable:
             workout = contingency_workout(metrics, daily, sport, minutes)
             contingency = True
+        drop_bad_user_key(uid)
 
     row = sb().table("workout_history").insert(
         {"user_id": uid, "date": today_local().isoformat(), "metrics": metrics, "workout_md": workout}
@@ -2779,7 +2783,7 @@ def chat_run(uid: str, body: ChatIn, started: float, sink=None) -> tuple:
         truncated = getattr(_gk, "truncated", False)
     except GeminiUnavailable as e:
         print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
-        return {"reply": QUOTA_TEXT if getattr(e, "quota", False) else "No he podido contactar con Gemini: " + gemini_fail_text(e) + " Reintenta en unos segundos.", "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "ai_error": "gemini"}, None
+        return {"reply": QUOTA_TEXT if getattr(e, "quota", False) else AI_DOWN_TEXT, "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "ai_error": "gemini", "key_reset": drop_bad_user_key(uid)}, None
     finally:
         _gk.sink = None
         gemini_budget()
@@ -3098,7 +3102,7 @@ def chat_docs(uid):
 
 
 def is_error_msg(m: Any) -> bool:
-    return isinstance(m, dict) and m.get("role") == "assistant" and str(m.get("content", "")).startswith("**Error:**")
+    return isinstance(m, dict) and m.get("role") == "assistant" and bool(BAD_CHAT_RE.match(str(m.get("content", ""))))
 
 
 def clean_msgs(msgs):
@@ -3795,8 +3799,12 @@ class AnalysisIn(BaseModel):
 _ana_mem = {}
 
 
+BAD_TEXT_RE = re.compile(r"^[\s*_#>\-]*(error\b|no he podido\b)", re.I)
+BAD_CHAT_RE = re.compile(r"^[\s*_#>\-]*(error\s*[:：]|no he podido\b)", re.I)
+
+
 def bad_analysis(t):
-    return not isinstance(t, str) or not t.strip() or bool(re.match(r"^[\s*_#>\-]*error\s*[:：]", t, re.I))
+    return not isinstance(t, str) or not t.strip() or bool(BAD_TEXT_RE.match(t))
 
 
 def ana_get(uid, aid):
@@ -3804,8 +3812,13 @@ def ana_get(uid, aid):
     store = pause_store()
     doc = safe(lambda: store.get("activity_analysis", key)) if store is not None else None
     doc = doc or _ana_mem.get(key)
-    if doc and (doc.get("uid") not in (None, uid) or bad_analysis(doc.get("analysis"))):
+    if doc and doc.get("uid") not in (None, uid):
         _ana_mem.pop(key, None)
+        return None
+    if doc and bad_analysis(doc.get("analysis")):
+        _ana_mem.pop(key, None)
+        if store is not None:
+            safe(lambda: store.delete("activity_analysis", key))
         return None
     return doc
 
@@ -3940,10 +3953,10 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
             text = call_gemini_resilient(analysis_prompt(act, similar, daily, prefs, safe(lambda: rpe_list(uid)) or [], safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: act_rpe_text(uid, aid)) or ""), gemini_key, False, safe(lambda: knowledge_block(uid)) or "", None, ANALYSIS_MAX_TOKENS, GEN_TEMPERATURE)
         except GeminiUnavailable as e:
             print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
-            if getattr(e, "quota", False):
-                return JSONResponse({"error": QUOTA_TEXT, "retry_after": 60}, status_code=429, headers={"Retry-After": "60"})
             bad = drop_bad_user_key(uid)
-            return JSONResponse({"error": "No he podido contactar con Gemini: " + gemini_fail_text(e), "key_invalid": bad or is_key_error(e)}, status_code=503)
+            if getattr(e, "quota", False):
+                return JSONResponse({"error": QUOTA_TEXT, "retry_after": 60, "key_reset": bad}, status_code=503, headers={"Retry-After": "60"})
+            return JSONResponse({"error": AI_DOWN_TEXT, "key_invalid": bad or is_key_error(e), "key_reset": bad}, status_code=503)
         if bad_analysis(text):
             return JSONResponse({"error": "El análisis no se generó correctamente. Inténtalo de nuevo."}, status_code=503)
         if aid:
