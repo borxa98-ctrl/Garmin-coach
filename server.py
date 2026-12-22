@@ -1455,8 +1455,8 @@ def countdown_text(prefs, plan=None):
     return label + ": " + target.isoformat() + " (" + ("faltan " + str(d) + " días, " + str(d // 7) + " semanas" if d >= 0 else "ya pasó hace " + str(-d) + " días") + ")"
 
 
-MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
-CHAT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+CHAT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
 FALLBACK_CODES = ("503", "429", "404", "500", "502", "504", "deadline", "unavailable", "resource_exhausted", "not_found", "overloaded", "internal", "timed out", "timeout", "connection")
 DEAD_MODELS = set()
 
@@ -1465,11 +1465,19 @@ GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
 VERTEX_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models/"
 
 
-def gemini_request(api_key, model, stream=False):
+def gemini_endpoints(api_key, model, stream=False):
     method = ":streamGenerateContent?alt=sse" if stream else ":generateContent"
     if str(api_key).startswith("AQ."):
-        return VERTEX_BASE + model + method + ("&" if stream else "?") + "key=" + api_key, {"Content-Type": "application/json"}
-    return GEMINI_BASE + model + method, {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+        tail = method + ("&" if stream else "?") + "key=" + api_key
+        headers = {"Content-Type": "application/json"}
+        return [(VERTEX_BASE + model + tail, dict(headers)), (GEMINI_BASE + model + tail, dict(headers))]
+    return [(GEMINI_BASE + model + method, {"x-goog-api-key": api_key, "Content-Type": "application/json"})]
+
+
+def retry_other_endpoint(r):
+    if r.status_code in (401, 403):
+        return True
+    return r.status_code == 400 and ("api_key_invalid" in r.text.lower() or "api key not valid" in r.text.lower())
 
 
 class GeminiDeadline(Exception):
@@ -1667,16 +1675,22 @@ def gemini_post(api_key, model, contents, config):
         thinking = {"thinkingBudget": 0} if model.startswith("gemini-2.5") else {"thinkingLevel": level}
         payload["generationConfig"] = {**(payload.get("generationConfig") or {}), "thinkingConfig": thinking}
     sink = getattr(_gk, "sink", None)
-    url, headers = gemini_request(api_key, model, sink is not None)
+    endpoints = gemini_endpoints(api_key, model, sink is not None)
     if sink is not None:
         sink.reset()
-    r = requests.post(
-        url,
-        headers=headers,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        timeout=gemini_timeout(),
-        **({"stream": True} if sink is not None else {}),
-    )
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    for i, (url, headers) in enumerate(endpoints):
+        r = requests.post(
+            url,
+            headers=headers,
+            data=body,
+            timeout=gemini_timeout(),
+            **({"stream": True} if sink is not None else {}),
+        )
+        if i < len(endpoints) - 1 and retry_other_endpoint(r):
+            r.close()
+            continue
+        break
     if fast and r.status_code == 400 and "thinking" in r.text.lower():
         _gk.fast = False
         try:
@@ -1925,7 +1939,68 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
 
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-OPENROUTER_MODELS = ["google/gemini-2.0-flash-001", "meta-llama/llama-3.3-70b-instruct", "google/gemma-3-27b-it", "deepseek/deepseek-r1-0528"]
+OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
+OPENROUTER_CACHE_S = 6 * 3600
+OPENROUTER_RETRY_S = 300
+OPENROUTER_MAX_TRY = 6
+OPENROUTER_PREFERRED = ("google/gemini", "meta-llama/llama-3.3", "deepseek/", "qwen/", "mistralai/", "google/gemma", "meta-llama/", "openai/gpt-oss", "nvidia/")
+_or_cache: Dict[str, Any] = {"ids": [], "t": 0.0, "fail": 0.0}
+_or_lock = threading.Lock()
+
+
+def zero_price(v: Any) -> bool:
+    try:
+        return float(v) == 0.0
+    except (TypeError, ValueError):
+        return False
+
+
+def or_model_free(m: Any) -> bool:
+    if not isinstance(m, dict) or not str(m.get("id") or ""):
+        return False
+    arch = m.get("architecture") if isinstance(m.get("architecture"), dict) else {}
+    for k in ("input_modalities", "output_modalities"):
+        mods = arch.get(k)
+        if isinstance(mods, list) and "text" not in mods:
+            return False
+    price = m.get("pricing") if isinstance(m.get("pricing"), dict) else {}
+    return str(m["id"]).endswith(":free") or (zero_price(price.get("prompt")) and zero_price(price.get("completion")))
+
+
+def or_rank(m: Dict[str, Any]) -> tuple:
+    mid = str(m["id"])
+    pref = next((i for i, p in enumerate(OPENROUTER_PREFERRED) if mid.startswith(p)), len(OPENROUTER_PREFERRED))
+    try:
+        ctx = int(m.get("context_length") or 0)
+    except (TypeError, ValueError):
+        ctx = 0
+    return (mid.startswith("openrouter/"), pref, -ctx)
+
+
+def openrouter_free_models(allow_fetch: bool = True) -> List[str]:
+    now = time.time()
+    with _or_lock:
+        ids = list(_or_cache["ids"])
+        if ids and now - _or_cache["t"] < OPENROUTER_CACHE_S:
+            return ids
+        if not allow_fetch or now - _or_cache["fail"] < OPENROUTER_RETRY_S:
+            return ids
+    try:
+        r = requests.get(OPENROUTER_MODELS_URL, headers={"Accept": "application/json"}, timeout=(3.0, 6.0))
+        if r.status_code != 200:
+            raise GeminiHTTPError(r.status_code, "OPENROUTER", r.text)
+        data = (r.json() or {}).get("data") or []
+        fresh = [str(m["id"]) for m in sorted((m for m in data if or_model_free(m)), key=or_rank)]
+        if not fresh:
+            raise ValueError("sin modelos gratuitos")
+    except Exception as e:
+        print(f"[OPENROUTER_ERROR] descubrimiento de modelos {type(e).__name__}: {' '.join(redact(e).split())[:200]}", flush=True)
+        with _or_lock:
+            _or_cache["fail"] = time.time()
+        return ids
+    with _or_lock:
+        _or_cache.update(ids=fresh, t=time.time(), fail=0.0)
+    return fresh
 OPENROUTER_RESERVE_S = 25
 OPENROUTER_READ_S = 28
 OPENROUTER_RETRY_CODES = ("429", "500", "502", "503", "504", "404", "408", "timeout", "timed out", "connection", "empty", "malformed")
@@ -1964,7 +2039,11 @@ def call_openrouter(config: Dict[str, Any], text_in: str) -> str:
         raise GeminiUnavailable("OpenRouter sin clave")
     json_mode = ((config or {}).get("generationConfig") or {}).get("responseMimeType") == "application/json"
     last: Optional[Exception] = None
-    for model in OPENROUTER_MODELS:
+    tdl0 = getattr(_gk, "total_dl", None)
+    models = openrouter_free_models(tdl0 is None or tdl0 - time.time() >= 14)[:OPENROUTER_MAX_TRY]
+    if not models:
+        raise GeminiUnavailable("OpenRouter sin modelos gratuitos")
+    for model in models:
         tdl = getattr(_gk, "total_dl", None)
         left = (tdl - time.time()) if tdl is not None else OPENROUTER_READ_S + 4
         if left < 7:
