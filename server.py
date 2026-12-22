@@ -1029,8 +1029,11 @@ def demo_metrics():
 
 def history_summary(history):
     lines = []
-    for h in history:
-        m = h.get("metrics") or {}
+    for h in (history if isinstance(history, list) else []):
+        if not isinstance(h, dict):
+            continue
+        m = h.get("metrics")
+        m = m if isinstance(m, dict) else {}
         lines.append(
             "- " + str(h.get("date")) + ": sueño " + str(m.get("sleep_hours")) + " h (score " + str(m.get("sleep_score")) +
             "), RHR " + str(m.get("resting_hr")) + ", VFC " + str(m.get("hrv")) + ", Body Battery " + str(m.get("body_battery")) +
@@ -1063,7 +1066,7 @@ def daily_summary(rows):
 def build_prompt(metrics, sport, goal, level, minutes, history, prefs=None, daily=None, plan=None, rpes=None):
     return (
         "Diseña la rutina de HOY para este atleta, en español y en Markdown, aplicando tu metodología (periodización, ACWR, 80/20, zonas y autorregulación por VFC, Body Battery y sueño).\n\n"
-        "MÉTRICAS DE GARMIN (hoy):\n" + json.dumps(metrics, ensure_ascii=False) + "\n\n"
+        "MÉTRICAS DE GARMIN (hoy):\n" + json.dumps(metrics, ensure_ascii=False, default=str) + "\n\n"
         "HISTORIAL DE MÉTRICAS GUARDADO (más reciente primero):\n" + daily_summary((daily or [])[:14]) + "\n\n"
         "TENDENCIA Y CARGA (calculada):\n" + trend_text(daily, prefs, rpes) + "\n\n"
         "ACTIVIDADES RECIENTES:\n" + acts_text(daily) + "\n\n"
@@ -1623,15 +1626,18 @@ def read_gemini_stream(r, sink):
             sink.feed(text)
     finally:
         r.close()
+    if finish is None:
+        raise GeminiHTTPError(502, "STREAM_CUT", "respuesta interrumpida")
     _gk.truncated = finish == "MAX_TOKENS"
     return text
 
 
 def read_openrouter_stream(r, sink):
-    text, finish = "", None
+    text, finish, done = "", None, False
     try:
         for ev in sse_events(r):
             if ev == "[DONE]":
+                done = True
                 break
             dl = getattr(_gk, "total_dl", None)
             if dl is not None and time.time() > dl:
@@ -1653,6 +1659,8 @@ def read_openrouter_stream(r, sink):
             finish = ch.get("finish_reason") or finish
     finally:
         r.close()
+    if not done and finish is None:
+        raise GeminiHTTPError(502, "STREAM_CUT", "respuesta interrumpida")
     return text, finish
 
 
@@ -1703,10 +1711,14 @@ def gemini_post(api_key, model, contents, config):
         data = r.json()
     except ValueError:
         raise GeminiHTTPError(502, "BAD_GATEWAY", "respuesta no válida")
-    cands = data.get("candidates") or [{}]
-    _gk.truncated = (cands[0] or {}).get("finishReason") == "MAX_TOKENS"
-    parts = ((cands[0] or {}).get("content") or {}).get("parts") or []
-    return "".join(p.get("text") or "" for p in parts if isinstance(p, dict) and not p.get("thought"))
+    if not isinstance(data, dict):
+        raise GeminiHTTPError(502, "BAD_GATEWAY", "respuesta no válida")
+    cands = data.get("candidates")
+    cand = cands[0] if isinstance(cands, list) and cands and isinstance(cands[0], dict) else {}
+    _gk.truncated = cand.get("finishReason") == "MAX_TOKENS"
+    content = cand.get("content")
+    parts = content.get("parts") if isinstance(content, dict) else None
+    return "".join(str(p.get("text") or "") for p in (parts if isinstance(parts, list) else []) if isinstance(p, dict) and not p.get("thought"))
 
 
 def call_gemini_with_fallback(api_key, contents, config=None):
@@ -1717,13 +1729,17 @@ def call_gemini_with_fallback(api_key, contents, config=None):
         if model in DEAD_MODELS:
             continue
         try:
-            return gemini_post(api_key, model, contents, config)
+            out = gemini_post(api_key, model, contents, config)
+            if (out or "").strip() or (getattr(_gk, "truncated", False) and getattr(_gk, "fast", False)):
+                return out
+            raise GeminiHTTPError(502, "EMPTY", "respuesta vacía")
         except GeminiDeadline:
             raise
         except Exception as e:
             code = str(getattr(e, "code", "") or getattr(e, "status_code", ""))
             text = (code + " " + str(e)).lower()
-            if is_key_error(e) or not any(k in text for k in FALLBACK_CODES):
+            recoverable = not isinstance(e, GeminiHTTPError) or any(k in text for k in FALLBACK_CODES)
+            if is_key_error(e) or not recoverable:
                 raise
             if "404" in code or "not_found" in text:
                 DEAD_MODELS.add(model)
@@ -1906,7 +1922,7 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
             _gk.gemini_dl = None
             try:
                 return call_openrouter(config, text_in)
-            except GeminiUnavailable:
+            except Exception:
                 raise gemini_err
         if getattr(_gk, "fast", False) and _gk.truncated and limit < RETRY_TOKENS and _gk.total_dl - time.time() > 35:
             _gk.level = "minimal"
@@ -1927,6 +1943,7 @@ OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 OPENROUTER_CACHE_S = 6 * 3600
 OPENROUTER_RETRY_S = 300
 OPENROUTER_MAX_TRY = 6
+OPENROUTER_FALLBACK_FREE = ["openai/gpt-oss-120b:free", "openai/gpt-oss-20b:free", "qwen/qwen3-coder:free", "z-ai/glm-4.5-air:free", "mistralai/mistral-small-3.2-24b-instruct:free", "openrouter/free"]
 OPENROUTER_PREFERRED = ("google/gemini", "meta-llama/llama-3.3", "deepseek/", "qwen/", "mistralai/", "google/gemma", "meta-llama/", "openai/gpt-oss", "nvidia/")
 _or_cache: Dict[str, Any] = {"ids": [], "t": 0.0, "fail": 0.0}
 _or_lock = threading.Lock()
@@ -1968,7 +1985,7 @@ def openrouter_free_models(allow_fetch: bool = True) -> List[str]:
         if ids and now - _or_cache["t"] < OPENROUTER_CACHE_S:
             return ids
         if not allow_fetch or now - _or_cache["fail"] < OPENROUTER_RETRY_S:
-            return ids
+            return ids or list(OPENROUTER_FALLBACK_FREE)
     try:
         r = requests.get(OPENROUTER_MODELS_URL, headers={"Accept": "application/json"}, timeout=(3.0, 6.0))
         if r.status_code != 200:
@@ -1981,7 +1998,7 @@ def openrouter_free_models(allow_fetch: bool = True) -> List[str]:
         print(f"[OPENROUTER_ERROR] descubrimiento de modelos {type(e).__name__}: {' '.join(redact(e).split())[:200]}", flush=True)
         with _or_lock:
             _or_cache["fail"] = time.time()
-        return ids
+        return ids or list(OPENROUTER_FALLBACK_FREE)
     with _or_lock:
         _or_cache.update(ids=fresh, t=time.time(), fail=0.0)
     return fresh
@@ -2718,7 +2735,9 @@ def chat_prompt(message, turns, record, prefs, plan=None, logs="", daily=None, r
     for t in turns[-CHAT_WINDOW:]:
         role = "Atleta" if t.get("role") == "user" else "Coach"
         transcript.append(role + ": " + str(t.get("content", ""))[:2000])
-    metrics = (record or {}).get("metrics")
+    record = record if isinstance(record, dict) else {}
+    metrics = record.get("metrics")
+    metrics = metrics if isinstance(metrics, dict) else None
     return (
         ("RESUMEN TÉCNICO ACUMULADO DE ESTA CONVERSACIÓN (mensajes antiguos compactados; solo contiene lo acordado o dicho en el chat):\n" + summary + "\n\n" if summary else "")
         + "Actúas como el entrenador personal del atleta en una conversación. Prohibido inventar métricas, sesiones o marcas personales que no figuren en los datos de este turno. En reply sé técnico y profundo (entre 350 y 700 palabras en consultas de entrenamiento, con tablas Markdown): cruza sus datos reales, justifica fisiológica y biomecánicamente y prescribe con cifras (series, ritmos min/km, zonas, ppm, recuperaciones).\n\n"
@@ -2744,8 +2763,8 @@ def chat_prompt(message, turns, record, prefs, plan=None, logs="", daily=None, r
         + (json.dumps(metrics, ensure_ascii=False) if metrics else "Sin métricas todavía.") + "\n\n"
         "PLAN DE ENTRENAMIENTO ACTUAL (JSON):\n" + (json.dumps(plan, ensure_ascii=False) if plan else "Todavía no hay plan.") + "\n\n"
         "SESIONES COMPLETADAS (plan vs real de Garmin; tenlas en cuenta para ajustar las semanas siguientes, mantén intactas las ya completadas y conserva la estructura de semanas y días):\n" + (logs or "Ninguna todavía.") + "\n\n"
-        "RUTINA DE HOY ACTUAL:\n" + (((record or {}).get("workout_md")) or "Todavía no hay rutina.") + "\n"
-        "Sensación registrada: " + str(((record or {}).get("feedback")) or "sin valorar") + "\n\n"
+        "RUTINA DE HOY ACTUAL:\n" + (str(record.get("workout_md") or "") or "Todavía no hay rutina.") + "\n"
+        "Sensación registrada: " + str(record.get("feedback") or "sin valorar") + "\n\n"
         "CONVERSACIÓN:\n" + "\n".join(transcript) + "\nAtleta: " + message
     )
 
@@ -2778,6 +2797,17 @@ def clean_prefs(new, old):
 THINK_RE = re.compile(r"<think>.*?</think>|<think>[^{]*|</think>", re.S | re.I)
 
 
+INCOMPLETE_TEXT = "La respuesta del coach llegó incompleta. Inténtalo de nuevo."
+GENERIC_FAIL_TEXT = "No se pudo completar la operación. Inténtalo de nuevo en unos segundos."
+
+
+def plain_reply(text):
+    base = {"updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": []}
+    if text.strip()[:1] in ("{", "["):
+        return {"reply": INCOMPLETE_TEXT, "ai_error": "incompleta", **base}
+    return {"reply": text.strip(), **base}
+
+
 def parse_chat_json(text):
     text = THINK_RE.sub("", str(text or "")).strip()
     raw = text
@@ -2792,9 +2822,9 @@ def parse_chat_json(text):
         try:
             data = json.loads(raw[start:end + 1])
         except Exception:
-            return {"reply": text.strip(), "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": []}
+            return plain_reply(text)
     if not isinstance(data, dict):
-        return {"reply": text.strip(), "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": []}
+        return plain_reply(text)
     quick = data.get("quick_replies")
     quick = [str(q).strip()[:60] for q in quick if str(q).strip()][:4] if isinstance(quick, list) else []
     if len(quick) < 2:
@@ -2829,16 +2859,23 @@ def chat_run(uid: str, body: ChatIn, started: float, sink=None) -> tuple:
     if not message:
         raise ApiError("Escribe un mensaje.")
     rate_limit(uid, "gemini", limit_per_hour("GEMINI_RATE_PER_HOUR", 30))
-    profile = load_profile(uid)
+    prefs_known = True
+    try:
+        profile = load_profile(uid)
+    except Exception:
+        profile, prefs_known = None, False
+    profile = profile if isinstance(profile, dict) else None
     gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
-    prefs = (profile or {}).get("preferences") or {}
-    record = last_record(uid)
+    prefs = profile.get("preferences") if profile else None
+    prefs = prefs if isinstance(prefs, dict) else {}
+    record = safe(lambda: last_record(uid))
+    record = record if isinstance(record, dict) else None
     current_plan = safe(lambda: (load_plan(uid) or {}).get("plan"))
     sid = body.session_id if body.session_id and SID_RE.match(body.session_id) else None
     summary = (safe(lambda: chat_context(uid, sid)) or "") if sid else ""
     long_plan = wants_long_plan(message, body.history)
     try:
-        prompt = chat_prompt(message[:4000], body.history, record, prefs, current_plan, logs_text(uid), safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or [], summary, safe(lambda: chat_dynamics_text(uid)) or "", safe(lambda: act_rpe_text(uid)) or "") + (PLAN_COMPACT_RULE if long_plan else "")
+        prompt = chat_prompt(message[:4000], body.history, record, prefs, current_plan, safe(lambda: logs_text(uid)) or "", safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or [], summary, safe(lambda: chat_dynamics_text(uid)) or "", safe(lambda: act_rpe_text(uid)) or "") + (PLAN_COMPACT_RULE if long_plan else "")
         knowledge = safe(lambda: knowledge_block(uid, CHAT_KB_CHARS)) or ""
         gemini_budget(max(10, CHAT_BUDGET_S - (time.time() - started)), CHAT_KEY_S, CHAT_PLAN_READ_S if long_plan else CHAT_READ_S)
         _gk.sink = sink
@@ -2855,6 +2892,10 @@ def chat_run(uid: str, body: ChatIn, started: float, sink=None) -> tuple:
         return {"reply": TRUNCATED_TEXT, "updated_workout": None, "updated_preferences": None, "updated_plan": None, "quick_replies": [], "key_reset": key_reset}, None
     result = parse_chat_json(text)
     result["key_reset"] = key_reset
+    if result.get("ai_error"):
+        return result, None
+    if result["updated_workout"] and bad_analysis(result["updated_workout"]):
+        result["updated_workout"] = None
     if result["updated_workout"] and record:
         sb().table("workout_history").update({"workout_md": result["updated_workout"]}).eq("id", record["id"]).eq("user_id", uid).execute()
     else:
@@ -2871,7 +2912,7 @@ def chat_run(uid: str, body: ChatIn, started: float, sink=None) -> tuple:
         for k in ("perfil_atleta", "sueno_objetivo_h"):
             if k in prefs:
                 result["updated_preferences"][k] = prefs[k]
-    if result["updated_preferences"] and result["updated_preferences"] != prefs:
+    if prefs_known and result["updated_preferences"] and result["updated_preferences"] != prefs:
         sb().table("user_profiles").upsert(
             {"user_id": uid, "preferences": result["updated_preferences"], "updated_at": now_iso()}, on_conflict="user_id"
         ).execute()
@@ -2951,7 +2992,7 @@ def chat_stream(body: ChatIn, authorization: Optional[str] = Header(None)):
             context = contextvars.copy_context()
             threading.Thread(target=context.run, args=(chat_work, uid, body, job, started), daemon=True).start()
 
-    def events():
+    def stream_events():
         yield sse_line({"t": "start", "request_id": rid})
         limit = started + CHAT_WAIT_S
         while time.time() < limit:
@@ -2975,9 +3016,15 @@ def chat_stream(body: ChatIn, authorization: Optional[str] = Header(None)):
             with _chat_jobs_lock:
                 if _chat_jobs.get(jk) is job:
                     _chat_jobs.pop(jk, None)
-            yield sse_line({"t": "error", "message": str(getattr(job["err"], "message", "") or "Error")[:300]})
+            yield sse_line({"t": "error", "message": str(getattr(job["err"], "message", "") or GENERIC_FAIL_TEXT)[:300]})
             return
         yield sse_line({"t": "done", "r": job["res"]})
+
+    def events():
+        try:
+            yield from stream_events()
+        except Exception:
+            yield sse_line({"t": "error", "message": GENERIC_FAIL_TEXT})
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
