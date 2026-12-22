@@ -13,6 +13,7 @@ import secrets
 import threading
 import time
 from zoneinfo import ZoneInfo
+from urllib.parse import quote
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
@@ -1462,22 +1463,11 @@ DEAD_MODELS = set()
 
 
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
-VERTEX_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models/"
 
 
-def gemini_endpoints(api_key, model, stream=False):
-    method = ":streamGenerateContent?alt=sse" if stream else ":generateContent"
-    if str(api_key).startswith("AQ."):
-        tail = method + ("&" if stream else "?") + "key=" + api_key
-        headers = {"Content-Type": "application/json"}
-        return [(VERTEX_BASE + model + tail, dict(headers)), (GEMINI_BASE + model + tail, dict(headers))]
-    return [(GEMINI_BASE + model + method, {"x-goog-api-key": api_key, "Content-Type": "application/json"})]
-
-
-def retry_other_endpoint(r):
-    if r.status_code in (401, 403):
-        return True
-    return r.status_code == 400 and ("api_key_invalid" in r.text.lower() or "api key not valid" in r.text.lower())
+def gemini_request(api_key, model, stream=False):
+    method = ":streamGenerateContent?alt=sse&" if stream else ":generateContent?"
+    return GEMINI_BASE + model + method + "key=" + quote(str(api_key), safe=""), {"Content-Type": "application/json"}
 
 
 class GeminiDeadline(Exception):
@@ -1675,22 +1665,16 @@ def gemini_post(api_key, model, contents, config):
         thinking = {"thinkingBudget": 0} if model.startswith("gemini-2.5") else {"thinkingLevel": level}
         payload["generationConfig"] = {**(payload.get("generationConfig") or {}), "thinkingConfig": thinking}
     sink = getattr(_gk, "sink", None)
-    endpoints = gemini_endpoints(api_key, model, sink is not None)
+    url, headers = gemini_request(api_key, model, sink is not None)
     if sink is not None:
         sink.reset()
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    for i, (url, headers) in enumerate(endpoints):
-        r = requests.post(
-            url,
-            headers=headers,
-            data=body,
-            timeout=gemini_timeout(),
-            **({"stream": True} if sink is not None else {}),
-        )
-        if i < len(endpoints) - 1 and retry_other_endpoint(r):
-            r.close()
-            continue
-        break
+    r = requests.post(
+        url,
+        headers=headers,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        timeout=gemini_timeout(),
+        **({"stream": True} if sink is not None else {}),
+    )
     if fast and r.status_code == 400 and "thinking" in r.text.lower():
         _gk.fast = False
         try:
