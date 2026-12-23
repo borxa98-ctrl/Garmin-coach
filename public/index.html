@@ -1198,7 +1198,7 @@ history.unshift({id:j.id,date:j.metrics&&j.metrics.fecha,metrics:j.metrics,worko
 history=history.slice(0,30);renderHist();refreshHistory();
 showRoutine();mfmt(j.metrics);
 setCached(!!j.cached);if(j.contingency)setStatus("Gemini no disponible: rutina de contingencia calculada con tu última recuperación.",true);
-if(action!=="demo"){live=j.metrics;lastSync=Date.now();upsertDaily(live);applyLinked(j);setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Rutina creada con los últimos datos guardados.":"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning)}
+if(action!=="demo"){live=j.metrics;lastSync=Date.now();if(!j.empty)upsertDaily(live);applyLinked(j);setStatus(j.empty?"Garmin aún no tiene datos tuyos. Rutina creada con tu perfil base; sincroniza el reloj para afinarla.":j.warning?"Garmin no disponible ("+j.warning+"). Rutina creada con los últimos datos guardados.":"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning)}
 saveCache();
 }catch(e){if(netFail(e)&&history.length){setCached(true);setStatus("Sin conexión con el servidor o Garmin. Mostrando últimos datos guardados.",true)}else{$("err").textContent=e.message;$("err").classList.remove("hidden");setStatus("")}}
 $("loader").classList.add("hidden");

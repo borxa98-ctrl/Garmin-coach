@@ -929,7 +929,7 @@ def fetch_metrics_api(api_key):
         "activities": acts or [],
     }
     if all(metrics[k] is None for k in ("sleep_hours", "resting_hr", "hrv", "body_battery")) and not metrics["activities"]:
-        raise ApiError("Garmin no ha devuelto datos todavía. Sincroniza tu reloj con la app Garmin Connect e inténtalo de nuevo.")
+        raise ApiError("Garmin no ha devuelto datos todavía. Sincroniza tu reloj con la app Garmin Connect e inténtalo de nuevo.", kind="nodata")
     return metrics
 
 
@@ -2202,7 +2202,11 @@ def contingency_workout(metrics, daily, sport="Running", minutes=45):
     )
 
 
-def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, bearer_exp=None, force=False):
+def empty_metrics():
+    return {"fecha": today_local().isoformat(), "sleep_hours": None, "sleep_score": None, "resting_hr": None, "hrv": None, "hrv_status": None, "body_battery": None, "activities": []}
+
+
+def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, bearer_exp=None, force=False, allow_empty=False):
     minutes = max(15, min(120, int(minutes)))
     profile = load_profile(uid)
     garth = (bearer.strip() if is_garth(bearer) else None) or stored_garth(profile)
@@ -2227,6 +2231,7 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
 
     demo = mode == "demo"
     warning = None
+    empty = False
     linked = []
     if demo:
         gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
@@ -2238,7 +2243,12 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
             metrics, warning, linked = fresh, None, []
         else:
             key = resolve_api_key(profile, api_key, bearer, bearer_exp)
-            metrics, warning = get_metrics(uid, key, garth)
+            try:
+                metrics, warning = get_metrics(uid, key, garth)
+            except ApiError as e:
+                if not (allow_empty and e.kind == "nodata"):
+                    raise
+                metrics, warning, empty = empty_metrics(), e.message, True
             if not warning:
                 reauth_clear(uid)
             linked = [] if (warning or key.startswith("garth:")) else (safe(lambda: link_new_activities(uid, key, metrics.get("activities"))) or [])
@@ -2264,6 +2274,8 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
     result = {"id": row["id"], "metrics": metrics, "workout": workout, "history": history}
     if contingency:
         result["contingency"] = True
+    if empty:
+        result["empty"] = True
     if warning:
         result["cached"] = True
         result["warning"] = warning
@@ -2381,7 +2393,7 @@ def sync_and_plan(body: SyncIn, authorization: Optional[str] = Header(None)):
             rate_limit(uid, "metrics", limit_per_hour("METRICS_RATE_PER_HOUR", 120))
         else:
             rate_limit(uid, "gemini", limit_per_hour("GEMINI_RATE_PER_HOUR", 30))
-        return run_sync(uid, mode, sport, goal, level, body.minutes, (body.garmin_api_key or "").strip() or None, body.garmin_bearer_token, body.garmin_token_expires_at, body.force)
+        return run_sync(uid, mode, sport, goal, level, body.minutes, (body.garmin_api_key or "").strip() or None, body.garmin_bearer_token, body.garmin_token_expires_at, body.force, allow_empty=True)
     except ApiError:
         raise
     except Exception as e:
