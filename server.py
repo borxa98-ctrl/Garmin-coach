@@ -156,6 +156,12 @@ def fail(e, tag="API_ERROR", status=400):
     return JSONResponse({"error": "No se pudo completar la operación. Inténtalo de nuevo en unos segundos."}, status_code=status)
 
 
+@app.exception_handler(Exception)
+def unhandled_error_handler(request, exc):
+    print(json.dumps({"evt": "UNHANDLED", "path": request.url.path, "type": type(exc).__name__, "msg": redact(exc)[:300]}, ensure_ascii=False), flush=True)
+    return JSONResponse({"error": "No se pudo completar la operación. Inténtalo de nuevo en unos segundos."}, status_code=500)
+
+
 @app.exception_handler(ApiError)
 def api_error_handler(request, exc):
     if exc.kind == "auth":
@@ -631,7 +637,10 @@ def token_via_proxy(api_key):
     headers = {"Authorization": "ApiKey " + api_key, "Accept": "*/*", "User-Agent": USER_AGENT}
     if TOKEN_PROXY_SECRET:
         headers["X-Proxy-Secret"] = TOKEN_PROXY_SECRET
-    return requests.post(TOKEN_PROXY_URL, headers=headers, timeout=25)
+    r = requests.post(TOKEN_PROXY_URL, headers=headers, timeout=25, allow_redirects=False)
+    if r.headers.get("X-Proxy-Error"):
+        raise RuntimeError("el proxy de token rechazó la petición (" + str(r.status_code) + ")")
+    return r
 
 
 def log_garmin(method, url, status, text):
@@ -655,7 +664,7 @@ def garmin_token(api_key, force=False):
     pause_check(api_key)
     if api_key.startswith("bearer:"):
         raise ApiError("El token Bearer ha caducado o no es válido. Genera uno nuevo.", kind="auth")
-    senders = ([token_via_proxy] * 2 if TOKEN_PROXY_URL else []) + [token_via_requests] * 3
+    senders = ([token_via_proxy] * 2 if (TOKEN_PROXY_URL.startswith("https://") and TOKEN_PROXY_SECRET) else []) + [token_via_requests] * 3
     r = None
     for i, send in enumerate(senders):
         try:
@@ -945,12 +954,22 @@ def load_daily(uid, limit=14):
     )
 
 
+def finite(v):
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
+    if isinstance(v, dict):
+        return {k: finite(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [finite(x) for x in v]
+    return v
+
+
 def row_to_metrics(row):
     metrics = {"fecha": str(row.get("date"))}
     for f in METRIC_FIELDS:
         metrics[f] = row.get(f)
     metrics["activities"] = row.get("activities") or []
-    return metrics
+    return finite(metrics)
 
 
 def store_metrics(uid, metrics):
@@ -967,7 +986,7 @@ def store_metrics(uid, metrics):
 
 def get_metrics(uid, api_key, garth=None):
     try:
-        metrics = fetch_metrics(api_key, garth)
+        metrics = finite(fetch_metrics(api_key, garth))
     except Exception as e:
         rows = load_daily(uid, 1)
         if not rows:

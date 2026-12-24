@@ -25,3 +25,15 @@ services:
         sync: false
       - key: GARMIN_TOKEN_PROXY_URL
         sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: DEFAULT_GEMINI_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: APP_TZ
+        value: Europe/Madrid

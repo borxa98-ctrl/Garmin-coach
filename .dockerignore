@@ -1,0 +1,10 @@
+.git
+.github
+.claude
+__pycache__/
+*.pyc
+*.md
+schema.sql
+firebase.json
+firestore.rules
+worker

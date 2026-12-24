@@ -117,3 +117,32 @@ grant all on all sequences in schema public to service_role;
 
 alter table public.user_profiles add column if not exists intervals_athlete_id text;
 alter table public.user_profiles add column if not exists intervals_key_enc text;
+
+create table if not exists public.coach_knowledge_backup (
+  id text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  data jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+create index if not exists coach_knowledge_backup_user_idx on public.coach_knowledge_backup(user_id);
+alter table public.coach_knowledge_backup enable row level security;
+drop policy if exists "knowledge_backup_select_own" on public.coach_knowledge_backup;
+create policy "knowledge_backup_select_own" on public.coach_knowledge_backup for select to authenticated using (auth.uid() = user_id);
+revoke all on public.coach_knowledge_backup from anon, authenticated;
+grant select on public.coach_knowledge_backup to authenticated;
+
+create index if not exists training_plans_user_idx on public.training_plans(user_id);
+create index if not exists workout_history_user_date_idx on public.workout_history(user_id, date desc);
+create index if not exists session_logs_user_week_day_idx on public.session_logs(user_id, week_idx, day_idx);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['user_profiles','workout_history','daily_metrics','training_plans','session_logs','activities','coach_knowledge_backup']
+  loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from anon', t);
+    execute format('revoke insert, update, delete, truncate, references, trigger on public.%I from authenticated', t);
+    execute format('grant all on public.%I to service_role', t);
+  end loop;
+end $$;
