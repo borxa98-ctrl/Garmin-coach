@@ -621,7 +621,7 @@ const fmtSecs=s=>s?Math.floor(s/60)+":"+String(Math.round(s%60)).padStart(2,"0")
 function mkChart(id,cfg,arr){const el=$(id);if(!el||!window.Chart)return;cfg.options=Object.assign({responsive:true,maintainAspectRatio:false},cfg.options||{});(arr||planCharts).push(new Chart(el,cfg))}
 function killCharts(arr){arr.forEach(c=>{try{c.destroy()}catch(e){}});arr.length=0}
 const kOf=(w,d)=>w+"-"+d;
-function statBox(l,v){return v==null||v===""?"":'<div class="rounded-xl bg-white/5 border border-white/10 p-2 text-center min-w-0"><div class="text-[10px] uppercase tracking-wide" style="color:var(--dim)">'+l+'</div><div class="text-sm font-semibold break-words">'+v+'</div></div>'}
+function statBox(l,v){return v==null||v===""?"":'<div class="rounded-xl bg-white/5 border border-white/10 p-2 text-center min-w-0"><div class="text-[10px] uppercase tracking-wide" style="color:var(--dim)">'+l+'</div><div class="text-sm font-semibold break-words">'+esc(v)+'</div></div>'}
 function merged(aid,actual){
 const a=Object.assign({},actual||{}),r=aid?acts[aid]:null;
 if(r){Object.assign(a,r.summary||{});if(r.laps)a.laps=r.laps;if(r.zones)a.zones_min=r.zones;if(r.samples)a.samples=r.samples}
