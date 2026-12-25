@@ -28,6 +28,7 @@ from fastapi import FastAPI, Header, Path as PathParam, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
+from backend.physiology_engine import build_athlete_twin_context
 from starlette.datastructures import MutableHeaders
 from supabase import create_client
 
@@ -2255,8 +2256,49 @@ def wants_long_plan(message: str, turns: Optional[List[Dict[str, Any]]] = None) 
     return bool(PLAN_RE.search(last_coach[-600:]))
 
 
+_twin_block = contextvars.ContextVar("twin_block", default="")
+TWIN_ACTIVITIES = 25
+TWIN_DAYS = 60
+
+
+def twin_system(system_prompt):
+    try:
+        block = _twin_block.get()
+        if block:
+            return (system_prompt or COACH_SYSTEM) + "\n\n" + block
+    except Exception:
+        pass
+    return system_prompt
+
+
+def twin_activities(uid):
+    def fetch():
+        return sb().table("activities").select("activity_id,start_time,name,type,summary,laps,zones").eq("user_id", uid).order("start_time", desc=True).limit(TWIN_ACTIVITIES).execute().data or []
+
+    return cached(uid, "twin_acts", fetch)
+
+
+def twin_block_for(uid, profile=None):
+    try:
+        daily = load_daily(uid, TWIN_DAYS) or []
+        acts = twin_activities(uid) or []
+        rpes = act_rpe_sorted(uid) + (rpe_list(uid) or [])
+        return str(build_athlete_twin_context(daily, acts, rpes, profile).get("prompt_block") or "")
+    except Exception:
+        return ""
+
+
+def with_twin(block, fn, *args, **kwargs):
+    token = _twin_block.set(block or "")
+    try:
+        return fn(*args, **kwargs)
+    finally:
+        _twin_block.reset(token)
+
+
 def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_key=None, json_mode=False, knowledge="", max_tokens=None, temperature=None, long_plan: bool = False):
     limit = max_tokens or (PLAN_TOKENS if long_plan else SHORT_TOKENS)
+    system_prompt = twin_system(system_prompt)
     config = gen_config(json_mode, knowledge, system_prompt, limit, temperature)
     text_in = user_prompt
     if history:
@@ -2617,12 +2659,13 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
 
     history = recent_history(uid, 7)
     daily = safe(lambda: load_daily(uid, 28)) or []
+    twin = twin_block_for(uid, profile)
     contingency = False
     if demo and not gemini_key:
         workout = DEMO_WORKOUT
     else:
         try:
-            workout = generate_workout(gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily, safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: rpe_list(uid)) or []), knowledge=safe(lambda: knowledge_block(uid)) or "")
+            workout = with_twin(twin, generate_workout, gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily, safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: rpe_list(uid)) or []), knowledge=safe(lambda: knowledge_block(uid)) or "")
             if bad_analysis(workout):
                 raise GeminiUnavailable("respuesta no válida")
         except GeminiUnavailable:
@@ -2996,6 +3039,7 @@ def store_activity(uid, actual):
         if actual.get(k):
             row[col] = actual[k]
     sb().table("activities").upsert(row, on_conflict="user_id,activity_id").execute()
+    cache_delete(uid)
 
 
 def store_laps(uid, aid, laps):
@@ -3253,6 +3297,7 @@ def chat_run(uid: str, body: ChatIn, started: float, sink=None) -> tuple:
     record = safe(lambda: last_record(uid))
     record = record if isinstance(record, dict) else None
     current_plan = safe(lambda: (load_plan(uid) or {}).get("plan"))
+    twin = twin_block_for(uid, profile)
     sid = body.session_id if body.session_id and SID_RE.match(body.session_id) else None
     summary = (safe(lambda: chat_context(uid, sid)) or "") if sid else ""
     long_plan = wants_long_plan(message, body.history)
@@ -3261,7 +3306,7 @@ def chat_run(uid: str, body: ChatIn, started: float, sink=None) -> tuple:
         knowledge = safe(lambda: knowledge_block(uid, CHAT_KB_CHARS)) or ""
         gemini_budget(max(10, CHAT_BUDGET_S - (time.time() - started)), CHAT_KEY_S, CHAT_PLAN_READ_S if long_plan else CHAT_READ_S)
         _gk.sink = sink
-        text = generate_workout(gemini_key, prompt, json_mode=True, knowledge=knowledge, long_plan=long_plan, system=CHAT_SYSTEM, max_tokens=PLAN_TOKENS)
+        text = with_twin(twin, generate_workout, gemini_key, prompt, json_mode=True, knowledge=knowledge, long_plan=long_plan, system=CHAT_SYSTEM, max_tokens=PLAN_TOKENS)
         truncated = getattr(_gk, "truncated", False)
     except GeminiUnavailable as e:
         print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
@@ -4489,8 +4534,9 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
         gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
         prefs = (profile or {}).get("preferences") or {}
         daily = safe(lambda: load_daily(uid, 28)) or []
+        twin = twin_block_for(uid, profile)
         try:
-            text = call_gemini_resilient(analysis_prompt(act, similar, daily, prefs, safe(lambda: rpe_list(uid)) or [], safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: act_rpe_text(uid, aid)) or ""), gemini_key, False, safe(lambda: knowledge_block(uid)) or "", None, ANALYSIS_MAX_TOKENS, GEN_TEMPERATURE)
+            text = with_twin(twin, call_gemini_resilient, analysis_prompt(act, similar, daily, prefs, safe(lambda: rpe_list(uid)) or [], safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: act_rpe_text(uid, aid)) or ""), gemini_key, False, safe(lambda: knowledge_block(uid)) or "", None, ANALYSIS_MAX_TOKENS, GEN_TEMPERATURE)
         except GeminiUnavailable as e:
             print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
             bad = drop_bad_user_key(uid)
