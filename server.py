@@ -59,7 +59,17 @@ HTTP = build_http()
 app = FastAPI()
 
 ORIGIN = "https://garmin-coach-omoo.onrender.com"
-EXTRA_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+def env_origins(*names):
+    out = []
+    for name in names:
+        for o in os.environ.get(name, "").split(","):
+            o = o.strip().rstrip("/")
+            if o and o not in out:
+                out.append(o)
+    return out
+
+
+EXTRA_ORIGINS = env_origins("ALLOWED_ORIGINS", "ALLOWED_FRONTEND_ORIGINS")
 from fastapi.middleware.cors import CORSMiddleware
 app.add_middleware(
     CORSMiddleware,
@@ -79,6 +89,14 @@ CSP = (
     "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.workers.dev https://cdn.jsdelivr.net https://cdn.tailwindcss.com; "
     "frame-src garminconnect:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 )
+def clean_api_base(value):
+    value = (value or "").strip().rstrip("/")
+    return value if re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", value) else ""
+
+
+FRONTEND_API_BASE = clean_api_base(os.environ.get("API_BASE"))
+if FRONTEND_API_BASE:
+    CSP = CSP.replace("connect-src 'self' ", "connect-src 'self' " + FRONTEND_API_BASE + " ", 1)
 SEC_HEADERS = {
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "X-Content-Type-Options": "nosniff",
@@ -632,21 +650,175 @@ class UserCache:
             self.data.clear()
 
 
-USER_CACHE = UserCache(CACHE_TTL_S, CACHE_MAX_ENTRIES, CACHE_MAX_BYTES)
+REDIS_TIMEOUT_S = 1.5
+REDIS_COOLDOWN_S = 30
+REDIS_QUOTA_COOLDOWN_S = 300
+REDIS_KEY_PREFIX = "gc:u:"
+REDIS_PENDING_MAX = 5000
+
+
+def redis_settings():
+    url = (os.environ.get("UPSTASH_REDIS_REST_URL") or "").strip().rstrip("/")
+    token = (os.environ.get("UPSTASH_REDIS_REST_TOKEN") or "").strip()
+    if url.startswith("https://") and token:
+        return url, token
+    return None
+
+
+class RedisLayer:
+    def __init__(self):
+        self.http = build_http()
+        self.down_until = 0.0
+        self.pending = set()
+        self.lock = threading.Lock()
+
+    def enabled(self):
+        return redis_settings() is not None
+
+    def usable(self):
+        return self.enabled() and time.time() >= self.down_until
+
+    def mark_down(self, exc):
+        text = str(exc).lower()
+        quota = "429" in text or "402" in text or "limit" in text or "quota" in text
+        self.down_until = time.time() + (REDIS_QUOTA_COOLDOWN_S if quota else REDIS_COOLDOWN_S)
+
+    def call(self, command, pipeline=False):
+        url, token = redis_settings()
+        r = self.http.post(url + ("/pipeline" if pipeline else ""), json=command, headers={"Authorization": "Bearer " + token}, timeout=REDIS_TIMEOUT_S)
+        if r.status_code != 200:
+            raise RuntimeError("redis http " + str(r.status_code))
+        data = r.json()
+        if pipeline:
+            if not isinstance(data, list) or any(isinstance(x, dict) and x.get("error") for x in data):
+                raise RuntimeError("redis pipeline error")
+            return [x.get("result") for x in data]
+        if isinstance(data, dict) and data.get("error"):
+            raise RuntimeError("redis error " + str(data["error"])[:80])
+        return data.get("result")
+
+    def flush_pending(self, uid):
+        with self.lock:
+            if uid not in self.pending:
+                return True
+        try:
+            self.call(["DEL", REDIS_KEY_PREFIX + uid])
+        except Exception as e:
+            self.mark_down(e)
+            return False
+        with self.lock:
+            self.pending.discard(uid)
+        return True
+
+    def ready_for(self, uid):
+        return self.usable() and self.flush_pending(uid) and self.usable()
+
+
+class HybridCache:
+    def __init__(self, local):
+        self.local = local
+        self.redis = RedisLayer()
+
+    @property
+    def epoch(self):
+        return self.local.epoch
+
+    @property
+    def ttl(self):
+        return self.local.ttl
+
+    @ttl.setter
+    def ttl(self, value):
+        self.local.ttl = value
+
+    @property
+    def data(self):
+        return self.local.data
+
+    @staticmethod
+    def field(kind, args):
+        return kind + ":" + json.dumps(args, default=str, separators=(",", ":"))
+
+    def get(self, uid, kind, args):
+        if self.local.ttl <= 0:
+            return False, None
+        if not self.redis.ready_for(uid):
+            return self.local.get(uid, kind, args)
+        try:
+            raw = self.redis.call(["HGET", REDIS_KEY_PREFIX + uid, self.field(kind, args)])
+        except Exception as e:
+            self.redis.mark_down(e)
+            return self.local.get(uid, kind, args)
+        if raw is None:
+            return False, None
+        try:
+            entry = json.loads(raw)
+            if float(entry["e"]) < time.time():
+                return False, None
+            return True, entry["v"]
+        except (ValueError, KeyError, TypeError):
+            return False, None
+
+    def put(self, uid, kind, args, value, epoch):
+        if self.local.ttl <= 0 or epoch != self.local.epoch:
+            return
+        if self.redis.ready_for(uid):
+            try:
+                payload = json.dumps({"e": time.time() + self.local.ttl, "v": value}, default=str)
+                if len(payload) > self.local.max_bytes:
+                    return
+                key = REDIS_KEY_PREFIX + uid
+                self.redis.call([["HSET", key, self.field(kind, args), payload], ["EXPIRE", key, str(int(self.local.ttl))]], pipeline=True)
+                return
+            except Exception as e:
+                self.redis.mark_down(e)
+        self.local.put(uid, kind, args, value, epoch)
+
+    def drop(self, uid):
+        self.local.drop(uid)
+        if not self.redis.enabled():
+            return
+        if self.redis.usable():
+            try:
+                self.redis.call(["DEL", REDIS_KEY_PREFIX + uid])
+                with self.redis.lock:
+                    self.redis.pending.discard(uid)
+                return
+            except Exception as e:
+                self.redis.mark_down(e)
+        with self.redis.lock:
+            if len(self.redis.pending) < REDIS_PENDING_MAX:
+                self.redis.pending.add(uid)
+
+    def clear(self):
+        self.local.clear()
+        with self.redis.lock:
+            self.redis.pending.clear()
+
+
+USER_CACHE = HybridCache(UserCache(CACHE_TTL_S, CACHE_MAX_ENTRIES, CACHE_MAX_BYTES))
+
+
+def cache_get(uid, kind, *args):
+    return USER_CACHE.get(uid, kind, args)
+
+
+def cache_set(uid, kind, value, *args, epoch=None):
+    USER_CACHE.put(uid, kind, args, value, USER_CACHE.epoch if epoch is None else epoch)
+
+
+def cache_delete(uid):
+    USER_CACHE.drop(uid)
 
 
 def cached(uid, kind, loader, *args):
-    hit, value = USER_CACHE.get(uid, kind, args)
+    hit, value = cache_get(uid, kind, *args)
     if hit:
         return value
     epoch = USER_CACHE.epoch
     value = loader()
-    USER_CACHE.put(uid, kind, args, value, epoch)
+    cache_set(uid, kind, value, *args, epoch=epoch)
     return value
-
-
-def cache_drop(uid):
-    USER_CACHE.drop(uid)
 
 
 PROFILE_COLUMNS = "user_id,garmin_api_key_enc,gemini_key_enc,preferences,garmin_token_enc,garmin_token_expires_at,updated_at"
@@ -999,7 +1171,7 @@ def store_bearer(uid, token, exp):
         "garmin_token_expires_at": datetime.datetime.fromtimestamp(exp, datetime.timezone.utc).isoformat(),
         "updated_at": now_iso(),
     }, on_conflict="user_id").execute()
-    cache_drop(uid)
+    cache_delete(uid)
 
 
 def fetch_metrics_garth(dump):
@@ -1147,7 +1319,7 @@ def store_metrics(uid, metrics):
         merged[f] = metrics.get(f) if metrics.get(f) is not None else old.get(f)
     merged["activities"] = metrics.get("activities") or old.get("activities") or []
     sb().table("daily_metrics").upsert(merged, on_conflict="user_id,date").execute()
-    cache_drop(uid)
+    cache_delete(uid)
     return row_to_metrics(merged)
 
 
@@ -2346,7 +2518,7 @@ def drop_bad_user_key(uid):
     if getattr(_gk, "user_invalid", False):
         _gk.user_invalid = False
         safe(lambda: sb().table("user_profiles").update({"gemini_key_enc": None}).eq("user_id", uid).execute())
-        cache_drop(uid)
+        cache_delete(uid)
         return True
     return False
 
@@ -2476,7 +2648,12 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
 
 @app.get("/")
 def index():
-    return FileResponse(os.path.join(BASE_DIR, "public", "index.html"), headers={"Cache-Control": "no-cache, must-revalidate"})
+    path = os.path.join(BASE_DIR, "public", "index.html")
+    if FRONTEND_API_BASE:
+        with open(path, encoding="utf-8") as f:
+            html = f.read().replace('<meta name="api-base" content="">', '<meta name="api-base" content="' + FRONTEND_API_BASE + '">', 1)
+        return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache, must-revalidate"})
+    return FileResponse(path, headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 @app.get("/api/config")
@@ -2521,7 +2698,7 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         if gemini_key:
             data["gemini_key_enc"] = enc(gemini_key)
         sb().table("user_profiles").upsert(data, on_conflict="user_id").execute()
-        cache_drop(uid)
+        cache_delete(uid)
         if garth or token:
             mirror_token(uid, raw_token, garth, token, exp)
         if api_key or token:
@@ -2824,7 +3001,7 @@ def store_activity(uid, actual):
 def store_laps(uid, aid, laps):
     if laps:
         sb().table("activities").update({"laps": laps, "updated_at": now_iso()}).eq("user_id", uid).eq("activity_id", str(aid)).execute()
-        cache_drop(uid)
+        cache_delete(uid)
 
 
 def store_activity_summaries(uid, activities):
@@ -2835,7 +3012,7 @@ def store_activity_summaries(uid, activities):
                          "summary": {k: v for k, v in a.items() if k != "id"} | {"activity_id": a["id"]}, "updated_at": now_iso()})
     if rows:
         sb().table("activities").upsert(rows, on_conflict="user_id,activity_id").execute()
-        cache_drop(uid)
+        cache_delete(uid)
 
 
 def pick_activity(items, activity_id=None, started_at=None):
@@ -3121,7 +3298,7 @@ def chat_run(uid: str, body: ChatIn, started: float, sink=None) -> tuple:
         sb().table("user_profiles").upsert(
             {"user_id": uid, "preferences": result["updated_preferences"], "updated_at": now_iso()}, on_conflict="user_id"
         ).execute()
-        cache_drop(uid)
+        cache_delete(uid)
     else:
         result["updated_preferences"] = None
     result["compacted"] = False
@@ -3256,10 +3433,26 @@ def rpe_scale(v):
     return "muy suave" if v <= 2 else "suave" if v <= 4 else "moderado" if v <= 6 else "duro" if v <= 8 else "muy duro" if v == 9 else "máximo"
 
 
-def act_rpe_list(uid, limit=10):
+PAGE_DEFAULT = 20
+PAGE_MAX = 50
+
+
+def paginate(items, limit=None, offset=None, legacy_limit=None):
+    if limit is None and offset is None:
+        return (items[:legacy_limit] if legacy_limit else items), {}
+    size = PAGE_DEFAULT if limit is None else max(1, min(int(limit), PAGE_MAX))
+    start = max(0, int(offset or 0))
+    return items[start:start + size], {"total": len(items), "limit": size, "offset": start, "has_more": start + size < len(items)}
+
+
+def act_rpe_sorted(uid):
     items = [v for v in rpe_items(uid) if v.get("activity_id")]
     items.sort(key=lambda v: str(v.get("at") or ""), reverse=True)
-    return items[:limit]
+    return items
+
+
+def act_rpe_list(uid, limit=10):
+    return act_rpe_sorted(uid)[:limit]
 
 
 def act_rpe_text(uid, focus=None):
@@ -3319,7 +3512,7 @@ def set_activity_rpe(body: ActRpeIn, authorization: Optional[str] = Header(None)
             _rpe_mem[key] = doc
         else:
             store.set("session_rpe", key, doc)
-        cache_drop(uid)
+        cache_delete(uid)
         return doc
     except ApiError:
         raise
@@ -3328,10 +3521,11 @@ def set_activity_rpe(body: ActRpeIn, authorization: Optional[str] = Header(None)
 
 
 @app.get("/api/activity/rpe")
-def get_activity_rpe(authorization: Optional[str] = Header(None)):
+def get_activity_rpe(limit: Optional[int] = None, offset: Optional[int] = None, authorization: Optional[str] = Header(None)):
     try:
         uid = current_user(authorization)
-        return {"items": act_rpe_list(uid, 100)}
+        items, meta = paginate(act_rpe_sorted(uid), limit, offset, 100)
+        return {"items": items, **meta}
     except ApiError:
         raise
     except Exception as e:
@@ -3355,7 +3549,7 @@ def set_rpe(body: RpeIn, authorization: Optional[str] = Header(None)):
             _rpe_mem[uid + "_" + str(body.week) + "_" + str(body.day)] = doc
         else:
             store.set("session_rpe", uid + "_" + str(body.week) + "_" + str(body.day), doc)
-        cache_drop(uid)
+        cache_delete(uid)
         return doc
     except ApiError:
         raise
@@ -3393,7 +3587,7 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         if body.sueno_objetivo_h is not None:
             prefs["sueno_objetivo_h"] = round(body.sueno_objetivo_h * 4) / 4
         sb().table("user_profiles").upsert({"user_id": uid, "preferences": prefs, "updated_at": now_iso()}, on_conflict="user_id").execute()
-        cache_drop(uid)
+        cache_delete(uid)
         return {"preferences": prefs}
     except ApiError:
         raise
@@ -3541,10 +3735,11 @@ def chat_compact(body: CompactIn, authorization: Optional[str] = Header(None)):
 
 
 @app.get("/api/chat/sessions")
-def chat_sessions(authorization: Optional[str] = Header(None)):
+def chat_sessions(limit: Optional[int] = None, offset: Optional[int] = None, authorization: Optional[str] = Header(None)):
     try:
         uid = current_user(authorization)
-        return {"items": [{"id": d.get("id"), "title": d.get("title"), "updated_at": d.get("updated_at"), "count": len(d.get("messages") or [])} for d in chat_docs(uid)]}
+        items, meta = paginate(chat_docs(uid), limit, offset)
+        return {"items": [{"id": d.get("id"), "title": d.get("title"), "updated_at": d.get("updated_at"), "count": len(d.get("messages") or [])} for d in items], **meta}
     except ApiError:
         raise
     except Exception as e:
@@ -3681,11 +3876,11 @@ def kb_list(uid):
 
 
 def kb_save(doc):
-    cache_drop(doc["uid"])
+    cache_delete(doc["uid"])
     try:
         kb_write(doc)
     finally:
-        cache_drop(doc["uid"])
+        cache_delete(doc["uid"])
 
 
 def kb_write(doc):
@@ -3895,7 +4090,7 @@ def knowledge_delete(doc_id: str = PathParam(..., pattern=r"^[A-Za-z0-9_\-]{1,80
         kb_backup_delete(doc_id)
         if store is not None:
             store.delete("coach_knowledge", doc_id)
-        cache_drop(uid)
+        cache_delete(uid)
         return {"ok": True}
     except ApiError:
         raise
@@ -4052,7 +4247,7 @@ def complete_session(body: CompleteIn, authorization: Optional[str] = Header(Non
             "planned": planned, "actual": actual, "activity_id": actual.get("activity_id"), "completed_at": now_iso(), "live": live,
         }
         saved = sb().table("session_logs").upsert(record, on_conflict="user_id,week_idx,day_idx").execute().data
-        cache_drop(uid)
+        cache_delete(uid)
         return {"log": saved[0] if saved else record, "warning": failure if actual.get("source") != "garmin" else None}
     except ApiError:
         raise
@@ -4616,6 +4811,7 @@ SW_TEMPLATE = (
     '  var r=e.request;\n'
     '  if(r.method!=="GET"){return}\n'
     '  var u=new URL(r.url);\n'
+    '  if(u.pathname.indexOf("/api/")===0){return}\n'
     '  if(u.origin===self.location.origin){\n'
     '    if(u.pathname.indexOf("/api/")===0||u.pathname==="/sw.js"){return}\n'
     '    var key=(r.mode==="navigate"||u.pathname==="/"||u.pathname==="/index.html")?"/":r.url;\n'

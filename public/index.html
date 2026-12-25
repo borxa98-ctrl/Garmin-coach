@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<script>try{fetch("/api/health",{cache:"no-store",keepalive:true}).catch(function(){})}catch(e){}try{const m=/[#&]k=([^&]+)/.exec(location.hash);if(m){localStorage.setItem("gc_appkey",decodeURIComponent(m[1]));history.replaceState(null,"",location.pathname+location.search)}}catch(e){}</script>
+<meta name="api-base" content="">
+<script>window.apiUrl=function(p){var m=document.querySelector('meta[name="api-base"]'),b=String(window.API_BASE||(m&&m.getAttribute("content"))||"").trim().replace(/\/+$/,"");return b&&String(p).charAt(0)==="/"?b+p:p};try{fetch(apiUrl("/api/health"),{cache:"no-store",keepalive:true}).catch(function(){})}catch(e){}try{const m=/[#&]k=([^&]+)/.exec(location.hash);if(m){localStorage.setItem("gc_appkey",decodeURIComponent(m[1]));history.replaceState(null,"",location.pathname+location.search)}}catch(e){}</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Garmin AI Coach</title>
@@ -516,7 +517,7 @@ const LONG_API=/^\/api\/(activity\/(analysis|refresh)|metrics\/sync|activities\/
 async function api(path,opts={}){
 let shown=false;const wt=setTimeout(()=>{shown=true;wakeN++;$("wakeBar").classList.remove("hidden")},3000);
 const ac=new AbortController(),to=setTimeout(()=>ac.abort(),opts.timeoutMs||(path==="/api/chat"?110000:LONG_API.test(path)?170000:80000));
-try{var r=await fetch(path,{...opts,signal:ac.signal,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{}),...(opts.headers||{})}});
+try{var r=await fetch(apiUrl(path),{...opts,signal:ac.signal,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{}),...(opts.headers||{})}});
 }catch(e){const ab=!!(e&&e.name==="AbortError");const er=new Error(ab?"El servidor está tardando más de lo normal (puede estar despertando). Espera unos segundos y vuelve a intentarlo.":"No he podido conectar con el servidor (puede estar despertando). Reintenta en unos segundos.");er.network=true;er.aborted=ab;throw er
 }finally{clearTimeout(to);clearTimeout(wt);if(shown){wakeN--;if(wakeN<=0){wakeN=0;$("wakeBar").classList.add("hidden")}}}
 let j={};try{j=await r.json()}catch(e){if(path==="/api/chat"&&(r.ok||[502,503,504].includes(r.status))){const er=new Error("No he podido conectar con el servidor (puede estar despertando). Reintenta en unos segundos.");er.network=true;throw er}}
@@ -1026,7 +1027,7 @@ if(e>2600)card.style.opacity=0;
 if(e<3000)requestAnimationFrame(f);else{c.remove();card.remove()}})(t0)}
 async function warm(){
 const bar=$("wakeBar");let shown=false;const t=setTimeout(()=>{shown=true;bar.classList.remove("hidden")},2000);
-try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),70000);await fetch("/api/health",{signal:ac.signal,cache:"no-store"});clearTimeout(to)}catch(e){}
+try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),70000);await fetch(apiUrl("/api/health"),{signal:ac.signal,cache:"no-store"});clearTimeout(to)}catch(e){}
 clearTimeout(t);if(shown&&wakeN<=0)bar.classList.add("hidden")}
 let connBusy=false;
 async function garminLogin(email,pass){
@@ -1083,7 +1084,7 @@ async function downloadFit(k,btn){
 const [w,d]=k.split("-").map(Number),old=btn.textContent;
 btn.disabled=true;btn.textContent="Generando...";
 try{
-const r=await fetch("/api/session/fit?week="+w+"&day="+d+"&sport="+encodeURIComponent(pick("sport")),{headers:Object.assign(session?{Authorization:"Bearer "+session.access_token}:{},appKey()?{"X-API-Key":appKey()}:{})});
+const r=await fetch(apiUrl("/api/session/fit?week="+w+"&day="+d+"&sport="+encodeURIComponent(pick("sport"))),{headers:Object.assign(session?{Authorization:"Bearer "+session.access_token}:{},appKey()?{"X-API-Key":appKey()}:{})});
 if(!r.ok){let j={};try{j=await r.json()}catch(e){}throw new Error(j.error||j.detail||("Error "+r.status))}
 const b=await r.blob(),cd=r.headers.get("Content-Disposition")||"",m=/filename="([^"]+)"/.exec(cd),a=document.createElement("a");
 a.href=URL.createObjectURL(b);a.download=m?m[1]:"entreno.fit";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
@@ -1317,7 +1318,7 @@ streaming={chat:sentChat,target:"",shown:"",timer:null};
 const ac=new AbortController(),to=setTimeout(()=>ac.abort(),100000);
 let res=null;
 try{
-const r=await fetch("/api/chat/stream",{method:"POST",signal:ac.signal,body:payload,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{})}});
+const r=await fetch(apiUrl("/api/chat/stream"),{method:"POST",signal:ac.signal,body:payload,headers:{"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{}),...(appKey()?{"X-API-Key":appKey()}:{})}});
 if(!r.ok||!r.body)throw new Error("stream");
 const rd=r.body.getReader(),dec=new TextDecoder();let buf="";
 for(;;){const x=await rd.read();if(x.done)break;buf+=dec.decode(x.value,{stream:true});
@@ -1467,7 +1468,7 @@ async function bootWarm(){
 document.body.classList.add("srv-wait");srvReady=false;applyGcBtn();
 const ind=$("srvInd");ind.textContent="Despertando servidor...";ind.classList.remove("hidden");
 const t=setTimeout(()=>$("wakeBar").classList.remove("hidden"),2000);
-for(;;){try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),20000);const r=await fetch("/api/health",{signal:ac.signal,cache:"no-store"});clearTimeout(to);if(r.status===200)break}catch(e){}await new Promise(r=>setTimeout(r,3000))}
+for(;;){try{const ac=new AbortController(),to=setTimeout(()=>ac.abort(),20000);const r=await fetch(apiUrl("/api/health"),{signal:ac.signal,cache:"no-store"});clearTimeout(to);if(r.status===200)break}catch(e){}await new Promise(r=>setTimeout(r,3000))}
 clearTimeout(t);if(wakeN<=0)$("wakeBar").classList.add("hidden");
 srvReady=true;document.body.classList.remove("srv-wait");applyGcBtn();
 ind.textContent="Servidor listo";setTimeout(()=>ind.classList.add("hidden"),2500);
@@ -1493,7 +1494,7 @@ $("today").textContent=new Date().toLocaleDateString("es-ES",{weekday:"long",day
 if("serviceWorker" in navigator){try{const had=!!navigator.serviceWorker.controller;let rl=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!had||rl)return;const ae=document.activeElement;if(ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName))return;rl=true;location.reload()});navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).then(reg=>{document.addEventListener("visibilitychange",()=>{if(!document.hidden)reg.update().catch(()=>{})})}).catch(()=>{})}catch(e){}}
 try{
 let cfg=null;
-try{cfg=await (await fetch("/api/config")).json();try{localStorage.setItem("gc_cfg",JSON.stringify(cfg))}catch(e){}}
+try{cfg=await (await fetch(apiUrl("/api/config"))).json();try{localStorage.setItem("gc_cfg",JSON.stringify(cfg))}catch(e){}}
 catch(e){try{cfg=JSON.parse(localStorage.getItem("gc_cfg")||"null")}catch(_){}if(!cfg)throw e}
 if(!cfg.url||!cfg.anon_key)throw new Error("Servidor sin configurar (SUPABASE_URL / SUPABASE_ANON_KEY).");
 sb=supabase.createClient(cfg.url,cfg.anon_key);
