@@ -103,6 +103,7 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 </section>
 
 <main id="app" class="hidden max-w-md mx-auto px-4 pt-6">
+<div id="aiBusyBar" class="hidden sticky top-0 z-[60] -mx-4 px-4 py-2 mb-3 flex items-center justify-between gap-3 text-sm" style="background:#b45309;color:#fff"><span id="aiBusyMsg">La cuota compartida de la beta está ocupada ahora mismo. Pega tu propia clave gratuita de Gemini en Ajustes y sigue sin esperas.</span><span class="shrink-0 flex gap-2"><button id="aiBusyBtn" class="rounded-lg px-3 py-1 font-semibold" style="background:#fff;color:#92400e">Ir a Ajustes</button><button id="aiBusyX" class="rounded-lg px-2 py-1 font-semibold" aria-label="Cerrar" style="background:rgba(255,255,255,.2);color:#fff">&times;</button></span></div>
 <div id="reauthBar" class="hidden sticky top-0 z-[60] -mx-4 px-4 py-2 mb-3 flex items-center justify-between gap-3 text-sm" style="background:#dc2626;color:#fff"><span id="reauthMsg">Tu sesión de Garmin ha caducado. Reconecta tu cuenta en Ajustes para seguir sincronizando.</span><button id="reauthBtn" class="shrink-0 rounded-lg px-3 py-1 font-semibold" style="background:#fff;color:#b91c1c">Reconectar</button></div>
 <section id="tab-hoy">
 <div class="flex items-center justify-between">
@@ -510,6 +511,10 @@ b.disabled=false});
 const DEFAULT_KEY="et7-cdKjeCwTE5zX_vPGNnWK7FZfwZpY";
 const appKey=()=>{try{return localStorage.getItem("api_key")||localStorage.getItem("gc_appkey")||DEFAULT_KEY}catch(e){return DEFAULT_KEY}};
 let wakeN=0;
+const AI_API=/^\/api\/(chat|activity\/analysis|sync-and-plan|knowledge\/upload|knowledge\/[^/]+\/resynthesize)/;
+function showAiBusy(on){const b=$("aiBusyBar");if(b)b.classList.toggle("hidden",!on)}
+function isAiBusy(path,status,j){return(status===429||status===503)&&AI_API.test(path)&&!j.retry_at&&!j.blocked_until&&j.kind!=="auth"&&j.kind!=="needs_login"&&!j.key_invalid}
+function gotoGeminiKey(){showAiBusy(false);const t=document.querySelector('[data-tab="set"]');if(t)t.click();setTimeout(()=>{try{$("sGemini").focus();$("sGemini").scrollIntoView({block:"center"})}catch(e){}},300)}
 function showReauth(on,msg){const b=$("reauthBar");if(!b)return;b.classList.toggle("hidden",!on);if(on&&msg)$("reauthMsg").textContent=msg}
 
 const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"Europe/Madrid"}catch(e){return"Europe/Madrid"}})();
@@ -522,6 +527,7 @@ try{var r=await fetch(apiUrl(path),{...opts,signal:ac.signal,headers:{"Content-T
 }finally{clearTimeout(to);clearTimeout(wt);if(shown){wakeN--;if(wakeN<=0){wakeN=0;$("wakeBar").classList.add("hidden")}}}
 let j={};try{j=await r.json()}catch(e){if(path==="/api/chat"&&(r.ok||[502,503,504].includes(r.status))){const er=new Error("No he podido conectar con el servidor (puede estar despertando). Reintenta en unos segundos.");er.network=true;throw er}}
 if(j.key_invalid||j.key_reset){try{Object.keys(localStorage).filter(k=>/gemini|gem_key|gk_/i.test(k)).forEach(k=>localStorage.removeItem(k))}catch(e){}}
+if(isAiBusy(path,r.status,j))showAiBusy(true);else if(r.ok&&AI_API.test(path))showAiBusy(false);
 if(!r.ok||j.error){if((j.kind==="needs_login"||j.kind==="auth")&&!/^\/api\/auth\//.test(path))showReauth(true,"Tu sesión de Garmin ha caducado o no es válida. Reconecta tu cuenta en Ajustes para seguir sincronizando.");const er=new Error(j.error||j.detail||("Error "+r.status));er.kind=j.kind;er.status=r.status;er.retry_after=j.retry_after;{const u=j.retry_at||j.blocked_until;if(u)showPause(u)}er.retry_at=j.retry_at||j.blocked_until;throw er}
 if(/^\/api\/(metrics|activities)\/sync/.test(path)){if(j.warning&&/conecta en Ajustes|caduc|rechaz/i.test(j.warning))showReauth(true,j.warning);else if(!j.cached&&!j.warning)showReauth(false)}
 return j}
@@ -670,7 +676,8 @@ function drawDetail(k){
 const log=logs[k];if(!log)return;
 const a=merged(log.activity_id||(log.actual&&log.actual.activity_id),log.actual),pm=(log.planned||{}).duration_min;
 if(pm||a.duration_min)mkChart("cmp-"+k,{type:"bar",data:{labels:["Planificado","Real"],datasets:[{data:[pm||0,a.duration_min||0],backgroundColor:["rgba(245,158,11,.6)","#0099ff"],borderRadius:6}]},options:{indexAxis:"y",plugins:{legend:{display:false}},scales:{x:Object.assign({beginAtZero:true},GRID),y:GRID}}});
-drawFicha("pl"+k,a)}
+drawFicha("pl"+k,a);
+ensureSamples(log.activity_id||(log.actual&&log.actual.activity_id))}
 function drawSummary(){
 const ws=plan.weeks.map((w,i)=>{
 let pl=0,dn=0;
@@ -882,7 +889,7 @@ box.innerHTML=rows.map(x=>{
 const a=merged(x.id,x.r.summary||{}),open=openAct===x.id;
 return '<div class="border-t border-white/10 first:border-t-0"><div class="arow flex justify-between items-center gap-2 py-2.5 cursor-pointer" data-aid="'+esc(x.id)+'"><div class="min-w-0"><div class="text-sm font-medium truncate">'+esc(a.name||a.type||"Actividad")+'</div><div class="text-xs" style="color:var(--dim)">'+esc(String(a.date||x.t).slice(0,16).replace("T"," "))+'</div></div><div class="text-xs text-right whitespace-nowrap">'+(a.distance_km!=null?esc(a.distance_km)+" km · ":"")+(a.duration_min!=null?esc(Math.round(a.duration_min))+" min":"")+(a.avg_hr?"<br>"+esc(a.avg_hr)+" ppm":"")+'</div></div>'
 +(open?'<div class="space-y-3 pb-3">'+fichaHtml("mt"+x.id,a,'data-act="refresh" data-aid="'+esc(x.id)+'"')+'</div>':"")+'</div>'}).join("");
-if(openAct){const x=rows.find(r=>r.id===openAct);if(x)drawFicha("mt"+x.id,merged(x.id,x.r.summary||{}),metCharts)}}
+if(openAct){const x=rows.find(r=>r.id===openAct);if(x){drawFicha("mt"+x.id,merged(x.id,x.r.summary||{}),metCharts);ensureSamples(x.id)}}}
 function sessionChart(){
 const el=$("sessChart");if(!el)return;
 if(window.__sess){window.__sess.destroy();window.__sess=null}
@@ -892,9 +899,16 @@ el.parentElement.classList.toggle("hidden",rows.length===0);
 if(!rows.length||!window.Chart)return;
 window.__sess=new Chart(el,{data:{labels:rows.map(l=>String(l.completed_at).slice(5,10)),datasets:[{type:"bar",label:"Duración (min)",data:rows.map(l=>l.actual.duration_min||0),backgroundColor:"#0099ff",borderRadius:5,yAxisID:"y"},{type:"line",label:"FC media",data:rows.map(l=>l.actual.avg_hr||null),borderColor:"#ef4444",backgroundColor:"#ef4444",tension:.35,spanGaps:true,pointRadius:3,borderWidth:2,yAxisID:"y2"}]},
 options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#c9ccd3",boxWidth:10}}},scales:{x:GRID,y:Object.assign({beginAtZero:true},GRID),y2:{position:"right",ticks:{color:"#fca5a5"},grid:{drawOnChartArea:false}}}}})}
+const sampleBusy={};
+async function ensureSamples(aid){
+if(!aid||!sb||!session||sampleBusy[aid])return;
+const r=acts[aid];if(!r||"samples" in r)return;
+sampleBusy[aid]=1;
+try{const q=await sb.from("activities").select("samples").eq("activity_id",aid).limit(1);
+if(!q.error){const cur=acts[aid];if(cur&&!("samples" in cur)){cur.samples=(q.data&&q.data[0]&&q.data[0].samples)||null;if(cur.samples){renderActs();if(openKey)drawDetail(openKey)}}}}catch(e){}finally{delete sampleBusy[aid]}}
 async function loadActs(){
 if(!sb||!session)return;
-try{const r=await sb.from("activities").select("activity_id,start_time,name,type,summary,laps,zones,samples").order("start_time",{ascending:false}).limit(15);
+try{const r=await sb.from("activities").select("activity_id,start_time,name,type,summary,laps,zones").order("start_time",{ascending:false}).limit(15);
 if(!r.error&&r.data){acts={};r.data.forEach(x=>{acts[x.activity_id]=x});renderActs();renderPlan()}}catch(e){}}
 
 function hoyFmt(m){
@@ -1476,6 +1490,7 @@ flushQueue()}
 $("btnGc").onclick=()=>{const e=$("gcEmail").value.trim(),p=$("gcPass").value;if(!e||!p)return setStatus("Escribe el correo y la contraseña de Garmin Connect.",true);garminLogin(e,p)};
 $("btnGcOff").onclick=async()=>{if(!confirm("¿Desconectar la cuenta de Garmin? Para volver a conectar tendrás que iniciar sesión otra vez (puede pedir código 2FA)."))return;try{await api("/api/auth/session",{method:"DELETE"});setStatus("Cuenta de Garmin desconectada.");loadGc()}catch(e){setStatus(e.message,true)}};
 bootWarm();
+$("aiBusyBtn").onclick=gotoGeminiKey;$("aiBusyX").onclick=()=>showAiBusy(false);
 $("btnPauseClr").onclick=async()=>{if(!confirm("Si Garmin sigue bloqueando, pedir datos antes de tiempo puede alargar el bloqueo. ¿Limpiar el estado de bloqueo de todos modos?"))return;try{await api("/api/auth/pause",{method:"DELETE"});showPause(0);setStatus("Estado de bloqueo limpiado.")}catch(e){setStatus(e.message,true)}};
 $("btnWake").onclick=async()=>{const b=$("btnWake");b.disabled=true;const t=Date.now();
 try{const j=await api("/api/health?deep=1");const sec=Math.round((Date.now()-t)/1000);

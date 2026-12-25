@@ -4336,6 +4336,13 @@ def ana_get(uid, aid):
     store = pause_store()
     doc = safe(lambda: store.get("activity_analysis", key)) if store is not None else None
     doc = doc or _ana_mem.get(key)
+    if not doc:
+        rows = safe(lambda: sb().table("activities").select("analysis").eq("user_id", uid).eq("activity_id", aid).limit(1).execute().data) or []
+        text = rows[0].get("analysis") if rows else None
+        if isinstance(text, str) and text.strip():
+            doc = {"uid": uid, "activity_id": aid, "analysis": text, "created_at": None}
+            _ana_mem[key] = doc
+            bound(_ana_mem, 500)
     if doc and doc.get("uid") not in (None, uid):
         _ana_mem.pop(key, None)
         return None

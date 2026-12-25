@@ -681,7 +681,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         except Exception as e:
             return reply(explain(e))
 
-    @router.get("/api/health")
+    @router.api_route("/api/health", methods=["GET", "HEAD"])
     def health(deep: int = 0):
         info = {"status": "ok"}
         if deep:
