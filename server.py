@@ -1,4 +1,5 @@
 import base64
+import copy
 import io
 import uuid
 import contextvars
@@ -16,18 +17,44 @@ from zoneinfo import ZoneInfo
 from urllib.parse import quote
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from http.cookiejar import DefaultCookiePolicy
 from functools import lru_cache
 from typing import Any, Dict, List, Literal, Optional
 
 import requests
+from requests.adapters import HTTPAdapter
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import FastAPI, Header, Path as PathParam
+from fastapi import FastAPI, Header, Path as PathParam, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
+from starlette.datastructures import MutableHeaders
 from supabase import create_client
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL = "gemini-2.5-flash"
+
+HTTP_TIMEOUT = (5, 30)
+HTTP_POOL_CONNECTIONS = 8
+HTTP_POOL_MAXSIZE = 32
+
+
+class PooledSession(requests.Session):
+    def request(self, method, url, **kwargs):
+        kwargs.setdefault("timeout", HTTP_TIMEOUT)
+        return super().request(method, url, **kwargs)
+
+
+def build_http():
+    session = PooledSession()
+    adapter = HTTPAdapter(pool_connections=HTTP_POOL_CONNECTIONS, pool_maxsize=HTTP_POOL_MAXSIZE, max_retries=0)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
+    return session
+
+
+HTTP = build_http()
 
 app = FastAPI()
 
@@ -108,25 +135,61 @@ GEMINI_TOTAL_S = 82
 _gemini_deadline = contextvars.ContextVar("gemini_deadline", default=None)
 
 
-@app.middleware("http")
-async def security_layer(request, call_next):
-    _gemini_deadline.set(time.time() + GEMINI_TOTAL_S)
+def security_decision(request):
     path = request.url.path
-    blocked = None
-    if path.startswith("/api/") and request.method != "OPTIONS":
-        ip = client_ip(request)
-        if path not in PUBLIC_API:
-            want = os.environ.get("API_SECRET_KEY") or os.environ.get("APP_API_KEY") or ""
-            if want and not secrets.compare_digest(want.encode(), (request.headers.get("x-api-key") or "").encode()):
-                blocked = JSONResponse({"error": "Enlace de acceso inválido o caducado."}, status_code=401)
-        if blocked is None and path in AUTH_PATHS and ip_limited(ip, path, 5, 3600):
-            blocked = JSONResponse({"error": "Demasiados intentos de vinculación. Inténtalo de nuevo en una hora."}, status_code=429)
-        if blocked is None and ip_limited(ip, "general", 120, 60):
-            blocked = JSONResponse({"error": "Demasiadas peticiones. Espera un minuto."}, status_code=429, headers={"Retry-After": "60"})
-    response = blocked if blocked is not None else await call_next(request)
-    for k, v in SEC_HEADERS.items():
-        response.headers[k] = v
-    return response
+    if not path.startswith("/api/") or request.method == "OPTIONS":
+        return None
+    ip = client_ip(request)
+    if path not in PUBLIC_API:
+        want = os.environ.get("API_SECRET_KEY") or os.environ.get("APP_API_KEY") or ""
+        if want and not secrets.compare_digest(want.encode(), (request.headers.get("x-api-key") or "").encode()):
+            return JSONResponse({"error": "Enlace de acceso inválido o caducado."}, status_code=401)
+    if path in AUTH_PATHS and ip_limited(ip, path, 5, 3600):
+        return JSONResponse({"error": "Demasiados intentos de vinculación. Inténtalo de nuevo en una hora."}, status_code=429)
+    if ip_limited(ip, "general", 120, 60):
+        return JSONResponse({"error": "Demasiadas peticiones. Espera un minuto."}, status_code=429, headers={"Retry-After": "60"})
+    return None
+
+
+class SecurityLayer:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        _gemini_deadline.set(time.time() + GEMINI_TOTAL_S)
+
+        async def send_secure(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for k, v in SEC_HEADERS.items():
+                    headers[k] = v
+            await send(message)
+
+        blocked = security_decision(Request(scope))
+        if blocked is not None:
+            await blocked(scope, receive, send_secure)
+            return
+        await self.app(scope, receive, send_secure)
+
+
+app.add_middleware(SecurityLayer)
+
+
+STREAM_PATHS = {"/api/chat/stream"}
+
+
+class StreamSafeGZip(GZipMiddleware):
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path") in STREAM_PATHS:
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
+app.add_middleware(StreamSafeGZip, minimum_size=500)
 
 
 class ApiError(Exception):
@@ -398,8 +461,22 @@ def make_client():
         return create_client(url, key)
 
 
+DB_CLIENT_MAX_AGE_S = 600
+_db_shared = {"client": None, "at": 0.0}
+_db_lock = threading.Lock()
+
+
+def shared_client():
+    now = time.time()
+    with _db_lock:
+        if _db_shared["client"] is None or now - _db_shared["at"] > DB_CLIENT_MAX_AGE_S:
+            _db_shared["client"] = make_client()
+            _db_shared["at"] = now
+        return _db_shared["client"]
+
+
 def new_db():
-    client = make_client()
+    client = shared_client()
     _db.set(client)
     return client
 
@@ -494,9 +571,93 @@ def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
+CACHE_TTL_S = max(0, int(os.environ.get("USER_CACHE_TTL_S", "300") or 0))
+CACHE_MAX_ENTRIES = 256
+CACHE_MAX_BYTES = 400000
+
+
+class UserCache:
+    def __init__(self, ttl, max_entries, max_bytes):
+        self.ttl = ttl
+        self.max_entries = max_entries
+        self.max_bytes = max_bytes
+        self.lock = threading.Lock()
+        self.data = {}
+        self.epoch = 0
+
+    def get(self, uid, kind, args):
+        if self.ttl <= 0:
+            return False, None
+        key = (uid, kind, args)
+        with self.lock:
+            hit = self.data.get(key)
+            if hit is None:
+                return False, None
+            if hit[0] < time.time():
+                self.data.pop(key, None)
+                return False, None
+            return True, copy.deepcopy(hit[1])
+
+    def put(self, uid, kind, args, value, epoch):
+        if self.ttl <= 0:
+            return
+        try:
+            if len(json.dumps(value, default=str)) > self.max_bytes:
+                return
+        except (TypeError, ValueError):
+            return
+        stored = copy.deepcopy(value)
+        now = time.time()
+        with self.lock:
+            if epoch != self.epoch:
+                return
+            key = (uid, kind, args)
+            self.data.pop(key, None)
+            self.data[key] = (now + self.ttl, stored)
+            if len(self.data) > self.max_entries:
+                for k in [k for k, v in self.data.items() if v[0] < now]:
+                    self.data.pop(k, None)
+                while len(self.data) > self.max_entries:
+                    self.data.pop(next(iter(self.data)))
+
+    def drop(self, uid):
+        with self.lock:
+            self.epoch += 1
+            for k in [k for k in self.data if k[0] == uid]:
+                self.data.pop(k, None)
+
+    def clear(self):
+        with self.lock:
+            self.epoch += 1
+            self.data.clear()
+
+
+USER_CACHE = UserCache(CACHE_TTL_S, CACHE_MAX_ENTRIES, CACHE_MAX_BYTES)
+
+
+def cached(uid, kind, loader, *args):
+    hit, value = USER_CACHE.get(uid, kind, args)
+    if hit:
+        return value
+    epoch = USER_CACHE.epoch
+    value = loader()
+    USER_CACHE.put(uid, kind, args, value, epoch)
+    return value
+
+
+def cache_drop(uid):
+    USER_CACHE.drop(uid)
+
+
+PROFILE_COLUMNS = "user_id,garmin_api_key_enc,gemini_key_enc,preferences,garmin_token_enc,garmin_token_expires_at,updated_at"
+
+
 def load_profile(uid):
-    rows = sb().table("user_profiles").select("*").eq("user_id", uid).limit(1).execute().data
-    return rows[0] if rows else None
+    def fetch():
+        rows = sb().table("user_profiles").select(PROFILE_COLUMNS).eq("user_id", uid).limit(1).execute().data
+        return rows[0] if rows else {}
+
+    return cached(uid, "profile", fetch) or None
 
 
 WATCH_ORIGIN = "reloj"
@@ -637,7 +798,7 @@ def token_via_proxy(api_key):
     headers = {"Authorization": "ApiKey " + api_key, "Accept": "*/*", "User-Agent": USER_AGENT}
     if TOKEN_PROXY_SECRET:
         headers["X-Proxy-Secret"] = TOKEN_PROXY_SECRET
-    r = requests.post(TOKEN_PROXY_URL, headers=headers, timeout=25, allow_redirects=False)
+    r = HTTP.post(TOKEN_PROXY_URL, headers=headers, timeout=25, allow_redirects=False)
     if r.headers.get("X-Proxy-Error"):
         raise RuntimeError("el proxy de token rechazó la petición (" + str(r.status_code) + ")")
     return r
@@ -648,7 +809,7 @@ def log_garmin(method, url, status, text):
 
 
 def token_via_requests(api_key):
-    return requests.post(
+    return HTTP.post(
         API_BASE + TOKEN_PATH,
         headers={"Authorization": "ApiKey " + api_key, "Accept": "*/*", "User-Agent": USER_AGENT},
         timeout=20,
@@ -702,7 +863,7 @@ def garmin_get(api_key, path, params=None):
     r = None
     for attempt in (0, 1):
         token = garmin_token(api_key, force=attempt == 1)
-        r = requests.get(
+        r = HTTP.get(
             url, params=params, timeout=25,
             headers={"Authorization": "Bearer " + token, "Accept": "application/json", "User-Agent": USER_AGENT},
         )
@@ -838,6 +999,7 @@ def store_bearer(uid, token, exp):
         "garmin_token_expires_at": datetime.datetime.fromtimestamp(exp, datetime.timezone.utc).isoformat(),
         "updated_at": now_iso(),
     }, on_conflict="user_id").execute()
+    cache_drop(uid)
 
 
 def fetch_metrics_garth(dump):
@@ -944,14 +1106,18 @@ def fetch_metrics_api(api_key):
 
 SYNC_CALL_LIMIT = 3
 METRIC_FIELDS = ("sleep_hours", "sleep_score", "resting_hr", "hrv", "hrv_status", "body_battery")
+ACTIVITY_LIST_COLUMNS = "activity_id,start_time,name,type,summary"
 DAILY_COLUMNS = "date,sleep_hours,sleep_score,resting_hr,hrv,hrv_status,body_battery,activities"
 
 
 def load_daily(uid, limit=14):
-    return (
-        sb().table("daily_metrics").select(DAILY_COLUMNS)
-        .eq("user_id", uid).order("date", desc=True).limit(limit).execute().data
-    )
+    def fetch():
+        return (
+            sb().table("daily_metrics").select(DAILY_COLUMNS)
+            .eq("user_id", uid).order("date", desc=True).limit(limit).execute().data
+        )
+
+    return cached(uid, "daily", fetch, limit)
 
 
 def finite(v):
@@ -974,13 +1140,14 @@ def row_to_metrics(row):
 
 def store_metrics(uid, metrics):
     date = metrics["fecha"]
-    existing = sb().table("daily_metrics").select("*").eq("user_id", uid).eq("date", date).limit(1).execute().data
+    existing = sb().table("daily_metrics").select(DAILY_COLUMNS).eq("user_id", uid).eq("date", date).limit(1).execute().data
     old = existing[0] if existing else {}
     merged = {"user_id": uid, "date": date, "updated_at": now_iso()}
     for f in METRIC_FIELDS:
         merged[f] = metrics.get(f) if metrics.get(f) is not None else old.get(f)
     merged["activities"] = metrics.get("activities") or old.get("activities") or []
     sb().table("daily_metrics").upsert(merged, on_conflict="user_id,date").execute()
+    cache_drop(uid)
     return row_to_metrics(merged)
 
 
@@ -1003,7 +1170,10 @@ CACHE_TTL = 7200
 
 
 def latest_metrics(uid):
-    rows = safe(lambda: sb().table("daily_metrics").select(DAILY_COLUMNS + ",updated_at").eq("user_id", uid).order("date", desc=True).limit(1).execute().data) or []
+    def fetch():
+        return sb().table("daily_metrics").select(DAILY_COLUMNS + ",updated_at").eq("user_id", uid).order("date", desc=True).limit(1).execute().data
+
+    rows = safe(lambda: cached(uid, "latest", fetch)) or []
     if not rows:
         return None, None
     ts = None
@@ -1695,7 +1865,7 @@ def gemini_post(api_key, model, contents, config):
     url, headers = gemini_request(api_key, model, sink is not None)
     if sink is not None:
         sink.reset()
-    r = requests.post(
+    r = HTTP.post(
         url,
         headers=headers,
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -2006,7 +2176,7 @@ def openrouter_free_models(allow_fetch: bool = True) -> List[str]:
         if not allow_fetch or now - _or_cache["fail"] < OPENROUTER_RETRY_S:
             return ids or list(OPENROUTER_FALLBACK_FREE)
     try:
-        r = requests.get(OPENROUTER_MODELS_URL, headers={"Accept": "application/json"}, timeout=(3.0, 6.0))
+        r = HTTP.get(OPENROUTER_MODELS_URL, headers={"Accept": "application/json"}, timeout=(3.0, 6.0))
         if r.status_code != 200:
             raise GeminiHTTPError(r.status_code, "OPENROUTER", r.text)
         data = (r.json() or {}).get("data") or []
@@ -2077,7 +2247,7 @@ def call_openrouter(config: Dict[str, Any], text_in: str) -> str:
                 if sink is not None:
                     sink.reset()
                     payload["stream"] = True
-                r = requests.post(
+                r = HTTP.post(
                     OPENROUTER_URL,
                     headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "X-Title": "Garmin AI Coach"},
                     data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -2176,6 +2346,7 @@ def drop_bad_user_key(uid):
     if getattr(_gk, "user_invalid", False):
         _gk.user_invalid = False
         safe(lambda: sb().table("user_profiles").update({"gemini_key_enc": None}).eq("user_id", uid).execute())
+        cache_drop(uid)
         return True
     return False
 
@@ -2310,7 +2481,7 @@ def index():
 
 @app.get("/api/config")
 def config():
-    return {"url": os.environ.get("SUPABASE_URL"), "anon_key": os.environ.get("SUPABASE_ANON_KEY")}
+    return JSONResponse({"url": os.environ.get("SUPABASE_URL"), "anon_key": os.environ.get("SUPABASE_ANON_KEY")}, headers={"Cache-Control": "public, max-age=300"})
 
 
 @app.post("/api/save-settings")
@@ -2350,6 +2521,7 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         if gemini_key:
             data["gemini_key_enc"] = enc(gemini_key)
         sb().table("user_profiles").upsert(data, on_conflict="user_id").execute()
+        cache_drop(uid)
         if garth or token:
             mirror_token(uid, raw_token, garth, token, exp)
         if api_key or token:
@@ -2652,6 +2824,7 @@ def store_activity(uid, actual):
 def store_laps(uid, aid, laps):
     if laps:
         sb().table("activities").update({"laps": laps, "updated_at": now_iso()}).eq("user_id", uid).eq("activity_id", str(aid)).execute()
+        cache_drop(uid)
 
 
 def store_activity_summaries(uid, activities):
@@ -2662,6 +2835,7 @@ def store_activity_summaries(uid, activities):
                          "summary": {k: v for k, v in a.items() if k != "id"} | {"activity_id": a["id"]}, "updated_at": now_iso()})
     if rows:
         sb().table("activities").upsert(rows, on_conflict="user_id,activity_id").execute()
+        cache_drop(uid)
 
 
 def pick_activity(items, activity_id=None, started_at=None):
@@ -2947,6 +3121,7 @@ def chat_run(uid: str, body: ChatIn, started: float, sink=None) -> tuple:
         sb().table("user_profiles").upsert(
             {"user_id": uid, "preferences": result["updated_preferences"], "updated_at": now_iso()}, on_conflict="user_id"
         ).execute()
+        cache_drop(uid)
     else:
         result["updated_preferences"] = None
     result["compacted"] = False
@@ -3144,6 +3319,7 @@ def set_activity_rpe(body: ActRpeIn, authorization: Optional[str] = Header(None)
             _rpe_mem[key] = doc
         else:
             store.set("session_rpe", key, doc)
+        cache_drop(uid)
         return doc
     except ApiError:
         raise
@@ -3179,6 +3355,7 @@ def set_rpe(body: RpeIn, authorization: Optional[str] = Header(None)):
             _rpe_mem[uid + "_" + str(body.week) + "_" + str(body.day)] = doc
         else:
             store.set("session_rpe", uid + "_" + str(body.week) + "_" + str(body.day), doc)
+        cache_drop(uid)
         return doc
     except ApiError:
         raise
@@ -3216,6 +3393,7 @@ def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None))
         if body.sueno_objetivo_h is not None:
             prefs["sueno_objetivo_h"] = round(body.sueno_objetivo_h * 4) / 4
         sb().table("user_profiles").upsert({"user_id": uid, "preferences": prefs, "updated_at": now_iso()}, on_conflict="user_id").execute()
+        cache_drop(uid)
         return {"preferences": prefs}
     except ApiError:
         raise
@@ -3499,10 +3677,18 @@ def kb_all_raw(uid):
 
 
 def kb_list(uid):
-    return [{k: v for k, v in d.items() if k != "raw_text"} for d in kb_all_raw(uid)]
+    return cached(uid, "knowledge", lambda: [{k: v for k, v in d.items() if k != "raw_text"} for d in kb_all_raw(uid)])
 
 
 def kb_save(doc):
+    cache_drop(doc["uid"])
+    try:
+        kb_write(doc)
+    finally:
+        cache_drop(doc["uid"])
+
+
+def kb_write(doc):
     store = kb_store()
     if store is not None:
         try:
@@ -3709,6 +3895,7 @@ def knowledge_delete(doc_id: str = PathParam(..., pattern=r"^[A-Za-z0-9_\-]{1,80
         kb_backup_delete(doc_id)
         if store is not None:
             store.delete("coach_knowledge", doc_id)
+        cache_drop(uid)
         return {"ok": True}
     except ApiError:
         raise
@@ -3865,6 +4052,7 @@ def complete_session(body: CompleteIn, authorization: Optional[str] = Header(Non
             "planned": planned, "actual": actual, "activity_id": actual.get("activity_id"), "completed_at": now_iso(), "live": live,
         }
         saved = sb().table("session_logs").upsert(record, on_conflict="user_id,week_idx,day_idx").execute().data
+        cache_drop(uid)
         return {"log": saved[0] if saved else record, "warning": failure if actual.get("source") != "garmin" else None}
     except ApiError:
         raise
@@ -4035,6 +4223,15 @@ _ana_inflight = set()
 _ana_lock = threading.Lock()
 
 
+def activity_rows(uid, aid):
+    rows = safe(lambda: sb().table("activities").select(ACTIVITY_LIST_COLUMNS).eq("user_id", uid).order("start_time", desc=True).limit(30).execute().data) or []
+    heavy = {}
+    if aid and any(str(r.get("activity_id")) == aid for r in rows):
+        found = safe(lambda: sb().table("activities").select("laps,zones").eq("user_id", uid).eq("activity_id", aid).limit(1).execute().data) or []
+        heavy = found[0] if found else {}
+    return rows, heavy
+
+
 @app.post("/api/activity/analysis")
 def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(None)):
     slot = None
@@ -4053,10 +4250,10 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
             old = ana_get(uid, aid)
             if old and old.get("analysis"):
                 return {"analysis": old["analysis"], "cached": True}
-        rows = safe(lambda: sb().table("activities").select("activity_id,start_time,name,type,summary,laps,zones").eq("user_id", uid).order("start_time", desc=True).limit(30).execute().data) or []
+        rows, heavy = activity_rows(uid, aid)
         for r in rows:
             if aid and str(r.get("activity_id")) == aid:
-                act = {**(r.get("summary") or {}), "laps": r.get("laps"), "zones_min": r.get("zones"), "name": r.get("name"), "type": r.get("type"), "date": r.get("start_time")}
+                act = {**(r.get("summary") or {}), "laps": heavy.get("laps"), "zones_min": heavy.get("zones"), "name": r.get("name"), "type": r.get("type"), "date": r.get("start_time")}
             elif len(similar) < 4:
                 sm = r.get("summary") or {}
                 similar.append({k: sm.get(k) for k in ("name", "date", "distance_km", "duration_min", "pace_min_km", "avg_hr", "load", "te_aerobic", "te_anaerobic")})
@@ -4466,12 +4663,13 @@ def manifest():
             ],
         },
         media_type="application/manifest+json",
+        headers={"Cache-Control": "public, max-age=86400"},
     )
 
 
 @app.get("/icon.svg")
 def icon():
-    return Response(ICON_SVG, media_type="image/svg+xml")
+    return Response(ICON_SVG, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/sw.js")
