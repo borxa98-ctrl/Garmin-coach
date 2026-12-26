@@ -33,7 +33,6 @@ from starlette.datastructures import MutableHeaders
 from supabase import create_client
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL = "gemini-2.5-flash"
 
 HTTP_TIMEOUT = (5, 30)
 HTTP_POOL_CONNECTIONS = 8
@@ -1171,16 +1170,6 @@ def find_key(obj, names):
     return None
 
 
-def last_item(data):
-    if isinstance(data, list):
-        return data[-1] if data else None
-    if isinstance(data, dict):
-        for v in data.values():
-            if isinstance(v, list) and v and isinstance(v[-1], dict):
-                return v[-1]
-    return data
-
-
 def get_sleep(key, today, yesterday, g=None):
     g = g or garmin_get
     data = g(key, "/sleep-service/sleep/dailySleep", {"date": today})
@@ -1224,14 +1213,6 @@ def get_activities(key, g=None):
     return result
 
 
-def get_gemini_key(profile):
-    own = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
-    key = own or env_gemini_key()
-    if not key:
-        raise ApiError("El servidor no tiene API Key de Gemini configurada (GEMINI_API_KEY).")
-    return key
-
-
 def stored_garth(profile):
     raw = safe(lambda: dec((profile or {}).get("garmin_token_enc")))
     return raw if is_garth(raw) else None
@@ -1263,16 +1244,6 @@ def resolve_api_key(profile, supplied=None, bearer=None, bearer_exp=None):
     if token:
         seed_token(key, token, exp)
     return key
-
-
-def store_bearer(uid, token, exp):
-    sb().table("user_profiles").upsert({
-        "user_id": uid,
-        "garmin_token_enc": enc(token),
-        "garmin_token_expires_at": datetime.datetime.fromtimestamp(exp, datetime.timezone.utc).isoformat(),
-        "updated_at": now_iso(),
-    }, on_conflict="user_id").execute()
-    cache_delete(uid)
 
 
 def fetch_metrics_garth(dump):
@@ -2228,10 +2199,6 @@ class GeminiUnavailable(Exception):
     pass
 
 
-LAST_RESORT_MODEL = "gemini-2.5-flash"
-TEMP_CODES = ("429", "500", "502", "503", "504", "quota", "resource_exhausted", "unavailable", "overloaded", "timeout", "timed out", "deadline", "connection")
-
-
 def gemini_reason(e):
     t = str(e).lower()
     if "sin claves" in t:
@@ -2260,19 +2227,12 @@ def is_quota_error(e):
     return "429" in t or "resource_exhausted" in t or "quota" in t or "rate limit" in t
 
 
-def gemini_fail_text(e):
-    if getattr(e, "quota", False):
-        return QUOTA_TEXT
-    return gemini_reason(e)
-
-
 _gk = threading.local()
 _rr = [0]
 _rr_lock = threading.Lock()
 KEY_STRIP = " \t\n\r\"'"
 
 
-AIZA_RE = re.compile(r"AIza[0-9A-Za-z_\-]{35}")
 BAD_KEYS = {}
 BAD_KEY_TTL = 600
 
@@ -2339,12 +2299,6 @@ def gemini_keys(user_key: Optional[str] = None) -> List[tuple]:
         out = [(mine, uk)] + [(label, k) for label, k in env if k != uk]
     good = [(label, k) for label, k in out if not key_is_bad(k)]
     return good or out
-
-
-def is_invalid_key_error(e):
-    if getattr(e, "code", None) not in (400, 403):
-        return False
-    return getattr(e, "reason", "") == "API_KEY_INVALID" or "api_key_invalid" in str(e).lower()
 
 
 def is_key_error(e):
@@ -3731,13 +3685,13 @@ def get_rpe(authorization: Optional[str] = Header(None)):
         return fail(e)
 
 
-class SettingsIn(BaseModel):
+class ProfileSettingsIn(BaseModel):
     perfil_atleta: Optional[str] = Field(None, max_length=20)
     sueno_objetivo_h: Optional[float] = Field(None, ge=5, le=11)
 
 
 @app.post("/api/profile/settings")
-def save_settings(body: SettingsIn, authorization: Optional[str] = Header(None)):
+def save_profile_settings(body: ProfileSettingsIn, authorization: Optional[str] = Header(None)):
     try:
         uid = current_user(authorization)
         profile = load_profile(uid)
@@ -4831,12 +4785,6 @@ def build_fit(name, sport, day):
     header = struct.pack("<BBHI4s", 14, 0x20, 2132, len(body), b".FIT")
     header += struct.pack("<H", fit_crc(header))
     return header + body + struct.pack("<H", fit_crc(header + body))
-
-
-class WatchIn(BaseModel):
-    week: int = Field(..., ge=0, le=11)
-    day: int = Field(..., ge=0, le=6)
-    sport: Optional[str] = Field(None, max_length=30)
 
 
 def planned_day(uid, week, day):

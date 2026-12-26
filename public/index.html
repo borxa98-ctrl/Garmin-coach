@@ -985,11 +985,6 @@ const gs={recent:[],busy:false,msg:""};
 function planForDate(ds){if(!plan||!plan.weeks||!plan.start_date)return null;const st=new Date(plan.start_date+"T12:00:00");
 for(let i=0;i<plan.weeks.length;i++)for(const d of plan.weeks[i].days){const di=DAYIDX[normDay(d.day)];if(di==null)continue;const t=new Date(st);t.setDate(t.getDate()+7*i+(di+6)%7);if(t.toISOString().slice(0,10)===ds&&d.type!=="Descanso")return d}return null}
 function silentWake(){try{const f=document.createElement("iframe");f.style.cssText="display:none;width:0;height:0;border:0";f.setAttribute("aria-hidden","true");f.src="garminconnect://";document.body.appendChild(f);setTimeout(()=>{try{f.remove()}catch(e){}},2500)}catch(e){}}
-function openGarmin(){const ua=navigator.userAgent,ios=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),and=/Android/.test(ua),web="https://connect.garmin.com/modern/";
-if(!ios&&!and){window.open(web,"_blank");return}
-let hid=false;const f=()=>{if(document.hidden)hid=true};document.addEventListener("visibilitychange",f);
-location.href="garminconnect://";
-setTimeout(()=>{document.removeEventListener("visibilitychange",f);if(!hid)window.open(web,"_blank")},1500)}
 function renderSyncCard(){
 const el=$("syncCard");if(!el)return;
 const ua=navigator.userAgent,os=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)?"iOS":/Android/.test(ua)?"Android":"Escritorio";

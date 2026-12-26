@@ -11,7 +11,7 @@ import contextlib
 import threading
 import time
 import zoneinfo
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Header
 from pydantic import BaseModel, Field, field_validator
@@ -198,74 +198,6 @@ def _bb_last(data):
             if isinstance(pair, (list, tuple)) and len(pair) >= 2 and _num(pair[1]) is not None:
                 level = pair[1]
     return level
-
-
-def collect_metrics(client, today, gap=CALL_GAP):
-    yesterday = today - datetime.timedelta(days=1)
-    t, y = today.isoformat(), yesterday.isoformat()
-    state = {"n": 0}
-
-    def call(fn, *a):
-        if state["n"]:
-            time.sleep(gap)
-        state["n"] += 1
-        try:
-            return fn(*a)
-        except Exception as e:
-            f = explain(e)
-            if f.kind in ("rate_limited", "blocked", "needs_login", "auth"):
-                raise f
-            return None
-
-    stats = call(client.get_stats, t) or {}
-    rhr = _num(stats.get("restingHeartRate"))
-    bb = _num(stats.get("bodyBatteryMostRecentValue"))
-    if bb is None:
-        bb = _num(stats.get("bodyBatteryHighestValue"))
-    sleep = call(client.get_sleep_data, t) or {}
-    dto = sleep.get("dailySleepDTO") or {}
-    seconds = _num(dto.get("sleepTimeSeconds"))
-    score = _num(((dto.get("sleepScores") or {}).get("overall") or {}).get("value"))
-    if rhr is None:
-        rhr = _num(dto.get("restingHeartRate"))
-    hrv = call(client.get_hrv_data, t) or {}
-    summ = hrv.get("hrvSummary") or {}
-    acts = []
-    for a in (call(client.get_activities, 0, 5) or [])[:5]:
-        if not isinstance(a, dict):
-            continue
-        dist, dur, hr = a.get("distance"), a.get("duration"), a.get("averageHR")
-        acts.append({
-            "id": str(a.get("activityId")) if a.get("activityId") is not None else None,
-            "name": a.get("activityName"),
-            "type": (a.get("activityType") or {}).get("typeKey") if isinstance(a.get("activityType"), dict) else None,
-            "date": a.get("startTimeLocal"),
-            "distance_km": round(dist / 1000, 2) if _num(dist) is not None else None,
-            "duration_min": round(dur / 60, 1) if _num(dur) is not None else None,
-            "avg_hr": round(hr) if _num(hr) is not None else None,
-        })
-    if rhr is None:
-        for d in (t, y):
-            v = _find(call(client.get_rhr_day, d), ["restingHeartRate", "value"])
-            if _num(v) is not None:
-                rhr = v
-                break
-    if bb is None:
-        for d in (t, y):
-            v = _bb_last(call(client.get_body_battery, d, d))
-            if v is not None:
-                bb = v
-                break
-    return {
-        "fecha": t,
-        "sleep_hours": round(seconds / 3600, 1) if seconds else None,
-        "sleep_score": score,
-        "resting_hr": int(rhr) if rhr is not None else None,
-        "hrv": _num(summ.get("lastNightAvg")),
-        "hrv_status": summ.get("status"),
-        "body_battery": int(bb) if bb is not None else None,
-        "activities": acts,
-    }
 
 
 GLOBAL_GAP = 3.5
@@ -910,7 +842,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             return {"status": "ok", "imported": True}
         return run(go, uid=uid)
 
-    def step_list(builder, items, kind):
+    def step_list(items, kind):
         from garminconnect import workout as W
 
         order = [0]
@@ -958,7 +890,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
 
         kind = KINDS.get(sport or "Running", "running")
         items = deps.workout_items(day)
-        steps, total = step_list(None, items, kind)
+        steps, total = step_list(items, kind)
         if not steps:
             raise Failure("La sesión no tiene bloques que convertir en un entrenamiento.", 400, "empty")
         model = {"running": W.RunningWorkout, "cycling": W.CyclingWorkout, "swimming": W.SwimmingWorkout, "strength": W.StrengthWorkout}[kind]
