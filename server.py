@@ -2699,6 +2699,11 @@ def index():
     return FileResponse(path, headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
+@app.get("/simulation-es.html")
+def simulation_es():
+    return FileResponse(os.path.join(BASE_DIR, "public", "simulation-es.html"), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache, must-revalidate", "X-Robots-Tag": "noindex, nofollow"})
+
+
 @app.get("/api/config")
 def config():
     return JSONResponse({"url": os.environ.get("SUPABASE_URL"), "anon_key": os.environ.get("SUPABASE_ANON_KEY")}, headers={"Cache-Control": "public, max-age=300"})
@@ -4865,6 +4870,7 @@ SW_TEMPLATE = (
     '  if(r.method!=="GET"){return}\n'
     '  var u=new URL(r.url);\n'
     '  if(u.pathname.indexOf("/api/")===0){return}\n'
+    '  if(u.pathname==="/simulation-es.html"){return}\n'
     '  if(u.origin===self.location.origin){\n'
     '    if(u.pathname.indexOf("/api/")===0||u.pathname==="/sw.js"){return}\n'
     '    var key=(r.mode==="navigate"||u.pathname==="/"||u.pathname==="/index.html")?"/":r.url;\n'

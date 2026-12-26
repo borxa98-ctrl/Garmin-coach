@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Simulación de adopción en España · Garmin AI Coach</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@300..800&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+:root{--bg:#000;--card:#101217;--line:#262932;--dim:#8b93a7;--txt:#fff;--blue:#0099ff;--green:#10b981;--red:#ef4444;--amber:#f59e0b;--violet:#a78bfa}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:Manrope,system-ui,sans-serif;line-height:1.5;padding:env(safe-area-inset-top) 0 40px}
+.wrap{max-width:1120px;margin:0 auto;padding:20px 16px}
+h1{font-size:clamp(24px,4vw,34px);font-weight:800;margin:8px 0 6px;letter-spacing:-.02em}
+h2{font-size:19px;font-weight:700;margin:0 0 4px}
+p{margin:0}
+.sub{color:var(--dim);font-size:14px}
+.badge{display:inline-block;font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;border:1px solid var(--line);color:var(--dim);margin:0 6px 6px 0}
+.badge.warn{color:var(--amber);border-color:#5b4310;background:#1d1606}
+.notice{margin:16px 0;padding:14px 16px;border:1px solid #5b4310;background:#1d1606;border-radius:14px;font-size:14px;color:#f3d9a0}
+.grid{display:grid;gap:14px}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin:18px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
+.kpi .v{font-size:32px;font-weight:800;letter-spacing:-.02em;margin-top:4px}
+.kpi .l{font-size:12.5px;color:var(--dim);font-weight:600}
+.kpi .n{font-size:12px;color:var(--dim);margin-top:4px}
+.sec{margin-top:26px}
+.sec>.head{margin-bottom:10px}
+.two{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.chart{position:relative;height:330px}
+.chart.tall{height:400px}
+.tabs{display:flex;gap:6px;margin:10px 0}
+.tabs button,select{background:#0b0d11;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:7px 12px;font:600 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.tabs button.on{background:var(--blue);border-color:var(--blue)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;color:var(--dim);font-weight:700;font-size:12px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid #1a1d25;vertical-align:top}
+.pill{display:inline-block;font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:99px}
+.p-Promotor{background:#08301f;color:#34d399}
+.p-Neutral{background:#33290a;color:#fbbf24}
+.p-Detractor{background:#3a1012;color:#f87171}
+.top{counter-reset:t;display:grid;gap:10px}
+.top .it{display:grid;grid-template-columns:36px 1fr auto;gap:12px;align-items:start}
+.top .num{width:32px;height:32px;border-radius:50%;background:var(--blue);display:flex;align-items:center;justify-content:center;font-weight:800}
+.top .imp{font-weight:800;color:var(--green);text-align:right;white-space:nowrap}
+.top .imp small{display:block;color:var(--dim);font-weight:600;font-size:11px}
+.top .t{font-weight:700}
+.top .d{color:#c3c9d8;font-size:13.5px;margin-top:2px}
+.top .e{color:var(--dim);font-size:12px;margin-top:3px}
+.mini{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:10px}
+.mini div{background:#0b0d11;border:1px solid var(--line);border-radius:12px;padding:10px}
+.mini b{display:block;font-size:20px}
+.mini span{font-size:12px;color:var(--dim)}
+details{border:1px solid var(--line);border-radius:14px;padding:12px 16px;background:var(--card);margin-top:10px}
+summary{cursor:pointer;font-weight:700}
+details ul{margin:10px 0 0;padding-left:18px;color:#c3c9d8;font-size:13.5px}
+details li{margin:4px 0}
+footer{margin-top:30px;color:var(--dim);font-size:12.5px}
+@media(max-width:560px){.chart{height:300px}.top .it{grid-template-columns:30px 1fr}.top .imp{grid-column:2;text-align:left}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<span class="badge">Garmin AI Coach</span><span class="badge">España</span><span class="badge warn">Simulación · no es un estudio de mercado</span>
+<h1>Adopción de Garmin AI Coach en España</h1>
+<p class="sub" id="meta"></p>
+<div class="notice" id="notice"></div>
+</header>
+
+<section class="grid kpis" id="kpis"></section>
+
+<section class="sec card">
+<div class="head"><h2>Embudo de adopción por segmento</h2><p class="sub">Descubrimiento → Registro → Activación → Retención a 7 días</p></div>
+<div class="tabs" id="funnelTabs"><button class="on" data-m="pct">% del segmento</button><button data-m="n">Nº de ciudadanos</button></div>
+<div class="chart tall"><canvas id="cFunnel"></canvas></div>
+<p class="sub" id="funnelNote" style="margin-top:8px"></p>
+</section>
+
+<section class="sec card">
+<div class="head"><h2>Retención y fricción por oficio</h2><p class="sub">Retención: activos el día 6 o 7 entre los activados. Fricción: registrados que sufrieron algún bloqueo o fallo.</p></div>
+<div class="chart tall"><canvas id="cOcc"></canvas></div>
+</section>
+
+<section class="sec grid two">
+<div class="card">
+<div class="head"><h2>Por qué se pierden usuarios</h2><p class="sub">Reparto de causas entre quienes descubren la app y no llegan a retención</p></div>
+<div class="chart"><canvas id="cCauses"></canvas></div>
+</div>
+<div class="card">
+<div class="head"><h2>Qué dispara la compra de Garmin</h2><p class="sub">Contribución media al modelo de compra en usuarios sin reloj que se registran</p></div>
+<div class="chart"><canvas id="cBuy"></canvas></div>
+<p class="sub" id="buyNote" style="margin-top:8px"></p>
+</div>
+</section>
+
+<section class="sec card">
+<div class="head"><h2>Opiniones simuladas</h2><p class="sub">Texto generado por plantilla a partir de los eventos de cada ciudadano simulado. No son personas reales.</p></div>
+<div class="tabs"><select id="fCat"><option value="">Todas las categorías</option><option>Promotor</option><option>Neutral</option><option>Detractor</option></select></div>
+<div class="tw"><table><thead><tr><th>Oficio</th><th>Edad</th><th>Segmento</th><th>Nota</th><th>Categoría</th><th>Opinión</th><th>Motivo detectado</th></tr></thead><tbody id="ops"></tbody></table></div>
+<p class="sub" id="npsNote" style="margin-top:8px"></p>
+</section>
+
+<section class="sec card">
+<div class="head"><h2>Top 5 mejoras prioritarias</h2><p class="sub">Ordenadas por porcentaje de usuarios registrados expuestos, usando solo hallazgos medidos en el backend y en el peso real de la web</p></div>
+<div class="top" id="top5"></div>
+</section>
+
+<section class="sec grid two">
+<div class="card">
+<div class="head"><h2>Medición real del backend</h2><p class="sub">Peticiones ejecutadas con TestClient sobre server.py, con Supabase, Gemini y Garmin simulados</p></div>
+<div class="tw"><table><thead><tr><th>Endpoint</th><th>Peticiones</th><th>HTTP</th><th>p50 ms</th><th>p95 ms</th></tr></thead><tbody id="api"></tbody></table></div>
+<div class="mini" id="apiMini"></div>
+</div>
+<div class="card">
+<div class="head"><h2>Gemelo Fisiológico en la primera semana</h2><p class="sub">physiology_engine.py ejecutado el día 7 sobre los usuarios con Garmin</p></div>
+<div class="chart" style="height:240px"><canvas id="cTwin"></canvas></div>
+<div class="mini" id="twinMini"></div>
+</div>
+</section>
+
+<section class="sec">
+<details open><summary>Metodología y límites</summary><ul id="method"></ul></details>
+<details><summary>Muestra generada frente a datos de referencia</summary><div class="tw" style="margin-top:10px"><table><thead><tr><th>Tramo de edad</th><th>Referencia aprox. (%)</th><th>Muestra ponderada (%)</th></tr></thead><tbody id="ages"></tbody></table></div><div class="tw" style="margin-top:12px"><table><thead><tr><th>Oficio</th><th>Muestra ponderada (%)</th></tr></thead><tbody id="occs"></tbody></table></div></details>
+</section>
+<footer id="foot"></footer>
+</div>
+<script>
+const DATA={"meta":{"n":500,"seed":42,"dias":7,"segmentos":{"A":"A · Con Garmin, perfil técnico","B":"B · Con Garmin, no técnico","C":"C · Sin Garmin","D":"D · Impaciente / escéptico / móvil antiguo"},"cuotas":{"A":60,"B":90,"C":250,"D":100},"pesos":{"A":0.015,"B":0.045,"C":0.79,"D":0.15},"peticiones":1217,"gemini_llamadas":643,"gemini_ok":452,"gemini_429":191,"twin_en_prompt":643,"llamadas_externas_reales":0},"kpi":{"instalacion":53.4,"activacion":95.0,"retencion7d":32.9,"fallo_tecnico":1.0,"compra_garmin":15.6,"descubrimiento":43.2,"registro_total":23.1,"activacion_total":21.9,"retencion_total":7.2,"nps":-32.1},"embudo":{"etapas":["Descubrimiento","Registro","Activación","Retención 7d"],"segmentos":{"A":{"n":60,"counts":[55,50,48,34]},"B":{"n":90,"counts":[65,43,30,17]},"C":{"n":250,"counts":[107,59,59,17]},"D":{"n":100,"counts":[32,7,4,1]}}},"oficios":[{"name":"Sanidad / turnos rotativos","n":38,"registrados":9,"activados":8,"retencion7d":39.3,"friccion":89.3},{"name":"Hostelería, comercio y construcción","n":97,"registrados":27,"activados":22,"retencion7d":32.1,"friccion":62.2},{"name":"Oficina / teletrabajo","n":141,"registrados":37,"activados":33,"retencion7d":42.5,"friccion":66.1},{"name":"Estudiantes / opositores","n":39,"registrados":15,"activados":13,"retencion7d":24.8,"friccion":70.6},{"name":"Autónomos / padres con carga familiar","n":66,"registrados":23,"activados":21,"retencion7d":28.9,"friccion":59.6},{"name":"Jubilados activos","n":63,"registrados":19,"activados":17,"retencion7d":30.2,"friccion":75.0},{"name":"Deportistas competitivos / amateur","n":56,"registrados":29,"activados":27,"retencion7d":26.3,"friccion":57.9}],"causas":[{"code":"sin_interes_registro","label":"No llega a registrarse (sin interés tras ver la web)","source":"modelo conductual","pct":47.4},{"code":"desinteres_novedad","label":"Pierde interés tras la novedad, sin fallo técnico","source":"modelo conductual","pct":39.9},{"code":"carga_lenta","label":"Carga lenta en móvil antiguo / conexión débil","source":"peso real del HTML + supuesto de CDN","pct":8.6},{"code":"no_encuentra_clave","label":"No encuentra o no sabe sacar la Clave API de Garmin","source":"modelo conductual","pct":2.7},{"code":"sin_garmin_utilidad_limitada","label":"Sin reloj: solo demo y chat, utilidad limitada","source":"modelo conductual","pct":0.9},{"code":"garmin_auth_caducada","label":"Clave/token de Garmin inválido o caducado","source":"backend real","pct":0.4},{"code":"error_sync","label":"Error de sincronización sin causa clara","source":"backend real","pct":0.1},{"code":"key_garmin_formato","label":"Clave API Garmin rechazada por formato (HTTP 400)","source":"backend real","pct":0.1}],"eventos":[{"code":"sin_garmin_utilidad_limitada","label":"Sin reloj: solo demo y chat, utilidad limitada","usuarios":25,"veces":32},{"code":"sin_garmin_modo_real","label":"Sin Garmin: el modo real exige Clave API (HTTP 400)","usuarios":29,"veces":29},{"code":"no_encuentra_clave","label":"No encuentra o no sabe sacar la Clave API de Garmin","usuarios":14,"veces":14},{"code":"espera_ia_larga","label":"Espera larga de la IA (latencia simulada)","usuarios":6,"veces":7},{"code":"garmin_auth_caducada","label":"Clave/token de Garmin inválido o caducado","usuarios":7,"veces":7},{"code":"key_garmin_formato","label":"Clave API Garmin rechazada por formato (HTTP 400)","usuarios":5,"veces":5},{"code":"sin_datos_reloj_nuevo","label":"Reloj nuevo sin datos todavía","usuarios":2,"veces":2},{"code":"error_sync","label":"Error de sincronización sin causa clara","usuarios":1,"veces":1}],"compra":{"media":15.6,"n":59,"factores":[{"factor":"Barrera de precio y marca (90 días)","valor":-4.6},{"factor":"Utilidad percibida del plan IA","valor":0.97},{"factor":"Practica deporte","valor":0.84},{"factor":"Interés en métricas (VFC, sueño)","valor":0.42},{"factor":"Edad 25-44","valor":0.18},{"factor":"Deportista competitivo / amateur","valor":0.17},{"factor":"Poder adquisitivo del oficio","valor":0.12},{"factor":"Frustración acumulada","valor":-0.09}],"por_oficio":{"Sanidad / turnos rotativos":9.2,"Hostelería, comercio y construcción":4.2,"Oficina / teletrabajo":20.0,"Estudiantes / opositores":5.4,"Autónomos / padres con carga familiar":13.8,"Jubilados activos":9.0,"Deportistas competitivos / amateur":29.7}},"opiniones":[{"oficio":"Sanidad / turnos rotativos","edad":38,"segmento":"A","cat":"Promotor","nota":10,"texto":"Me ha sugerido una sesión moderada justo el día que dormí mal. Lo uso cada mañana.","motivo":"sin incidencias"},{"oficio":"Sanidad / turnos rotativos","edad":46,"segmento":"A","cat":"Neutral","nota":8,"texto":"Mis horarios cambian cada semana y los datos de sueño salen a medias.","motivo":"sin incidencias"},{"oficio":"Sanidad / turnos rotativos","edad":47,"segmento":"B","cat":"Detractor","nota":4,"texto":"Me pidieron una clave de API de Garmin y no entendí nada. Lo dejé.","motivo":"No encuentra o no sabe sacar la Clave API de Garmin"},{"oficio":"Hostelería, comercio y construcción","edad":60,"segmento":"A","cat":"Promotor","nota":10,"texto":"Me ha sugerido una sesión moderada justo el día que dormí mal. Lo uso cada mañana.","motivo":"sin incidencias"},{"oficio":"Hostelería, comercio y construcción","edad":53,"segmento":"A","cat":"Neutral","nota":7,"texto":"Las rutinas son correctas; tardan un poco y no veo todavía mucha diferencia.","motivo":"Pierde interés tras la novedad, sin fallo técnico"},{"oficio":"Hostelería, comercio y construcción","edad":58,"segmento":"A","cat":"Detractor","nota":4,"texto":"Lo abrí un par de días y se me olvidó. No me aportaba lo suficiente.","motivo":"Pierde interés tras la novedad, sin fallo técnico"},{"oficio":"Oficina / teletrabajo","edad":47,"segmento":"A","cat":"Promotor","nota":10,"texto":"El plan se adapta a mi cansancio, no me da lo mismo de siempre. Se lo he enseñado a mi grupo de running.","motivo":"sin incidencias"},{"oficio":"Oficina / teletrabajo","edad":33,"segmento":"A","cat":"Neutral","nota":8,"texto":"Está bien, pero no sé si me aporta más que mi app de siempre.","motivo":"sin incidencias"},{"oficio":"Oficina / teletrabajo","edad":53,"segmento":"B","cat":"Detractor","nota":4,"texto":"Demasiado técnico para lo que busco.","motivo":"Clave/token de Garmin inválido o caducado"},{"oficio":"Estudiantes / opositores","edad":34,"segmento":"A","cat":"Promotor","nota":9,"texto":"El plan se adapta a mi cansancio, no me da lo mismo de siempre. Se lo he enseñado a mi grupo de running.","motivo":"sin incidencias"},{"oficio":"Estudiantes / opositores","edad":31,"segmento":"A","cat":"Neutral","nota":8,"texto":"Las rutinas son correctas; tardan un poco y no veo todavía mucha diferencia.","motivo":"sin incidencias"},{"oficio":"Estudiantes / opositores","edad":21,"segmento":"B","cat":"Detractor","nota":4,"texto":"Me pidieron una clave de API de Garmin y no entendí nada. Lo dejé.","motivo":"No encuentra o no sabe sacar la Clave API de Garmin"},{"oficio":"Autónomos / padres con carga familiar","edad":73,"segmento":"A","cat":"Promotor","nota":9,"texto":"El plan se adapta a mi cansancio, no me da lo mismo de siempre. Se lo he enseñado a mi grupo de running.","motivo":"sin incidencias"},{"oficio":"Autónomos / padres con carga familiar","edad":45,"segmento":"A","cat":"Neutral","nota":8,"texto":"Está bien, pero no sé si me aporta más que mi app de siempre.","motivo":"Pierde interés tras la novedad, sin fallo técnico"},{"oficio":"Autónomos / padres con carga familiar","edad":36,"segmento":"A","cat":"Detractor","nota":6,"texto":"Lo abrí un par de días y se me olvidó. No me aportaba lo suficiente.","motivo":"Pierde interés tras la novedad, sin fallo técnico"},{"oficio":"Jubilados activos","edad":66,"segmento":"A","cat":"Promotor","nota":10,"texto":"Me ha sugerido una sesión moderada justo el día que dormí mal. Lo uso cada mañana.","motivo":"sin incidencias"},{"oficio":"Jubilados activos","edad":70,"segmento":"A","cat":"Neutral","nota":8,"texto":"Las rutinas son correctas; tardan un poco y no veo todavía mucha diferencia.","motivo":"sin incidencias"},{"oficio":"Jubilados activos","edad":68,"segmento":"A","cat":"Detractor","nota":6,"texto":"Lo abrí un par de días y se me olvidó. No me aportaba lo suficiente.","motivo":"Pierde interés tras la novedad, sin fallo técnico"},{"oficio":"Deportistas competitivos / amateur","edad":40,"segmento":"A","cat":"Promotor","nota":9,"texto":"Me ha sugerido una sesión moderada justo el día que dormí mal. Lo uso cada mañana.","motivo":"Pierde interés tras la novedad, sin fallo técnico"},{"oficio":"Deportistas competitivos / amateur","edad":59,"segmento":"A","cat":"Neutral","nota":7,"texto":"Las rutinas son correctas; tardan un poco y no veo todavía mucha diferencia.","motivo":"Pierde interés tras la novedad, sin fallo técnico"},{"oficio":"Deportistas competitivos / amateur","edad":51,"segmento":"B","cat":"Detractor","nota":4,"texto":"Me pidieron una clave de API de Garmin y no entendí nada. Lo dejé.","motivo":"No encuentra o no sabe sacar la Clave API de Garmin"}],"nps_dist":{"N":46,"P":31,"D":82},"top5":[{"titulo":"Modo sin reloj con datos manuales","detalle":"Permitir sueño, pulso y RPE a mano y generar la rutina real sin Clave API; hoy sync_and_plan real devuelve HTTP 400 sin credenciales y solo queda la demo.","impacto_pct":57.4,"evidencia":"Eventos 'sin Garmin' en el backend real"},{"titulo":"Importar histórico de Garmin al conectar (30 días)","detalle":"El Gemelo Fisiológico llega con confianza baja a todos los usuarios con Garmin tras 7 días porque fetch_metrics solo trae hoy y ayer; un backfill al vincular lo calibraría desde el primer día.","impacto_pct":12.3,"evidencia":"Gemelo: confianza 'baja' en el 100% de usuarios con datos"},{"titulo":"Aligerar la primera carga","detalle":"Compilar Tailwind en build en lugar de cdn.tailwindcss.com y cargar Chart.js y Supabase de forma diferida; ayuda a móviles antiguos y 3G.","impacto_pct":7.1,"evidencia":"Descubridores que abandonan por carga lenta"},{"titulo":"Asistente guiado para conectar Garmin","detalle":"Paso a paso con capturas, validación en vivo del formato y botón de pegar; hoy /api/save-settings solo devuelve el error tras enviar la clave.","impacto_pct":6.2,"evidencia":"Clave API difícil de obtener o mal pegada"},{"titulo":"Streaming y esqueleto en la generación de rutinas","detalle":"La IA tarda 10-30 s y 1.32 llamadas a Gemini por petición de IA absorben los 429; mostrar la rutina por partes como /api/chat/stream evita la sensación de bloqueo.","impacto_pct":1.5,"evidencia":"Esperas largas y cuota de Gemini"}],"modelo_conductual":[{"label":"No llega a registrarse (sin interés tras ver la web)","pct":47.4},{"label":"Pierde interés tras la novedad, sin fallo técnico","pct":39.9},{"label":"No encuentra o no sabe sacar la Clave API de Garmin","pct":2.7},{"label":"Sin reloj: solo demo y chat, utilidad limitada","pct":0.9}],"intentos_gemini":1.32,"api":[{"ep":"/","n":259,"ok":259,"status":{"200":259},"p50":11.7,"p95":14.1},{"ep":"/api/chat","n":174,"ok":174,"status":{"200":174},"p50":5.9,"p95":7.7},{"ep":"/api/save-settings","n":87,"ok":82,"status":{"200":82,"400":5},"p50":4.4,"p95":5.5},{"ep":"/api/settings-status","n":159,"ok":159,"status":{"200":159},"p50":4.5,"p95":5.4},{"ep":"/api/sync-and-plan","n":313,"ok":278,"status":{"200":278,"401":5,"400":30},"p50":5.9,"p95":7.5},{"ep":"/api/sync-and-plan#sync","n":225,"ok":225,"status":{"200":225},"p50":4.8,"p95":6.4}],"gemelo":{"n":79,"estados":{"ambar":30,"verde":44,"rojo":4,"sin_datos":1},"confianza":{"baja":79},"fatiga_oculta":0},"muestra":{"edad":[{"tramo":"18-24","objetivo":10.6,"muestra_ponderada":8.8},{"tramo":"25-34","objetivo":15.2,"muestra_ponderada":16.4},{"tramo":"35-44","objetivo":19.8,"muestra_ponderada":16.9},{"tramo":"45-54","objetivo":21.6,"muestra_ponderada":28.3},{"tramo":"55-64","objetivo":18.1,"muestra_ponderada":16.1},{"tramo":"65-75","objetivo":14.7,"muestra_ponderada":13.5}],"oficio":[{"oficio":"Sanidad / turnos rotativos","muestra_ponderada":7.3},{"oficio":"Hostelería, comercio y construcción","muestra_ponderada":19.8},{"oficio":"Oficina / teletrabajo","muestra_ponderada":30.8},{"oficio":"Estudiantes / opositores","muestra_ponderada":6.9},{"oficio":"Autónomos / padres con carga familiar","muestra_ponderada":14.5},{"oficio":"Jubilados activos","muestra_ponderada":11.8},{"oficio":"Deportistas competitivos / amateur","muestra_ponderada":8.9}],"practica_deportiva":60.2,"objetivo_practica":57.3,"garmin_penetracion":11.9},"web":{"html_kb":149.3,"html_gz_kb":45.6,"cdn_gz_kb_supuesto":250}};
+const C={A:"#0099ff",B:"#10b981",C:"#f59e0b",D:"#ef4444"};
+const el=id=>document.getElementById(id);
+const mk=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e};
+const pct=v=>v==null?"—":(Math.round(v*10)/10).toLocaleString("es-ES")+"%";
+Chart.defaults.color="#aab1c4";
+Chart.defaults.font.family="Manrope,system-ui,sans-serif";
+Chart.defaults.borderColor="#262932";
+const m=DATA.meta,k=DATA.kpi;
+el("meta").textContent="N="+m.n+" ciudadanos simulados · semilla "+m.seed+" · "+m.dias+" días de uso · "+m.peticiones.toLocaleString("es-ES")+" peticiones HTTP al backend real · "+m.llamadas_externas_reales+" llamadas externas";
+el("notice").textContent="Los comportamientos humanos son un modelo con supuestos propios; solo las respuestas del backend (códigos HTTP, validaciones, rutinas de contingencia, Gemelo Fisiológico, peso de la web) se han medido ejecutando el código real. Úsalo para encontrar fricciones técnicas, no como previsión de mercado.";
+const cards=[
+["Tasa de instalación",pct(k.instalacion),"Registro sobre descubrimiento"],
+["Activación real",pct(k.activacion),"Primera rutina recibida sobre registrados"],
+["Retención a 7 días",pct(k.retencion7d),"Activos el día 6 o 7 sobre activados"],
+["Fallo / abandono técnico",pct(k.fallo_tecnico),"Registrados perdidos por causa detectada en el backend"],
+["Compra de Garmin (sin reloj)",pct(k.compra_garmin),"Probabilidad media a 90 días, n="+DATA.compra.n]
+];
+cards.forEach(c=>{const d=mk("div",undefined,"card kpi");d.append(mk("div",c[0],"l"),mk("div",c[1],"v"),mk("div",c[2],"n"));el("kpis").append(d)});
+const stages=DATA.embudo.etapas,segs=Object.keys(DATA.embudo.segmentos);
+let funnel;
+function drawFunnel(mode){
+const ds=segs.map(s=>{const f=DATA.embudo.segmentos[s];return{label:m.segmentos[s],backgroundColor:C[s],borderRadius:6,data:f.counts.map(v=>mode==="pct"?Math.round(1000*v/f.n)/10:v)}});
+if(funnel)funnel.destroy();
+funnel=new Chart(el("cFunnel"),{type:"bar",data:{labels:stages,datasets:ds},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:"bottom"},tooltip:{callbacks:{label:c=>c.dataset.label+": "+c.parsed.y.toLocaleString("es-ES")+(mode==="pct"?"%":" ciudadanos")}}},scales:{y:{beginAtZero:true,title:{display:true,text:mode==="pct"?"% de los ciudadanos del segmento":"Ciudadanos"}}}}});
+}
+drawFunnel("pct");
+document.querySelectorAll("#funnelTabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll("#funnelTabs button").forEach(x=>x.classList.remove("on"));b.classList.add("on");drawFunnel(b.dataset.m)});
+el("funnelNote").textContent="Tamaños de muestra por segmento: "+segs.map(s=>s+"="+DATA.embudo.segmentos[s].n).join(", ")+". Los KPI globales se ponderan con el peso estimado de cada segmento ("+segs.map(s=>s+" "+Math.round(m.pesos[s]*1000)/10+"%").join(", ")+").";
+const oc=DATA.oficios;
+new Chart(el("cOcc"),{type:"bar",data:{labels:oc.map(o=>o.name),datasets:[{label:"Retención a 7 días",backgroundColor:"#10b981",borderRadius:6,data:oc.map(o=>o.retencion7d)},{label:"Fricción",backgroundColor:"#ef4444",borderRadius:6,data:oc.map(o=>o.friccion)}]},options:{indexAxis:"y",responsive:true,maintainAspectRatio:false,plugins:{legend:{position:"bottom"},tooltip:{callbacks:{label:c=>{const o=oc[c.dataIndex];return c.dataset.label+": "+pct(c.parsed.x)+" (registrados "+o.registrados+", activados "+o.activados+")"}}}},scales:{x:{beginAtZero:true,max:100,title:{display:true,text:"%"}}}}});
+const palette=["#0099ff","#10b981","#f59e0b","#ef4444","#a78bfa","#ec4899","#14b8a6","#64748b"];
+const topC=DATA.causas.slice(0,7),rest=DATA.causas.slice(7).reduce((a,c)=>a+c.pct,0);
+const cl=topC.map(c=>c.label).concat(rest>0?["Otras causas"]:[]),cv=topC.map(c=>c.pct).concat(rest>0?[Math.round(rest*10)/10]:[]);
+new Chart(el("cCauses"),{type:"doughnut",data:{labels:cl,datasets:[{data:cv,backgroundColor:palette,borderColor:"#101217",borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,cutout:"58%",plugins:{legend:{position:"bottom",labels:{boxWidth:10,font:{size:11}}},tooltip:{callbacks:{label:c=>{const o=topC[c.dataIndex];return c.label+": "+pct(c.parsed)+(o?" · origen: "+o.source:"")}}}}}});
+const bf=DATA.compra.factores;
+new Chart(el("cBuy"),{type:"bar",data:{labels:bf.map(f=>f.factor),datasets:[{label:"Contribución media",data:bf.map(f=>f.valor),backgroundColor:bf.map(f=>f.valor>=0?"#10b981":"#ef4444"),borderRadius:6}]},options:{indexAxis:"y",responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{title:{display:true,text:"Efecto medio sobre la probabilidad (escala logit)"}}}}});
+const bo=Object.entries(DATA.compra.por_oficio).filter(e=>e[1]!=null).sort((a,b)=>b[1]-a[1]);
+el("buyNote").textContent="Mayor probabilidad: "+bo.slice(0,2).map(e=>e[0]+" ("+pct(e[1])+")").join(" y ")+". Menor: "+bo.slice(-1).map(e=>e[0]+" ("+pct(e[1])+")").join("")+". Los coeficientes son supuestos del modelo.";
+function drawOps(){
+const f=el("fCat").value;el("ops").replaceChildren();
+DATA.opiniones.filter(o=>!f||o.cat===f).forEach(o=>{const tr=mk("tr");
+const pill=mk("span",o.cat,"pill p-"+o.cat);const tdp=mk("td");tdp.append(pill);
+tr.append(mk("td",o.oficio),mk("td",o.edad),mk("td",o.segmento),mk("td",o.nota+"/10"),tdp,mk("td",o.texto),mk("td",o.motivo));el("ops").append(tr)});
+}
+el("fCat").onchange=drawOps;drawOps();
+const nd=DATA.nps_dist;
+el("npsNote").textContent="Entre registrados: "+(nd.P||0)+" promotores, "+(nd.N||0)+" neutrales y "+(nd.D||0)+" detractores · NPS simulado "+k.nps+". Se muestran hasta tres opiniones por oficio.";
+DATA.top5.forEach((t,i)=>{const it=mk("div",undefined,"it");const b=mk("div");b.append(mk("div",t.titulo,"t"),mk("div",t.detalle,"d"),mk("div","Evidencia: "+t.evidencia,"e"));const imp=mk("div",pct(t.impacto_pct),"imp");imp.append(mk("small","de registrados expuestos"));it.append(mk("div",String(i+1),"num"),b,imp);el("top5").append(it)});
+DATA.api.forEach(a=>{const tr=mk("tr");tr.append(mk("td",a.ep),mk("td",a.n),mk("td",Object.entries(a.status).map(e=>e[0]+"×"+e[1]).join(" ")),mk("td",a.p50),mk("td",a.p95));el("api").append(tr)});
+[["Llamadas a Gemini simuladas",m.gemini_llamadas],["De ellas, respuestas 429",m.gemini_429],["Con Gemelo en el prompt",m.twin_en_prompt],["Intentos Gemini por petición de IA",DATA.intentos_gemini],["HTML de la app",DATA.web.html_kb+" KB"],["HTML con gzip",DATA.web.html_gz_kb+" KB"]].forEach(x=>{const d=mk("div");d.append(mk("b",String(x[1])),mk("span",x[0]));el("apiMini").append(d)});
+const ts=DATA.gemelo.estados,tl={verde:"Verde",ambar:"Ámbar",rojo:"Rojo",sin_datos:"Sin datos"};
+new Chart(el("cTwin"),{type:"bar",data:{labels:Object.keys(ts).map(x=>tl[x]||x),datasets:[{data:Object.values(ts),backgroundColor:Object.keys(ts).map(x=>({verde:"#10b981",ambar:"#f59e0b",rojo:"#ef4444"}[x]||"#64748b")),borderRadius:6}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,title:{display:true,text:"Usuarios con Garmin"}}}}});
+[["Usuarios analizados",DATA.gemelo.n],["Confianza baja",(DATA.gemelo.confianza.baja||0)+" de "+DATA.gemelo.n],["Fatiga oculta",DATA.gemelo.fatiga_oculta]].forEach(x=>{const d=mk("div");d.append(mk("b",String(x[1])),mk("span",x[0]));el("twinMini").append(d)});
+const me=DATA.muestra;
+[
+"Muestra de "+m.n+" ciudadanos con semilla fija "+m.seed+", estratificada por segmento (A "+m.cuotas.A+", B "+m.cuotas.B+", C "+m.cuotas.C+", D "+m.cuotas.D+") y con edad entre 18 y 75 años. Cada segmento se pondera con un peso supuesto sobre el público expuesto a la app.",
+"Edad: reparto aproximado de la población española de 18 a 75 años, redondeado a mano a partir de la estructura del INE; no se ha usado el microdato.",
+"Oficio: pesos de diseño por tramo de edad inspirados en la estructura de la EPA (turnos sanitarios, hostelería y comercio, oficina, estudiantes, autónomos, jubilados, deportistas). Son aproximaciones, no cifras de la EPA.",
+"Práctica deportiva: se escala la probabilidad por edad para que la muestra general ronde el 57,3 % de la Encuesta de Hábitos Deportivos 2022 (población de 15 años o más). En la muestra ponderada sale "+pct(me.practica_deportiva)+" porque los segmentos con Garmin practican más.",
+"Penetración de Garmin: no hay una cifra pública fiable, así que es un supuesto. En la muestra ponderada el "+pct(me.garmin_penetracion)+" tiene Garmin (segmentos A y B más una parte del D). Otras marcas como Xiaomi y Apple dominan el mercado español de wearables.",
+"Backend: 500 ciudadanos recorren la web, settings-status, save-settings, sync-and-plan (demo, real y sincronización), chat y el Gemelo Fisiológico mediante fastapi.testclient sobre server.py. Supabase, Gemini y Garmin son falsos en memoria; no hay llamadas externas.",
+"Fallos inyectados (supuestos): 40 % de respuestas 429 en el pool compartido de Gemini y 2 % con clave propia; claves Garmin mal pegadas, caducadas y relojes nuevos sin datos con probabilidades por segmento. La cadena de modelos del backend absorbió esos 429 y ninguna petición acabó en rutina de contingencia.",
+"Latencia de la IA y carga de CDN (250 KB gzip) son supuestos; el peso del HTML es real. Registro, interés, paciencia, retención diaria y compra son parámetros del modelo, no medidas.",
+"Con tan pocas observaciones en D (7 registrados), sus porcentajes son orientativos. Los datos de 7 días no permiten estimar retención a 30 días."
+].forEach(t=>el("method").append(mk("li",t)));
+me.edad.forEach(a=>{const tr=mk("tr");tr.append(mk("td",a.tramo),mk("td",a.objetivo),mk("td",a.muestra_ponderada));el("ages").append(tr)});
+me.oficio.forEach(a=>{const tr=mk("tr");tr.append(mk("td",a.oficio),mk("td",a.muestra_ponderada));el("occs").append(tr)});
+el("foot").textContent="Fuentes de referencia: Encuesta de Hábitos Deportivos en España 2022 (Ministerio de Cultura y Deporte, 57,3 % de la población de 15 años o más practicó deporte en el último año) · INE y EPA como estructura aproximada · Canalys sobre cuota de wearables en España.";
+</script>
+</body>
+</html>
