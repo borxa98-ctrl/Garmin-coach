@@ -45,6 +45,11 @@ body.srv-wait .btn:not(#liveOv .btn){opacity:.45;pointer-events:none}
 .grad-text{color:var(--blue)}
 .cs{font-size:11px;color:var(--dim);opacity:.75;background:none;border:0;padding:2px 0;cursor:pointer}
 .cs:hover{opacity:1;text-decoration:underline}
+.md-tablewrap{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+.md-table{width:100%;border-collapse:collapse;font-size:.78rem;line-height:1.25;text-align:center}
+.md-table th,.md-table td{padding:.3rem .45rem;white-space:nowrap}
+.md-table th{font-weight:700}
+@media(max-width:480px){.md-table{font-size:.74rem}.md-table th,.md-table td{padding:.25rem .35rem}}
 .md h2{font-size:.95rem;font-weight:700;margin:1.1rem 0 .4rem;color:var(--blue);display:inline-block}
 .md h2:first-child{margin-top:0}
 .md ul{list-style:disc;padding-left:1.2rem;margin:.3rem 0}
@@ -269,7 +274,6 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 </div>
 <label class="block lbl">API Key de Gemini (opcional)
 <input id="sGemini" type="password" data-eye autocomplete="off" placeholder="Opcional" class="field mt-1"></label>
-<button type="button" id="btnPauseClr" class="text-xs underline" style="color:var(--dim)">Limpiar estado de bloqueo</button>
 <button type="button" id="btnWake" class="btn btn-ghost !text-slate-200 text-sm">Despertar / verificar servidor</button>
 <button id="btnSave" class="btn btn-grad">Guardar y Conectar Garmin</button>
 <p id="sMsg" class="text-sm text-center min-h-[1.25rem]"></p>
@@ -368,7 +372,7 @@ const cells=l=>l.trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim());
 const head=cells(lines[i]);i+=2;const rows=[];
 while(i<lines.length&&/^\s*\|.*\|\s*$/.test(lines[i])){rows.push(cells(lines[i]));i++}
 i--;
-parts.push('<div class="overflow-x-auto rounded-xl border border-white/10 my-2"><table class="w-full text-xs text-center"><thead style="color:var(--dim)"><tr>'+head.map(h=>'<th class="p-1.5">'+inl(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr class="border-t border-white/10">'+r.map(c=>'<td class="p-1.5">'+inl(c)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>')}
+parts.push('<div class="md-tablewrap rounded-xl border border-white/10 my-2"><table class="md-table"><thead style="color:var(--dim)"><tr>'+head.map(h=>'<th>'+inl(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr class="border-t border-white/10">'+r.map(c=>'<td>'+inl(c)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>')}
 else buf.push(lines[i])}
 flush();return parts.join("")}
 const anaTxt={},anaBusy={},anaErr={};
@@ -1491,7 +1495,6 @@ $("btnGc").onclick=()=>{const e=$("gcEmail").value.trim(),p=$("gcPass").value;if
 $("btnGcOff").onclick=async()=>{if(!confirm("¿Desconectar la cuenta de Garmin? Para volver a conectar tendrás que iniciar sesión otra vez (puede pedir código 2FA)."))return;try{await api("/api/auth/session",{method:"DELETE"});setStatus("Cuenta de Garmin desconectada.");loadGc()}catch(e){setStatus(e.message,true)}};
 bootWarm();
 $("aiBusyBtn").onclick=gotoGeminiKey;$("aiBusyX").onclick=()=>showAiBusy(false);
-$("btnPauseClr").onclick=async()=>{if(!confirm("Si Garmin sigue bloqueando, pedir datos antes de tiempo puede alargar el bloqueo. ¿Limpiar el estado de bloqueo de todos modos?"))return;try{await api("/api/auth/pause",{method:"DELETE"});showPause(0);setStatus("Estado de bloqueo limpiado.")}catch(e){setStatus(e.message,true)}};
 $("btnWake").onclick=async()=>{const b=$("btnWake");b.disabled=true;const t=Date.now();
 try{const j=await api("/api/health?deep=1");const sec=Math.round((Date.now()-t)/1000);
 $("gcState").textContent="Servidor activo ("+sec+" s). "+(j.firestore?"Firestore OK.":j.firebase_env?"Firestore no responde: "+(j.firestore_error||""):"Falta FIREBASE_CREDENTIALS.")}

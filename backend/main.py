@@ -647,17 +647,34 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         except Exception:
             pass
 
+    def expire_pause(uid, d):
+        try:
+            if not d or pause_until_ts(d) > now():
+                return
+            if now() - float(d.get("set_at") or 0) >= BACKOFF_RESET_S:
+                store().delete("garmin_meta", pause_key(uid))
+            elif d.get("until") or d.get("until_iso"):
+                store().set("garmin_meta", pause_key(uid), {"count": int(d.get("count") or 0), "set_at": d.get("set_at"), "uid": uid, "scope": "uid", "until": 0})
+        except Exception:
+            pass
+
     def check_pause(uid):
         drop_legacy_pause()
-        until = pause_until_ts(store().get("garmin_meta", pause_key(uid)))
+        d = store().get("garmin_meta", pause_key(uid))
+        until = pause_until_ts(d)
         if now() >= until:
+            expire_pause(uid, d)
             return
         mins = max(1, math.ceil((until - now()) / 60))
         raise Failure("Garmin pidió esperar (429). Tus peticiones a Garmin se reanudan en " + str(mins // 60) + " h " + str(mins % 60) + " min; mientras, la app sigue funcionando.", 429, "rate_limited", int(until - now()))
 
     def pause_info(uid):
-        until = pause_until_ts(store().get("garmin_meta", pause_key(uid)))
-        return until if until > now() else None
+        d = store().get("garmin_meta", pause_key(uid))
+        until = pause_until_ts(d)
+        if until > now():
+            return until
+        expire_pause(uid, d)
+        return None
 
     def set_pause(f, uid):
         if not uid or f.kind != "rate_limited":

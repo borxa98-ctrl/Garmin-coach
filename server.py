@@ -907,6 +907,91 @@ def log_watch_routine(uid, name, sport, when, day):
         return False
 
 
+WORKOUT_STATUS_TEXT = {
+    "sincronizado_reloj": "Sincronizado con el reloj",
+    "envio_solicitado_reloj": "Enviado, pendiente de que el reloj sincronice",
+    "enviando": "Enviando al reloj",
+    "pendiente_reintento": "Creado en Garmin, pendiente de reintento",
+    "error": "No se pudo enviar",
+    "no_soportado": "Deporte no soportado por Garmin",
+}
+WORKOUT_DATE_KEYS = ("date", "fecha", "scheduled_date", "when", "created_at", "updated_at")
+
+
+def workout_stamp(doc):
+    for k in WORKOUT_DATE_KEYS:
+        v = doc.get(k)
+        if v in (None, "", False, True):
+            continue
+        try:
+            if isinstance(v, (int, float)):
+                x = float(v)
+                if x > 1e12:
+                    x /= 1000.0
+                return datetime.datetime.fromtimestamp(x, datetime.timezone.utc).isoformat()
+            if hasattr(v, "isoformat"):
+                d = v if getattr(v, "tzinfo", None) else v.replace(tzinfo=datetime.timezone.utc)
+                return d.astimezone(datetime.timezone.utc).isoformat()
+            text = str(v).strip()
+            if re.match(r"^\d{4}-\d{2}-\d{2}", text):
+                parsed = datetime.datetime.fromisoformat(text.replace("Z", "+00:00")[:32])
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+                return parsed.astimezone(datetime.timezone.utc).isoformat()
+        except Exception:
+            continue
+    return ""
+
+
+def workout_doc_item(doc_id, doc):
+    stamp = workout_stamp(doc)
+    day = stamp[:10] if stamp else ""
+    when = ""
+    for k in ("date", "fecha", "scheduled_date", "when"):
+        v = doc.get(k)
+        if isinstance(v, str) and re.match(r"^\d{4}-\d{2}-\d{2}", v):
+            when = v[:10]
+            break
+    name = str(doc.get("name") or doc.get("sesion") or "Sesión")[:120]
+    sport = str(doc.get("sport") or doc.get("deporte") or "")[:40]
+    status = str(doc.get("status") or "")
+    lines = ["## " + name, "- Deporte: " + (sport or "—"), "- Fecha de la sesión: " + (when or day or "—"), "- Estado: " + WORKOUT_STATUS_TEXT.get(status, status or "—")]
+    if doc.get("error"):
+        lines.append("- Detalle: " + str(doc["error"])[:300])
+    return {
+        "id": "gw_" + str(doc_id),
+        "date": when or day,
+        "metrics": {"origen": WATCH_ORIGIN, "fecha": day, "sesion": name, "deporte": sport, "fecha_sesion": when, "estado": status},
+        "workout_md": "\n".join(lines),
+        "feedback": None,
+        "created_at": stamp,
+    }
+
+
+def merge_workout_docs(uid, rows):
+    items = list(rows or [])
+    store = pause_store()
+    docs = {}
+    if store is not None:
+        try:
+            docs = store.where("garmin_workouts", "uid", uid) or {}
+        except Exception as e:
+            print("[HISTORY_WORKOUTS_ERROR] " + redact(type(e).__name__ + ": " + str(e))[:200], flush=True)
+    seen = {((r.get("metrics") or {}).get("sesion"), (r.get("metrics") or {}).get("fecha_sesion")) for r in items if isinstance(r.get("metrics"), dict) and r["metrics"].get("origen") == WATCH_ORIGIN}
+    for doc_id, doc in docs.items():
+        try:
+            if not isinstance(doc, dict) or doc.get("uid") != uid:
+                continue
+            item = workout_doc_item(doc_id, doc)
+            if (item["metrics"]["sesion"], item["metrics"]["fecha_sesion"]) in seen and item["metrics"]["fecha_sesion"]:
+                continue
+            items.append(item)
+        except Exception:
+            continue
+    items.sort(key=lambda r: str(r.get("created_at") or r.get("date") or ""), reverse=True)
+    return items
+
+
 @app.get("/api/history")
 def history_list(limit: int = 30, authorization: Optional[str] = Header(None)):
     try:
@@ -921,7 +1006,7 @@ def history_list(limit: int = 30, authorization: Optional[str] = Header(None)):
             .execute()
             .data
         ) or []
-        rows.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
+        rows = merge_workout_docs(uid, rows)[:n]
         return JSONResponse({"items": rows}, headers={"Cache-Control": "no-store"})
     except ApiError:
         raise
@@ -1849,9 +1934,17 @@ DEAD_MODELS = set()
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
 
 
+VERTEX_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models/"
+
+
+def is_vertex_key(api_key):
+    return str(api_key or "").startswith("AQ.")
+
+
 def gemini_request(api_key, model, stream=False):
     method = ":streamGenerateContent?alt=sse&" if stream else ":generateContent?"
-    return GEMINI_BASE + model + method + "key=" + quote(str(api_key), safe=""), {"Content-Type": "application/json"}
+    base = VERTEX_BASE if is_vertex_key(api_key) else GEMINI_BASE
+    return base + model + method + "key=" + quote(str(api_key), safe=""), {"Content-Type": "application/json"}
 
 
 class GeminiDeadline(Exception):
@@ -2360,6 +2453,7 @@ def generate_ai_response(system_prompt, user_prompt, history=None, user_gemini_k
             _gk.total_dl = None
 
 
+OPENROUTER_MAX_TOKENS = 4096
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 OPENROUTER_CACHE_S = 6 * 3600
@@ -2450,7 +2544,7 @@ def openrouter_payload(model: str, config: Dict[str, Any], text_in: str, json_mo
     gen = (config or {}).get("generationConfig") or {}
     system = "".join(p.get("text", "") for p in ((config or {}).get("systemInstruction") or {}).get("parts") or [] if isinstance(p, dict))
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": text_in}]
-    payload: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": int(gen.get("maxOutputTokens") or GEN_MAX_TOKENS), "temperature": gen.get("temperature", GEN_TEMPERATURE)}
+    payload: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": OPENROUTER_MAX_TOKENS, "temperature": gen.get("temperature", GEN_TEMPERATURE)}
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
     return payload
@@ -4519,7 +4613,7 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
         aid = (body.activity_id or "").strip()
         if aid and not body.force:
             old = ana_get(uid, aid)
-            if old and old.get("analysis"):
+            if old and old.get("analysis") and not bad_analysis(old["analysis"]):
                 return {"analysis": old["analysis"], "cached": True}
         rows, heavy = activity_rows(uid, aid)
         for r in rows:
