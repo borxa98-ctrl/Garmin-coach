@@ -375,20 +375,35 @@ def pause_check(ident):
         raise pause_error(until)
 
 
+BACKOFF_STEPS = (600, 900, 1200)
+BACKOFF_MAX = 1200
+BACKOFF_RESET_S = 3600
+_backoff = {}
+
+
 def retry_seconds(text):
     try:
         value = int(float(json.loads(text).get("retryInSeconds")))
-        return min(max(value, 60), 172800)
+        return min(max(value, 0), BACKOFF_MAX)
     except Exception:
-        return 900
+        return 0
+
+
+def backoff_seconds(pid, hinted):
+    count, at = _backoff.get(pid, (0, 0.0))
+    count = count + 1 if time.time() - at < BACKOFF_RESET_S else 1
+    _backoff[pid] = (count, time.time())
+    bound(_backoff, 2000)
+    return min(max(BACKOFF_STEPS[min(count - 1, len(BACKOFF_STEPS) - 1)], int(hinted or 0)), BACKOFF_MAX)
 
 
 def pause_set(ident, seconds):
     until = pause_until(ident)
     if until:
         return until
-    until = time.time() + seconds
     pid = pause_id(ident)
+    seconds = backoff_seconds(pid, seconds)
+    until = time.time() + seconds
     _pause_mem[pid] = until
     _pause_cache[pid] = (until, time.time())
     fs = pause_store()
@@ -1360,11 +1375,15 @@ def latest_metrics(uid):
     return row_to_metrics(rows[0]), ts
 
 
+FORCE_MIN_INTERVAL = 120
+
+
 def fresh_cache(uid, force):
-    if force:
-        return None, None
     cached, ts = latest_metrics(uid)
-    if cached and ts and time.time() - ts < CACHE_TTL:
+    if not (cached and ts):
+        return None, None
+    age = time.time() - ts
+    if age < FORCE_MIN_INTERVAL or (not force and age < CACHE_TTL):
         return cached, ts
     return None, None
 

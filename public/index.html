@@ -188,7 +188,7 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <div id="srvInd" class="hidden fixed top-1 right-2 z-[75] text-[11px] px-2 py-1 rounded-full" style="background:#0f172a;border:1px solid #334155;color:#cbd5e1"></div>
 <div id="cacheBar" class="hidden text-center text-xs py-1" style="background:#1e293b;color:#fbbf24">Mostrando últimos datos guardados</div>
 <div id="wakeBar" class="hidden fixed top-0 inset-x-0 z-[70] text-center text-sm p-2" style="background:#0099ff;color:#fff">Despertando servidor en la nube, esto puede tardar unos 40 segundos la primera vez...</div>
-<div id="pauseBar" class="hidden fixed top-0 inset-x-0 z-[65] text-center text-sm p-2" style="background:#f59e0b;color:#000"></div>
+<div id="pauseBar" class="hidden fixed top-0 inset-x-0 z-[65] text-center text-sm leading-snug break-words" style="background:#f59e0b;color:#000;padding:calc(env(safe-area-inset-top) + 10px) 3.75rem 10px;overflow-wrap:anywhere;max-width:100vw"></div>
 <div id="mfaOv" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-4" style="background:rgba(0,0,0,.85)">
 <div class="w-full max-w-sm rounded-2xl p-5 space-y-3" style="background:#16181d;border:1px solid #262932">
 <p class="text-base font-semibold">Verificación de Garmin</p>
@@ -314,7 +314,7 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 </div>
 </nav>
 
-<button id="helpFab" class="hidden fixed z-30 grid place-items-center h-9 w-9 rounded-full bg-white/10 border border-white/15 backdrop-blur-md text-sm font-bold text-slate-200 hover:bg-white/20 active:scale-90 transition" style="top:calc(env(safe-area-inset-top) + 12px);right:16px" aria-label="Ayuda / Guía">?</button>
+<button id="helpFab" class="hidden fixed z-[70] grid place-items-center h-9 w-9 rounded-full bg-white/10 border border-white/15 backdrop-blur-md text-sm font-bold text-slate-200 hover:bg-white/20 active:scale-90 transition" style="top:calc(env(safe-area-inset-top) + 12px);right:16px" aria-label="Ayuda / Guía">?</button>
 <div id="tut" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" role="dialog" aria-modal="true" aria-label="Guía de la app">
 <div class="w-full max-w-md rounded-[28px] border border-white/15 bg-slate-900/90 backdrop-blur-xl p-5 shadow-2xl" style="max-height:calc(100dvh - 32px);overflow-y:auto">
 <div class="flex items-center justify-between mb-3"><p class="lbl">Guía rápida · <span id="tutN">1</span>/5</p><button id="tutX" class="text-xs font-semibold text-slate-400 hover:text-white">Cerrar</button></div>

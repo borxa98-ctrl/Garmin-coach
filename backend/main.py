@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 import secrets
 import contextlib
@@ -112,6 +113,11 @@ class SyncIn(BaseModel):
     tz: Optional[str] = Field(None, max_length=64)
 
 
+BACKOFF_STEPS = (600, 900, 1200)
+BACKOFF_MAX = 1200
+BACKOFF_RESET_S = 3600
+
+
 def retry_after(exc):
     seen = [exc, getattr(exc, "__cause__", None), getattr(exc, "__context__", None)]
     for e in seen:
@@ -119,11 +125,11 @@ def retry_after(exc):
         try:
             v = headers.get("Retry-After")
             if v and str(v).strip().isdigit():
-                return min(int(v), 21600)
+                return min(int(v), BACKOFF_MAX)
         except Exception:
             pass
     m = re.search(r"retry[- ]after\D{0,5}(\d+)", str(exc), re.I)
-    return min(int(m.group(1)), 21600) if m else 900
+    return min(int(m.group(1)), BACKOFF_MAX) if m else 0
 
 
 def explain(exc):
@@ -262,24 +268,28 @@ def collect_metrics(client, today, gap=CALL_GAP):
     }
 
 
-GLOBAL_GAP = 1.5
+GLOBAL_GAP = 3.5
+GAP_JITTER = (0.5, 1.5)
 _gate_lock = threading.Lock()
 _gate_last = [0.0]
+_gate_gap = [GLOBAL_GAP]
 
 
 @contextlib.contextmanager
 def global_garmin_lock():
     with _gate_lock:
-        wait = _gate_last[0] + GLOBAL_GAP - time.time()
+        wait = _gate_last[0] + _gate_gap[0] - time.time()
         if wait > 0:
             time.sleep(wait)
         try:
             yield
         finally:
             _gate_last[0] = time.time()
+            _gate_gap[0] = GLOBAL_GAP + random.uniform(*GAP_JITTER)
 
 
-LIVE_INTERVAL = 600
+LIVE_INTERVAL = 900
+FORCE_MIN_INTERVAL = 120
 ACT_GAP = 0.8
 
 
@@ -620,66 +630,80 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             raise deps.ApiError("Enlace de acceso inválido o caducado. Pide un enlace nuevo a quien te lo envió.", 401)
         return deps.current_user(authorization)
 
-    def check_pause():
-        d = store().get("garmin_meta", "pause")
+    def pause_key(uid):
+        return "pause_" + uid
+
+    def pause_until_ts(d):
         if not d:
-            return
-        until = datetime.datetime.fromisoformat(d["until_iso"]) if d.get("until_iso") else datetime.datetime.fromtimestamp(d.get("until", 0), datetime.timezone.utc)
-        if utcnow() >= until:
-            try:
-                store().delete("garmin_meta", "pause")
-            except Exception:
-                pass
-            return
-        mins = max(1, math.ceil((until - utcnow()).total_seconds() / 60))
-        raise Failure("Garmin pidió esperar (429). Se reanuda en " + str(mins // 60) + " h " + str(mins % 60) + " min; mientras, la app sigue funcionando.", 429, "rate_limited")
+            return 0.0
+        if d.get("until_iso"):
+            return datetime.datetime.fromisoformat(d["until_iso"]).timestamp()
+        return float(d.get("until") or 0)
 
-    def pause_info():
-        d = store().get("garmin_meta", "pause")
-        if not d:
-            return None
-        until = datetime.datetime.fromisoformat(d["until_iso"]) if d.get("until_iso") else datetime.datetime.fromtimestamp(d.get("until", 0), datetime.timezone.utc)
-        return until.timestamp() if utcnow() < until else None
-
-    def set_pause(f):
-        if f.kind == "rate_limited" and f.retry_after:
-            try:
-                if pause_info():
-                    return
-                until = utcnow() + datetime.timedelta(seconds=f.retry_after)
-                store().set("garmin_meta", "pause", {"until": until.timestamp(), "until_iso": until.isoformat(), "blocked_until": until.isoformat(), "scope": "global"})
-            except Exception:
-                pass
-
-    def safe_pause():
+    def drop_legacy_pause():
         try:
-            return pause_info()
+            if store().get("garmin_meta", "pause"):
+                store().delete("garmin_meta", "pause")
+        except Exception:
+            pass
+
+    def check_pause(uid):
+        drop_legacy_pause()
+        until = pause_until_ts(store().get("garmin_meta", pause_key(uid)))
+        if now() >= until:
+            return
+        mins = max(1, math.ceil((until - now()) / 60))
+        raise Failure("Garmin pidió esperar (429). Tus peticiones a Garmin se reanudan en " + str(mins // 60) + " h " + str(mins % 60) + " min; mientras, la app sigue funcionando.", 429, "rate_limited", int(until - now()))
+
+    def pause_info(uid):
+        until = pause_until_ts(store().get("garmin_meta", pause_key(uid)))
+        return until if until > now() else None
+
+    def set_pause(f, uid):
+        if not uid or f.kind != "rate_limited":
+            return
+        try:
+            prev = store().get("garmin_meta", pause_key(uid)) or {}
+            if pause_until_ts(prev) > now():
+                return
+            recent = now() - float(prev.get("set_at") or 0) < BACKOFF_RESET_S
+            count = (int(prev.get("count") or 0) if recent else 0) + 1
+            step = BACKOFF_STEPS[min(count - 1, len(BACKOFF_STEPS) - 1)]
+            seconds = min(max(step, int(f.retry_after or 0)), BACKOFF_MAX)
+            until = utcnow() + datetime.timedelta(seconds=seconds)
+            store().set("garmin_meta", pause_key(uid), {"until": until.timestamp(), "until_iso": until.isoformat(), "blocked_until": until.isoformat(), "scope": "uid", "uid": uid, "count": count, "set_at": now()})
+        except Exception:
+            pass
+
+    def safe_pause(uid):
+        try:
+            return pause_info(uid)
         except Exception:
             return None
 
-    def reply(f):
-        set_pause(f)
+    def reply(f, uid=None):
+        set_pause(f, uid)
         body = {"error": f.message, "kind": f.kind}
         if f.kind in ("rate_limited", "blocked"):
-            until = safe_pause()
+            until = safe_pause(uid) if uid else None
             if until:
                 body["retry_at"] = until
                 body["blocked_until"] = until
         return deps.json(body, f.status)
 
-    def run(fn, garmin=False):
+    def run(fn, garmin=False, uid=None):
         try:
             if garmin:
-                check_pause()
+                check_pause(uid)
                 with global_garmin_lock():
                     return fn()
             return fn()
         except Failure as f:
-            return reply(f)
+            return reply(f, uid)
         except deps.ApiError:
             raise
         except Exception as e:
-            return reply(explain(e))
+            return reply(explain(e), uid)
 
     @router.api_route("/api/health", methods=["GET", "HEAD"])
     def health(deep: int = 0):
@@ -713,24 +737,21 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 "connected": bool(doc and doc.get("tokens")),
                 "awaiting_mfa": bool(pending and now() - pending.get("created_at", 0) < MFA_TTL),
                 "email": deps.dec(doc["email"]) if doc and doc.get("email") else None,
-                "paused_until": pause_info(),
+                "paused_until": safe_pause(uid),
             }
-        return run(go)
+        return run(go, uid=uid)
 
     @router.delete("/api/auth/pause")
-    def auth_clear_pause(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None), x_cron_secret: Optional[str] = Header(None), x_admin_secret: Optional[str] = Header(None)):
+    def auth_clear_pause(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
         uid = who(authorization, x_api_key)
-        admin = os.environ.get("CRON_SECRET") or ""
-        given = x_admin_secret or x_cron_secret or ""
-        if not admin or not given or not secrets.compare_digest(admin.encode(), given.encode()):
-            return deps.json({"error": "Solo el administrador puede levantar la pausa global de Garmin. Se reanuda sola cuando termine el bloqueo."}, 403)
 
         def go():
-            store().delete("garmin_meta", "pause")
+            store().delete("garmin_meta", pause_key(uid))
+            drop_legacy_pause()
             if getattr(deps, "clear_personal_pause", None):
                 deps.clear_personal_pause(uid)
             return {"status": "ok"}
-        return run(go)
+        return run(go, uid=uid)
 
     @router.delete("/api/auth/session")
     def auth_disconnect(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
@@ -740,7 +761,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             for col in ("garmin_auth", "garmin_mfa"):
                 store().delete(col, uid)
             return {"status": "ok"}
-        return run(go)
+        return run(go, uid=uid)
 
     @router.post("/api/auth/login")
     def auth_login(body: LoginIn, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
@@ -785,7 +806,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             except Exception:
                 pass
             return {"status": "ok"}
-        return run(go, True)
+        return run(go, True, uid)
 
     @router.post("/api/auth/mfa")
     def auth_mfa(body: MfaIn, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
@@ -832,7 +853,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             lock_clear(ids)
             save_tokens(uid, client, email)
             return {"status": "ok"}
-        return run(go, True)
+        return run(go, True, uid)
 
     @router.post("/api/auth/import-token")
     def auth_import_token(body: TokenIn, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
@@ -870,7 +891,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             except Exception:
                 pass
             return {"status": "ok", "imported": True}
-        return run(go)
+        return run(go, uid=uid)
 
     def step_list(builder, items, kind):
         from garminconnect import workout as W
@@ -960,7 +981,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             pend = {k: d for k, d in docs.items() if d.get("status") == "envio_solicitado_reloj" and d.get("workoutId")}
             if pend:
                 try:
-                    check_pause()
+                    check_pause(uid)
                     client = connected_client(uid)
                     for k, d in pend.items():
                         if not is_pending(client, d["workoutId"]):
@@ -968,11 +989,11 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                             store().set("garmin_workouts", k, d)
                     persist(uid, client)
                 except Failure as f:
-                    set_pause(f)
+                    set_pause(f, uid)
                 except Exception as e:
-                    set_pause(explain(e))
+                    set_pause(explain(e), uid)
             return {"items": {str(d["week"]) + "-" + str(d["day"]): public(d) for d in docs.values()}}
-        return run(go)
+        return run(go, uid=uid)
 
     def retry(fn):
         for i in range(3):
@@ -994,7 +1015,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             store().set("garmin_workouts", key, {**base, "status": status, "workoutId": wid, "scheduled": scheduled, "updated_at": now(), **kw})
 
         try:
-            check_pause()
+            check_pause(uid)
             client = connected_client(uid)
             if wid is None:
                 kind, workout = build_workout(base["name"], sport, day)
@@ -1017,7 +1038,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             persist(uid, client)
         except Exception as e:
             f = e if isinstance(e, Failure) else explain(e)
-            set_pause(f)
+            set_pause(f, uid)
             extra = " El entrenamiento ya está creado" + (" y programado" if scheduled else "") + ": al reintentar no se duplicará." if wid else ""
             save("pendiente_reintento" if stage[0] == "entrega" and wid else "error", error=f.message + extra)
 
@@ -1055,7 +1076,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             auth = store().get("garmin_auth", uid)
             if not auth or not auth.get("tokens"):
                 raise Failure("Sesión no iniciada, conecta en Ajustes", 401, "needs_login")
-            check_pause()
+            check_pause(uid)
             wid = prev.get("workoutId") if same and prev.get("workoutId") else None
             scheduled = bool(wid and prev.get("date") == when and (prev.get("scheduled") or prev.get("status") in done))
             logged = bool(same and prev.get("logged")) or bool(deps.log_routine(uid, name, sport, when, day))
@@ -1063,7 +1084,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             store().set("garmin_workouts", key, {**base, "status": "enviando", "workoutId": wid, "scheduled": scheduled, "updated_at": now()})
             bg.add_task(pipeline, uid, key, base, sport, day, when, wid, scheduled)
             return {"status": "enviando", "date": when}
-        return run(go)
+        return run(go, uid=uid)
 
     def metrics_of(a):
         def num(v, nd=0):
@@ -1122,7 +1143,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             pend = pending_details(uid, acts)
             return sync_details(client, pend) if pend else {}
         except Failure as f:
-            set_pause(f)
+            set_pause(f, uid)
             return {}
         except Exception:
             return {}
@@ -1144,7 +1165,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
     def fetch_splits(uid, aid):
         if not str(aid).isdigit():
             return None
-        check_pause()
+        check_pause(uid)
         with global_garmin_lock():
             client = connected_client(uid)
             splits = _guard(client.get_activity_splits, int(aid))
@@ -1194,7 +1215,8 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         def go():
             cached, ts = deps.latest_metrics(uid)
             meta = store().get("garmin_meta", "live_" + uid) or {}
-            if cached and not force and time.time() - float(meta.get("at") or 0) < LIVE_INTERVAL:
+            age = time.time() - float(meta.get("at") or 0)
+            if cached and (age < FORCE_MIN_INTERVAL or (not force and age < LIVE_INTERVAL)):
                 return stored_reply(cached, meta, fresh=True, cached=False)
             lock = user_lock(uid)
             if not lock.acquire(blocking=False):
@@ -1203,7 +1225,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 raise Failure("Sincronización en curso, espera unos segundos.", 409, "busy")
             try:
                 try:
-                    check_pause()
+                    check_pause(uid)
                     with global_garmin_lock():
                         client = connected_client(uid)
                         today = local_today(tz)
@@ -1225,9 +1247,9 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                         pass
                     if not cached:
                         raise f
-                    set_pause(f)
+                    set_pause(f, uid)
                     out = stored_reply(cached, meta, cached=True, warning=f.message)
-                    until = safe_pause()
+                    until = safe_pause(uid)
                     if until:
                         out["retry_at"] = until
                     return out
@@ -1269,7 +1291,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 return out
             finally:
                 lock.release()
-        return run(go)
+        return run(go, uid=uid)
 
     @router.get("/api/activities/sync")
     def activities_sync(tz: Optional[str] = None, force: int = 0, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
@@ -1309,6 +1331,6 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             except Exception:
                 pass
             return {"new": len(new), "recent": recent_acts(uid), "checked_at": now()}
-        return run(go, True)
+        return run(go, True, uid)
 
     return router
