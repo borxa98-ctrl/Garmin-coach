@@ -704,7 +704,7 @@ return '<div class="border-t border-white/10"><div class="prow grid gap-2 py-2.5
 +'<div class="text-xs font-semibold" style="color:var(--dim)">'+esc((d.day||"").slice(0,3))+'</div>'
 +'<div class="min-w-0"><div class="text-sm font-medium break-words"><span class="inline-block h-2 w-2 rounded-full mr-1.5" style="background:'+c+'"></span>'+esc(d.session||d.type||"")+'</div>'
 +(d.intensity?'<div class="text-xs mt-0.5" style="color:#0099ff">'+esc(d.intensity)+'</div>':'')
-+(d.notes?'<div class="text-xs mt-0.5 break-words" style="color:var(--dim)">'+esc(d.notes)+'</div>':'')+'</div>'
++(d.notes?'<div class="text-xs mt-0.5 break-words" style="color:var(--dim)">'+esc(d.notes)+'</div>':'')+(d.type!=="Descanso"?'<button class="btn btn-ghost !w-auto !px-3 !py-2 text-xs mt-1.5" style="min-height:40px" data-act="watch" data-k="'+k+'">'+wLabel(k)+'</button>':'')+'</div>'
 +'<div class="text-xs font-semibold whitespace-nowrap text-right">'+(log?'<span class="inline-flex items-center justify-center h-5 w-5 rounded-full" style="background:rgba(52,211,153,.2);color:#34d399" title="Completado">&#10003;</span>':(lv&&lv.k===k?'<span style="color:#fbbf24">En curso</span>':(d.duration_min?esc(d.duration_min)+" min":"—")))+'</div></div>'
 +(isOpen?detailHtml(i,j,d,log):"")+'</div>'}).join("");
 const op=openWeeks.has(i)||(openKey&&openKey.split("-")[0]==String(i));
