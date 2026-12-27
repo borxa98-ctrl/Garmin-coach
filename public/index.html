@@ -163,6 +163,20 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <section id="tab-met" class="hidden">
 <h2 class="text-[28px] font-semibold mb-4">Métricas</h2>
 <div id="wkCard" class="card p-4 mb-3"></div>
+<div id="fisCard" class="card p-4 mb-3">
+<div class="flex items-center justify-between gap-2"><span class="lbl">Fisiología y Rendimiento</span><span id="fisSrc" class="text-[11px] text-right min-w-0 break-words" style="color:var(--dim)"></span></div>
+<div id="fisOut" class="mt-3"></div>
+<details class="mt-3"><summary class="text-xs font-semibold cursor-pointer" style="color:var(--dim)">Marca manual</summary>
+<div class="grid grid-cols-2 gap-2 mt-2">
+<select id="fisDist" class="field text-sm min-w-0"><option value="1500">1500 m</option><option value="3000">3000 m</option><option value="5000" selected>5K</option><option value="10000">10K</option><option value="21097.5">21,1K</option><option value="42195">42,2K</option><option value="0">Otra (m)</option></select>
+<input id="fisTime" class="field text-sm min-w-0" inputmode="text" autocomplete="off" placeholder="mm:ss o h:mm:ss">
+</div>
+<input id="fisCust" class="field text-sm mt-2 hidden" inputmode="decimal" autocomplete="off" placeholder="Distancia en metros">
+<div class="grid grid-cols-2 gap-2 mt-2"><button type="button" id="fisGo" class="btn btn-grad text-sm !px-2">Calcular</button><button type="button" id="fisClr" class="btn btn-ghost text-sm !px-2">Usar historial</button></div>
+<p id="fisMsg" class="text-xs mt-2 min-h-[1rem] break-words" style="color:#fca5a5"></p>
+</details>
+<button type="button" id="fisAsk" class="btn btn-ghost text-sm mt-3 hidden">Prescribir sesión con zonas</button>
+</div>
 <div class="space-y-3">
 <div class="card mcard" data-m="sleep"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span class="lbl">Sueño</span></div><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="rSl" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mSleepS" class="big absolute inset-0 flex items-center justify-center text-[36px]">--</span></div><div class="min-w-0 space-y-1"><div id="mSleep" class="text-xl font-semibold">--</div><div class="sec">Duración<br>Puntuación sobre 100</div></div></div><div class="mchart hidden mt-3"><div class="relative h-40 w-full min-w-0 overflow-hidden"><canvas id="mcv-sleep" style="max-width:100%"></canvas></div><p class="mempty hidden text-sm text-center py-6" style="color:var(--dim)">Sin datos todavía.</p></div></div><div class="card mcard" data-m="bb"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M10 9l-2 3h4l-2 3"/></svg><span class="lbl">Body Battery</span></div><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="rBB" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#10b981" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mBB" class="big absolute inset-0 flex items-center justify-center text-[36px]">--</span></div><div class="min-w-0 space-y-1"><div class="text-xl font-semibold">Energía</div><div class="sec">Nivel actual<br>de 100</div></div></div><div class="mchart hidden mt-3"><div class="relative h-40 w-full min-w-0 overflow-hidden"><canvas id="mcv-bb" style="max-width:100%"></canvas></div><p class="mempty hidden text-sm text-center py-6" style="color:var(--dim)">Sin datos todavía.</p></div></div><div class="card mcard" data-m="hrv"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="lbl">VFC</span></div><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="rHRV" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mHRV" class="big absolute inset-0 flex items-center justify-center text-[36px]">--</span></div><div class="min-w-0 space-y-1"><div id="mHRVS" class="text-base font-semibold sec"><b>ms</b></div><div class="sec">Variabilidad de la FC<br>durante el sueño</div></div></div><div class="mchart hidden mt-3"><div class="relative h-40 w-full min-w-0 overflow-hidden"><canvas id="mcv-hrv" style="max-width:100%"></canvas></div><p class="mempty hidden text-sm text-center py-6" style="color:var(--dim)">Sin datos todavía.</p></div></div><div class="card mcard" data-m="rhr"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><span class="lbl">Pulso en reposo</span></div><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="rRHR" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#ef4444" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mRHR" class="big absolute inset-0 flex items-center justify-center text-[36px]">--</span></div><div class="min-w-0 space-y-1"><div class="text-xl font-semibold">ppm</div><div class="sec">Frecuencia cardíaca<br>en reposo</div></div></div><div class="mchart hidden mt-3"><div class="relative h-40 w-full min-w-0 overflow-hidden"><canvas id="mcv-rhr" style="max-width:100%"></canvas></div><p class="mempty hidden text-sm text-center py-6" style="color:var(--dim)">Sin datos todavía.</p></div></div></div>
 <div class="glass p-4 mt-3">
@@ -585,7 +599,7 @@ try{sessionStorage.setItem("gc_tab",tab)}catch(e){}
 for(const t of TABS)$("tab-"+t).classList.toggle("hidden",t!==tab);
 document.querySelectorAll(".tb").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
 $("chatForm").classList.toggle("hidden",tab!=="chat");
-if(tab==="met"){renderWeek();renderMetrics();refreshHistory()}
+if(tab==="met"){renderWeek();renderFis();renderMetrics();refreshHistory()}
 if(tab==="plan")renderPlan();
 if(tab==="chat")renderChat();
 if(tab==="set"){renderPrefs();loadGc();try{$("userMail").textContent=session&&session.user?"Sesión iniciada como "+session.user.email:""}catch(e){}}
@@ -952,8 +966,121 @@ el.innerHTML='<div class="flex items-center justify-between gap-2"><span class="
 +cell("Tiempo",fmtDur(st.min),fmtDelta(st.dMin,st.prevMin>0,st.min)+" vs "+fmtDur(st.prevMin))
 +cell("Sesiones",String(st.sessions),"Antes: "+st.prevSessions)
 +'</div><p class="text-xs mt-3 break-words" style="color:var(--dim)">'+esc(msg)+'</p>'}
+const STD_D=[1500,3000,5000,10000,21097.5,42195];
+const vo2v=v=>-4.6+0.182258*v+0.000104*v*v;
+const vpct=t=>0.8+0.1894393*Math.exp(-0.012778*t)+0.2989558*Math.exp(-0.1932605*t);
+function vdotOf(dm,ts){if(!(dm>0)||!(ts>0))return NaN;const t=ts/60;return vo2v(dm/t)/vpct(t)}
+function velAt(x){return(-0.182258+Math.sqrt(0.182258*0.182258+4*0.000104*(4.6+x)))/(2*0.000104)}
+function timeFor(vd,dm){
+if(!(vd>0)||!(dm>0))return NaN;
+let lo=0.3,hi=1500;
+if(vdotOf(dm,lo*60)-vd<0||vdotOf(dm,hi*60)-vd>0)return NaN;
+for(let i=0;i<80;i++){const m=(lo+hi)/2;if(vdotOf(dm,m*60)-vd>0)lo=m;else hi=m}
+return(lo+hi)/2*60}
+function fmtT(sec){if(!isFinite(sec)||sec<0)return"—";sec=Math.round(sec);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;return h?h+":"+String(m).padStart(2,"0")+":"+String(x).padStart(2,"0"):m+":"+String(x).padStart(2,"0")}
+function fmtV(v){return isFinite(v)&&v>0?fmtT(1000/v*60):"—"}
+function fmtSplit(v,d){return isFinite(v)&&v>0?fmtT(d/v*60):"—"}
+const dec=(n,k)=>(isFinite(n)?n.toFixed(k):"—").replace(".",",");
+function fisModel(dm,ts){
+const vd=vdotOf(dm,ts);
+if(!isFinite(vd)||vd<20||vd>95)return null;
+const t3=timeFor(vd,3000),t10=timeFor(vd,10000);
+if(!isFinite(t3)||!isFinite(t10)||t10<=t3)return null;
+const vmax=velAt(vd),cv=7000/((t10-t3)/60),lt1=velAt(0.74*vd);
+const zs=[["Z1","Regenerativo",velAt(0.59*vd),velAt(0.65*vd)],["Z2","Base aeróbica",velAt(0.65*vd),lt1],["Z3","Tempo / Maratón",lt1,0.95*cv],["Z4","Umbral LT2",0.95*cv,1.03*cv],["Z5","Capacidad VO2max",1.03*cv,vmax],["Z6","Potencia anaeróbica",vmax,1.12*vmax]].map(z=>({z:z[0],n:z[1],lo:z[2],hi:z[3]}));
+const pred=STD_D.map(d=>({d:d,t:timeFor(vd,d)}));
+return{vdot:vd,vmax:vmax,cv:cv,lt1:lt1,zones:zs,pred:pred}}
+function parseTime(x){
+x=String(x==null?"":x).trim().replace(",",".");
+if(!x||!/^\d+(\.\d+)?(:\d+(\.\d+)?){0,2}$/.test(x))return NaN;
+const p=x.split(":").map(Number);let t=0;
+if(p.length===1)t=p[0];else if(p.length===2){if(p[1]>=60)return NaN;t=p[0]*60+p[1]}else{if(p[1]>=60||p[2]>=60)return NaN;t=p[0]*3600+p[1]*60+p[2]}
+return t>0?t:NaN}
+function distLabel(d){const i=STD_D.indexOf(d);return i<0?dec(d/1000,2)+" km":["1500 m","3000 m","5K","10K","21,1K","42,2K"][i]}
+const isRunAct=t=>/run/i.test(String(t||""));
+function runRows(list){
+const out=[],seen=new Set();
+(list||[]).forEach((r,i)=>{if(!r)return;const sm=r.summary||{},id=r.activity_id!=null?String(r.activity_id):"i"+i;if(seen.has(id))return;seen.add(id);
+if(!isRunAct(r.type||sm.type))return;
+const km=actNum(sm.distance_km!=null?sm.distance_km:sm.distancia_km),min=actNum(sm.duration_min!=null?sm.duration_min:sm.duracion_min);
+if(!km||!min)return;
+out.push({id:id,name:sm.name||r.name||"Carrera",t:actTime(r.start_time||sm.date||sm.fecha),dm:km*1000,ts:min*60,hr:actNum(sm.avg_hr!=null?sm.avg_hr:sm.fc_media),pw:actNum(sm.avg_power!=null?sm.avg_power:sm.potencia_w)})});
+return out}
+function bestEffort(list,now){
+const rows=runRows(list).filter(a=>a.dm>=1500&&a.dm<=50000&&a.ts>=240&&a.ts<=21600&&(isNaN(a.t)||a.t>=now-DAY_MS*180));
+const sc=rows.map(a=>Object.assign({vd:vdotOf(a.dm,a.ts),std:STD_D.some(d=>Math.abs(a.dm-d)/d<=0.025)},a)).filter(a=>isFinite(a.vd)&&a.vd>=20&&a.vd<=95);
+const pool=sc.filter(a=>a.std).length?sc.filter(a=>a.std):sc;
+if(!pool.length)return null;
+return pool.reduce((b,a)=>a.vd>b.vd?a:b)}
+function efSeries(list){
+const rows=runRows(list).filter(a=>a.ts>=900&&a.hr>=60&&a.hr<=220&&isFinite(a.t)).sort((a,b)=>a.t-b.t);
+if(!rows.length)return null;
+const last=rows.slice(-8),pw=last.filter(a=>a.pw>0).length,usePw=pw>=Math.ceil(last.length/2);
+const ser=last.filter(a=>usePw?a.pw>0:true).map(a=>({t:a.t,ef:usePw?a.pw/a.hr:(a.dm/(a.ts/60))/a.hr}));
+if(!ser.length)return null;
+const lastV=ser[ser.length-1].ef,prev=ser.slice(Math.max(0,ser.length-5),-1);
+const base=prev.length?prev.reduce((x,y)=>x+y.ef,0)/prev.length:null;
+return{unit:usePw?"W/bpm":"m/min/bpm",series:ser,last:lastV,pct:base>0?(lastV-base)/base*100:null}}
+let fisState=null;
+const fisKey=()=>session?"gc_fis_"+session.user.id:null;
+function fisManual(){try{const k=fisKey(),v=k?JSON.parse(localStorage.getItem(k)||"null"):null;return v&&v.dm>0&&v.ts>0?v:null}catch(e){return null}}
+function fisSpark(ser){
+if(ser.length<2)return"";
+const v=ser.map(x=>x.ef),mn=Math.min(...v),mx=Math.max(...v),rg=mx-mn||1;
+const pts=v.map((y,i)=>(i/(v.length-1)*100).toFixed(1)+","+(22-(y-mn)/rg*20).toFixed(1)).join(" ");
+return'<svg viewBox="0 0 100 24" preserveAspectRatio="none" class="w-full" style="height:28px;display:block"><polyline points="'+pts+'" fill="none" stroke="#0099ff" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>'}
+function renderFis(){
+const out=$("fisOut");if(!out)return;
+const list=weekRows(),man=fisManual(),auto=bestEffort(list,Date.now());
+const src=man||auto,model=src?fisModel(src.dm,src.ts):null;
+fisState=null;
+$("fisSrc").textContent=model?(man?"Marca manual · "+distLabel(src.dm)+" "+fmtT(src.ts):"Auto · "+distLabel(src.dm)+" "+fmtT(src.ts)):"";
+$("fisAsk").classList.toggle("hidden",!model);
+const ef=efSeries(list);
+let h="";
+if(!model){h='<p class="text-sm" style="color:var(--dim)">Sin marcas todavía. Introduce una marca reciente en "Marca manual" o sincroniza una carrera de al menos 1,5 km.</p>'}
+else{
+const m=model;
+h+='<div class="grid grid-cols-4 gap-2"><div class="min-w-0"><div class="lbl">VDOT</div><div class="text-xl font-semibold">'+dec(m.vdot,1)+'</div></div>'
++'<div class="min-w-0"><div class="lbl">LT2 / VC</div><div class="text-sm font-semibold mt-1">'+fmtV(m.cv)+'</div></div>'
++'<div class="min-w-0"><div class="lbl">LT1</div><div class="text-sm font-semibold mt-1">'+fmtV(m.lt1)+'</div></div>'
++'<div class="min-w-0"><div class="lbl">vVO2max</div><div class="text-sm font-semibold mt-1">'+fmtV(m.vmax)+'</div></div></div>'
++'<p class="text-[11px] mt-1" style="color:var(--dim)">Ritmos en min/km</p>'
++'<div class="mt-3">'+m.zones.map(z=>'<div class="py-1.5 border-t border-white/10 min-w-0"><div class="flex justify-between gap-2 text-sm"><span class="font-semibold min-w-0 break-words">'+z.z+' '+esc(z.n)+'</span><span class="whitespace-nowrap">'+fmtV(z.hi)+'–'+fmtV(z.lo)+'</span></div><div class="text-[11px] break-words" style="color:var(--dim)">400 m '+fmtSplit(z.hi,400)+'–'+fmtSplit(z.lo,400)+' · 1000 m '+fmtSplit(z.hi,1000)+'–'+fmtSplit(z.lo,1000)+'</div></div>').join("")+'</div>'
++'<p class="lbl mt-3">Proyección de marcas</p><div class="grid grid-cols-2 gap-x-3 gap-y-1 mt-1">'+m.pred.map(x=>'<div class="flex justify-between gap-2 text-sm min-w-0"><span style="color:var(--dim)">'+distLabel(x.d)+'</span><span class="font-semibold whitespace-nowrap">'+fmtT(x.t)+'</span></div>').join("")+'</div>';
+fisState={m:m,src:src,man:!!man}}
+h+='<p class="lbl mt-3">Eficiencia aeróbica (EF)</p>';
+if(!ef)h+='<p class="text-xs mt-1" style="color:var(--dim)">Sin carreras recientes con FC válida (mín. 15 min).</p>';
+else{const c=ef.pct==null?"var(--dim)":ef.pct>=0?"#34d399":"#f59e0b";
+h+='<div class="flex items-baseline justify-between gap-2 mt-1"><span class="text-lg font-semibold">'+dec(ef.last,ef.unit==="W/bpm"?2:3)+' <span class="text-xs font-medium" style="color:var(--dim)">'+ef.unit+'</span></span><span class="text-sm font-semibold" style="color:'+c+'">'+(ef.pct==null?"—":(ef.pct>0?"+":"")+dec(ef.pct,1)+"%")+'</span></div><div class="mt-1">'+fisSpark(ef.series)+'</div><p class="text-[11px]" style="color:var(--dim)">Último vs media de las '+Math.max(0,Math.min(4,ef.series.length-1))+' anteriores · '+ef.series.length+' sesiones</p>';
+if(fisState)fisState.ef=ef}
+out.innerHTML=h}
+function fisPrompt(){
+if(!fisState)return"";
+const m=fisState.m,ef=fisState.ef;
+let t="Soy atleta de alto rendimiento. VDOT "+dec(m.vdot,1)+" (marca "+distLabel(fisState.src.dm)+" "+fmtT(fisState.src.ts)+"). LT2/VC "+fmtV(m.cv)+"/km, LT1 "+fmtV(m.lt1)+"/km, vVO2max "+fmtV(m.vmax)+"/km.";
+if(ef)t+=" EF "+dec(ef.last,ef.unit==="W/bpm"?2:3)+" "+ef.unit+(ef.pct==null?"":" ("+(ef.pct>0?"+":"")+dec(ef.pct,1)+"% reciente)")+".";
+t+=" Zonas min/km: "+m.zones.map(z=>z.z+" "+fmtV(z.hi)+"-"+fmtV(z.lo)).join("; ")+".";
+t+=" Diseña una sesión avanzada (doble umbral, intervalos a vVO2max o bloque específico) con ritmos min/km y parciales de 400 m/1000 m.";
+return t.slice(0,1000)}
+function prescribeZones(){
+const t=fisPrompt();if(!t)return;
+show("chat");$("chatIn").value=t;try{$("chatIn").focus()}catch(e){}}
+function wireFis(){
+const dist=$("fisDist");if(!dist)return;
+dist.onchange=()=>$("fisCust").classList.toggle("hidden",dist.value!=="0");
+$("fisGo").onclick=()=>{
+const msg=$("fisMsg");msg.textContent="";
+const dm=dist.value==="0"?parseFloat(String($("fisCust").value).replace(",",".")):parseFloat(dist.value),ts=parseTime($("fisTime").value);
+if(!(dm>=800&&dm<=100000))return void(msg.textContent="Indica una distancia válida (800 m a 100 km).");
+if(!(ts>0))return void(msg.textContent="Tiempo no válido. Usa mm:ss o h:mm:ss.");
+if(!fisModel(dm,ts))return void(msg.textContent="Marca fuera de rango fisiológico (VDOT 20–95).");
+try{const k=fisKey();if(k)localStorage.setItem(k,JSON.stringify({dm:dm,ts:ts}))}catch(e){}
+renderFis()};
+$("fisClr").onclick=()=>{try{const k=fisKey();if(k)localStorage.removeItem(k)}catch(e){}$("fisMsg").textContent="";$("fisTime").value="";renderFis()};
+$("fisAsk").onclick=prescribeZones}
 function renderActs(){
-renderWeek();
+renderWeek();renderFis();
 killCharts(metCharts);
 const box=$("actList"),rows=actList();
 if(!rows.length){box.innerHTML='<p class="text-sm py-4 text-center" style="color:var(--dim)">Aún no hay actividades. Sincroniza con Garmin.</p>';return}
@@ -1603,7 +1730,7 @@ $("aLogin").onclick=()=>auth("in");
 $("aSignup").onclick=()=>auth("up");
 $("btnReal").onclick=()=>sync("real");
 $("btnDemo").onclick=()=>sync("demo");
-$("btnIcs").onclick=ics;
+$("btnIcs").onclick=ics;wireFis();
 $("btnSave").onclick=save;wireInitPlan();$("planAsk").onclick=planAsk;$("planClear").onclick=planClear;$("mode1").onclick=()=>setMode(1);$("mode2").onclick=()=>setMode(2);
 $("btnOut").onclick=()=>{bearer=null;srvExp=0;rememberKey(null);try{if(session)localStorage.removeItem("gc_cache_"+session.user.id)}catch(e){}$("sApiKey").value="";$("sGemini").value="";$("sToken").value="";wipeStorage();sb.auth.signOut().catch(function(){}).then(wipeStorage).then(function(){location.reload()})};
 $("chatForm").onsubmit=e=>{e.preventDefault();ask($("chatIn").value)};
