@@ -28,6 +28,7 @@ from fastapi import FastAPI, Header, Path as PathParam, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
+from backend.base_knowledge import BASE_DOCS, science_block
 from backend.physiology_engine import build_athlete_twin_context
 from starlette.datastructures import MutableHeaders
 from supabase import create_client
@@ -2732,7 +2733,7 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
         workout = DEMO_WORKOUT
     else:
         try:
-            workout = with_twin(twin, generate_workout, gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily, safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: rpe_list(uid)) or []), knowledge=safe(lambda: knowledge_block(uid)) or "")
+            workout = with_twin(twin, generate_workout, gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily, safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: rpe_list(uid)) or []), knowledge=safe(lambda: knowledge_block(uid, None, science_context_for("routine", sport, goal, level, minutes, "plan semana"), "routine")) or "")
             if bad_analysis(workout):
                 raise GeminiUnavailable("respuesta no válida")
         except GeminiUnavailable:
@@ -3375,7 +3376,7 @@ def chat_run(uid: str, body: ChatIn, started: float, sink=None) -> tuple:
     long_plan = wants_long_plan(message, body.history)
     try:
         prompt = chat_prompt(message[:4000], body.history, record, prefs, current_plan, safe(lambda: logs_text(uid)) or "", safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or [], summary, safe(lambda: chat_dynamics_text(uid)) or "", safe(lambda: act_rpe_text(uid)) or "") + (PLAN_COMPACT_RULE if long_plan else "")
-        knowledge = safe(lambda: knowledge_block(uid, CHAT_KB_CHARS)) or ""
+        knowledge = safe(lambda: knowledge_block(uid, CHAT_KB_CHARS, science_context_for("chat", message[:600], next((str(t.get("content", ""))[:300] for t in reversed(body.history or []) if t.get("role") == "user"), "")), "chat")) or ""
         gemini_budget(max(10, CHAT_BUDGET_S - (time.time() - started)), CHAT_KEY_S, CHAT_PLAN_READ_S if long_plan else CHAT_READ_S)
         _gk.sink = sink
         text = with_twin(twin, generate_workout, gemini_key, prompt, json_mode=True, knowledge=knowledge, long_plan=long_plan, system=CHAT_SYSTEM, max_tokens=PLAN_TOKENS)
@@ -4077,16 +4078,35 @@ def key_points(summary, limit=15):
 
 
 def all_knowledge(uid):
-    from backend.base_knowledge import BASE_DOCS
-
     return list(BASE_DOCS) + kb_list(uid)
 
 
-def knowledge_block(uid, limit=None):
+def science_context_for(kind, *parts):
+    return science_block(" ".join(str(p) for p in parts if p), kind)
+
+
+def analysis_context(act):
+    act = act if isinstance(act, dict) else {}
+    km, mn = num(act.get("distance_km")), num(act.get("duration_min"))
+    laps = act.get("laps") if isinstance(act.get("laps"), list) else []
+    parts = [act.get("name"), act.get("type"), "análisis eficiencia desacoplamiento deriva"]
+    if (km or 0) >= 16 or (mn or 0) >= 90:
+        parts.append("tirada larga")
+    if len(laps) >= 6:
+        parts.append("series intervalos umbral")
+    if act.get("avg_power") or act.get("potencia_w"):
+        parts.append("potencia vatios")
+    return " ".join(str(p) for p in parts if p)
+
+
+def knowledge_block(uid, limit=None, context="", kind="chat"):
     cap = limit or KB_BLOCK_CHARS
+    sci = science_block(context, kind) if context or kind != "chat" else ""
+    if sci:
+        cap = max(3000, cap - len(sci))
     docs = all_knowledge(uid)
     if not docs:
-        return ""
+        return sci
     share = max(900, cap // len(docs))
     out = []
     for d in docs[:KB_MAX_DOCS]:
@@ -4094,7 +4114,8 @@ def knowledge_block(uid, limit=None):
         if len(body) > share:
             body = body[:share].rsplit("\n", 1)[0] + "\n[...resumen recortado]"
         out.append("### " + str(d.get("title")) + " [" + str(d.get("category") or "General") + "]\n" + body)
-    return "\n\n".join(out)[:cap + 2000]
+    base = "\n\n".join(out)[:cap + 2000]
+    return (sci + "\n\n" + base) if sci else base
 
 
 class KnowledgeIn(BaseModel):
@@ -4608,7 +4629,7 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
         daily = safe(lambda: load_daily(uid, 28)) or []
         twin = twin_block_for(uid, profile)
         try:
-            text = with_twin(twin, call_gemini_resilient, analysis_prompt(act, similar, daily, prefs, safe(lambda: rpe_list(uid)) or [], safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: act_rpe_text(uid, aid)) or ""), gemini_key, False, safe(lambda: knowledge_block(uid)) or "", None, ANALYSIS_MAX_TOKENS, GEN_TEMPERATURE)
+            text = with_twin(twin, call_gemini_resilient, analysis_prompt(act, similar, daily, prefs, safe(lambda: rpe_list(uid)) or [], safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: act_rpe_text(uid, aid)) or ""), gemini_key, False, safe(lambda: knowledge_block(uid, None, analysis_context(act), "analysis")) or "", None, ANALYSIS_MAX_TOKENS, GEN_TEMPERATURE)
         except GeminiUnavailable as e:
             print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
             bad = drop_bad_user_key(uid)
