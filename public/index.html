@@ -1225,7 +1225,7 @@ function silentWake(){try{const f=document.createElement("iframe");f.style.cssTe
 function renderSyncCard(){
 const el=$("syncCard");if(!el)return;
 const ua=navigator.userAgent,os=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)?"iOS":/Android/.test(ua)?"Android":"Escritorio";
-const last=Object.values(wst).filter(w=>w.updated_at).sort((a,b)=>b.updated_at-a.updated_at)[0],t=last&&W_TXT[last.status];
+const last=Object.values(wst).filter(w=>w.updated_at).sort((a,b)=>b.updated_at-a.updated_at)[0],t=last&&(W_TXT[last.status]||["#94a3b8",String(last.status||"Estado desconocido")]);
 let h='<div class="flex items-center justify-between"><span class="lbl">Sincronización Garmin</span><span class="sec">'+os+'</span></div>';
 h+=last?'<p class="text-sm mt-2" style="color:'+t[0]+'">● '+esc(last.name||"Sesión")+" · "+t[1]+(last.status==="error"&&last.error?": "+esc(last.error):"")+'</p>':'<p class="sec mt-2">Aún no has enviado ninguna sesión al reloj.</p>';
 h+='<div class="grid grid-cols-2 gap-2 mt-3"><button id="gsConn" class="btn btn-ghost !text-slate-200 text-sm !px-2">Conectar / 2FA</button><button id="gsChk" class="btn btn-grad text-sm !px-2"'+(gs.busy?" disabled":"")+'>'+(gs.busy?"Comprobando...":"Comprobar actividad")+'</button></div>';
