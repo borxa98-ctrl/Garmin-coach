@@ -218,6 +218,7 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 </details>
 <button type="button" id="fisAsk" class="btn btn-ghost text-sm mt-3 hidden">Prescribir sesión con zonas</button>
 </div>
+<div id="bodyCard" class="card p-4 mb-3 hidden"></div>
 <div class="space-y-3">
 <div class="card mcard" data-m="sleep"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span class="lbl">Sueño</span></div><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="rSl" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mSleepS" class="big absolute inset-0 flex items-center justify-center text-[36px]">--</span></div><div class="min-w-0 space-y-1"><div id="mSleep" class="text-xl font-semibold">--</div><div class="sec">Duración<br>Puntuación sobre 100</div></div></div><div class="mchart hidden mt-3"><div class="relative h-40 w-full min-w-0 overflow-hidden"><canvas id="mcv-sleep" style="max-width:100%"></canvas></div><p class="mempty hidden text-sm text-center py-6" style="color:var(--dim)">Sin datos todavía.</p></div></div><div class="card mcard" data-m="bb"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M10 9l-2 3h4l-2 3"/></svg><span class="lbl">Body Battery<button type="button" class="ib" data-info="bb" aria-label="Información: Body Battery" aria-expanded="false">i</button></span></div><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="rBB" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#10b981" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mBB" class="big absolute inset-0 flex items-center justify-center text-[36px]">--</span></div><div class="min-w-0 space-y-1"><div class="text-xl font-semibold">Energía</div><div class="sec">Nivel actual<br>de 100</div></div></div><div class="mchart hidden mt-3"><div class="relative h-40 w-full min-w-0 overflow-hidden"><canvas id="mcv-bb" style="max-width:100%"></canvas></div><p class="mempty hidden text-sm text-center py-6" style="color:var(--dim)">Sin datos todavía.</p></div></div><div class="card mcard" data-m="hrv"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="lbl">VFC<button type="button" class="ib" data-info="hrv" aria-label="Información: VFC / HRV" aria-expanded="false">i</button></span></div><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="rHRV" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mHRV" class="big absolute inset-0 flex items-center justify-center text-[36px]">--</span></div><div class="min-w-0 space-y-1"><div id="mHRVS" class="text-base font-semibold sec"><b>ms</b></div><div class="sec">Variabilidad de la FC<br>durante el sueño</div></div></div><div class="mchart hidden mt-3"><div class="relative h-40 w-full min-w-0 overflow-hidden"><canvas id="mcv-hrv" style="max-width:100%"></canvas></div><p class="mempty hidden text-sm text-center py-6" style="color:var(--dim)">Sin datos todavía.</p></div></div><div class="card mcard" data-m="rhr"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><span class="lbl">Pulso en reposo</span></div><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="rRHR" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#ef4444" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mRHR" class="big absolute inset-0 flex items-center justify-center text-[36px]">--</span></div><div class="min-w-0 space-y-1"><div class="text-xl font-semibold">ppm</div><div class="sec">Frecuencia cardíaca<br>en reposo</div></div></div><div class="mchart hidden mt-3"><div class="relative h-40 w-full min-w-0 overflow-hidden"><canvas id="mcv-rhr" style="max-width:100%"></canvas></div><p class="mempty hidden text-sm text-center py-6" style="color:var(--dim)">Sin datos todavía.</p></div></div></div>
 <div class="glass p-4 mt-3">
@@ -248,6 +249,7 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <summary class="font-semibold cursor-pointer">Historial de rutinas</summary>
 <div id="hist" class="mt-3 space-y-2"></div>
 </details>
+<button type="button" id="bodyLink" class="hidden block mx-auto text-xs underline mt-4 mb-2" style="color:var(--dim)">Vincular báscula / Composición corporal (opcional)</button>
 </section>
 
 <div id="liveOv" class="hidden fixed inset-0 z-50 overflow-y-auto" style="background:#000"></div>
@@ -347,6 +349,9 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <select id="sLevel" class="field"><option value="principiante">Principiante</option><option value="intermedio" selected>Intermedio</option><option value="avanzado">Avanzado</option></select>
 <label class="block"><span class="lbl">Horas de sueño objetivo</span><input id="sSleep" type="number" min="5" max="11" step="0.25" value="8" class="field"></label>
 <p class="text-xs" style="color:var(--dim)">Ajusta el margen de tolerancia a la carga y el cálculo de sueño de las últimas 24 h.</p>
+</div>
+<div class="glass p-4 mt-3">
+<label class="flex items-start gap-3 cursor-pointer"><input id="sBody" type="checkbox" class="mt-1 h-5 w-5 shrink-0" style="accent-color:#0099ff"><span class="min-w-0"><span class="lbl block">Vincular báscula / Composición corporal (opcional)</span><span class="text-xs block mt-1" style="color:var(--dim)">Sincroniza peso y composición desde Garmin Connect una vez al día si tienes una báscula vinculada, o regístralos a mano. El Coach IA usará tu último peso en nutrición, hidratación y W/kg.</span></span></label>
 </div>
 <div class="glass p-4 mt-3">
 <p class="lbl">Preferencias guardadas por el Coach IA</p>
@@ -954,6 +959,49 @@ if(!window.Chart)return;
 const d=trends.days,ln=(label,key,color,yAxisID,extra)=>Object.assign({label,data:d.map(x=>x[key]),borderColor:color,backgroundColor:color,tension:.3,spanGaps:true,pointRadius:0,borderWidth:2,yAxisID},extra||{});
 trendCh=new Chart(cv,{type:"line",data:{labels:d.map(x=>String(x.date).slice(5)),datasets:[ln("VFC (ms)","hrv","#0099ff","y"),ln("Sueño (h)","sleep_h","#a78bfa","y1"),ln("ACWR","acwr","#f59e0b","y2",{borderDash:[5,4]})]},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{legend:{labels:{color:"#94a3b8",boxWidth:10}}},scales:{x:{ticks:{color:"#94a3b8",maxTicksLimit:7},grid:{display:false}},y:{ticks:{color:"#94a3b8"},grid:{color:"#1e222b"}},y1:{display:false,min:3,max:11},y2:{position:"right",min:0,max:2.5,ticks:{color:"#f59e0b",stepSize:.5},grid:{display:false}}}}})}
 async function loadTrends(){try{trends=await api("/api/metrics/trends");renderTrends()}catch(e){}}
+let bodyData=null,bodyAt=0;
+function bodyNum(v){const x=parseFloat(String(v==null?"":v).replace(",","."));return Number.isFinite(x)?x:null}
+function bodySpark(entries){
+const pts=entries.filter(e=>e.weight_kg!=null).slice(0,30).reverse();
+if(pts.length<2)return"";
+const ws=pts.map(e=>e.weight_kg),lo=Math.min(...ws),hi=Math.max(...ws),span=Math.max(hi-lo,.5);
+const xy=pts.map((e,i)=>[(i/(pts.length-1))*296+2,56-((e.weight_kg-lo)/span)*48]);
+return '<svg viewBox="0 0 300 60" class="w-full mt-3" style="height:56px;max-width:100%" role="img" aria-label="Evolución del peso" preserveAspectRatio="none"><polyline fill="none" stroke="#0099ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" points="'+xy.map(q=>q[0].toFixed(1)+","+q[1].toFixed(1)).join(" ")+'"/><circle cx="'+xy[xy.length-1][0].toFixed(1)+'" cy="'+xy[xy.length-1][1].toFixed(1)+'" r="3" fill="#0099ff"/></svg>'}
+function renderBody(){
+const c=$("bodyCard"),set=$("sBody");if(!c)return;
+const b=bodyData,has=!!(b&&b.entries&&b.entries.length),on=!!(b&&b.enabled);
+if(set)set.checked=on;
+const link=$("bodyLink");if(link)link.classList.toggle("hidden",!b||on||has);
+if(!b||(!on&&!has)){c.classList.add("hidden");c.innerHTML="";return}
+c.classList.remove("hidden");
+const l=b.latest,tr=b.trend,wk=b.wkg;
+const chip=(t,v)=>v==null?"":'<span class="text-xs rounded-lg px-2 py-1" style="background:#0d0e12;border:1px solid var(--bd)">'+esc(t)+" <b>"+esc(v)+"</b></span>";
+let main='<p class="text-sm mt-3" style="color:var(--dim)">Sin mediciones todavía. '+(on?"Si tu báscula está vinculada en Garmin Connect, se importará al sincronizar. ":"")+"Puedes registrar tu peso abajo.</p>";
+if(l){
+const arrow=tr?(tr.delta_kg>0?"▲ +":tr.delta_kg<0?"▼ ":"= ")+esc(String(tr.delta_kg))+" kg en "+esc(String(tr.days))+" d":"";
+main='<div class="flex items-end justify-between gap-3 mt-3"><div class="min-w-0"><span class="big text-[36px]">'+esc(String(l.weight_kg))+'</span><span class="sec"> kg</span><div class="text-xs" style="color:var(--dim)">'+esc(String(l.date))+" · "+(l.source==="garmin"?"Garmin Connect":"Manual")+'</div></div><div class="text-sm font-semibold text-right shrink-0" style="color:'+(tr&&tr.direction==="estable"?"var(--dim)":"#38bdf8")+'">'+arrow+'</div></div>'
++'<div class="flex flex-wrap gap-2 mt-3">'+chip("Grasa",l.body_fat_pct!=null?l.body_fat_pct+" %":null)+chip("Músculo",l.muscle_mass_kg!=null?l.muscle_mass_kg+" kg":null)+chip("Agua",l.water_pct!=null?l.water_pct+" %":null)+(wk?chip("W/kg",wk.wkg):"")+"</div>"
++(wk?'<p class="text-xs mt-2" style="color:var(--dim)">'+esc(String(wk.watts))+" W ("+esc(wk.source)+") ÷ "+esc(String(l.weight_kg))+" kg</p>":"")
++bodySpark(b.entries)}
+c.innerHTML='<div class="flex items-center justify-between gap-2"><span class="lbl">Composición corporal / Báscula</span><button type="button" data-body="off" class="text-xs underline shrink-0" style="color:var(--dim)">'+(on?"Desactivar":"Activar")+"</button></div>"+main
++'<div class="grid grid-cols-2 gap-2 mt-3"><input id="bW" class="field text-sm min-w-0" inputmode="decimal" autocomplete="off" placeholder="Peso (kg)" aria-label="Peso en kg"><input id="bF" class="field text-sm min-w-0" inputmode="decimal" autocomplete="off" placeholder="% grasa (opc.)" aria-label="Porcentaje de grasa"></div>'
++'<details class="mt-2"><summary class="text-xs font-semibold cursor-pointer" style="color:var(--dim)">Más datos (opcional)</summary><div class="grid grid-cols-2 gap-2 mt-2"><input id="bM" class="field text-sm min-w-0" inputmode="decimal" autocomplete="off" placeholder="Músculo (kg)" aria-label="Masa muscular en kg"><input id="bA" class="field text-sm min-w-0" inputmode="decimal" autocomplete="off" placeholder="% agua" aria-label="Porcentaje de agua"></div></details>'
++'<button type="button" data-body="save" class="btn btn-grad text-sm w-full mt-3">Guardar medición</button><p id="bMsg" class="text-xs mt-2 min-h-[1rem] break-words" style="color:#fca5a5"></p>'}
+async function loadBody(force){
+if(!session)return;
+if(!force&&bodyData&&Date.now()-bodyAt<60000){renderBody();return}
+try{bodyData=await api("/api/body-composition");bodyAt=Date.now();renderBody()}catch(e){}}
+async function setBodyEnabled(on){
+try{const j=await api("/api/profile/settings",{method:"POST",body:JSON.stringify({bascula:!!on})});prefs=j.preferences||prefs;saveCache();await loadBody(true);toast(on?"Báscula vinculada.":"Báscula desactivada.")}catch(e){toast("No se pudo cambiar: "+e.message);renderBody()}}
+async function saveBody(){
+const msg=$("bMsg"),w=bodyNum($("bW").value),f=bodyNum($("bF").value),m=bodyNum($("bM").value),a=bodyNum($("bA").value);
+const bad=t=>{if(msg)msg.textContent=t};
+if(w==null||w<30||w>250)return bad("Indica un peso entre 30 y 250 kg.");
+if(f!=null&&(f<3||f>65))return bad("El % de grasa debe estar entre 3 y 65.");
+if(m!=null&&(m<10||m>120))return bad("La masa muscular debe estar entre 10 y 120 kg.");
+if(a!=null&&(a<20||a>80))return bad("El % de agua debe estar entre 20 y 80.");
+const body={weight_kg:w};if(f!=null)body.body_fat_pct=f;if(m!=null)body.muscle_mass_kg=m;if(a!=null)body.water_pct=a;
+try{bodyData=await api("/api/body-composition",{method:"POST",body:JSON.stringify(body)});bodyAt=Date.now();renderBody();toast("Medición guardada.")}catch(e){bad(e.message)}}
 async function loadPerf(){try{perf=await api("/api/performance");renderPerf()}catch(e){}loadTrends()}
 const QK="pending_sync_queue";
 function qGet(){try{return JSON.parse(localStorage.getItem(QK)||"[]")}catch(e){return[]}}
@@ -1016,7 +1064,7 @@ try{sessionStorage.setItem("gc_tab",tab)}catch(e){}
 for(const t of TABS)$("tab-"+t).classList.toggle("hidden",t!==tab);
 document.querySelectorAll(".tb").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
 $("chatForm").classList.toggle("hidden",tab!=="chat");
-if(tab==="met"){renderWeek();renderFis();renderMetrics();refreshHistory()}
+if(tab==="met"){renderWeek();renderFis();renderMetrics();refreshHistory();loadBody()}
 if(tab==="plan")renderPlan();
 if(tab==="chat")renderChat();
 if(tab==="set"){renderPrefs();loadGc();try{$("userMail").textContent=session&&session.user?"Sesión iniciada como "+session.user.email:""}catch(e){}}
@@ -2085,7 +2133,7 @@ if(gcConn)j=await api("/api/metrics/sync?tz="+encodeURIComponent(TZ)+(force?"&fo
 else{await ensureBearer();j=await api("/api/sync-and-plan",{method:"POST",body:JSON.stringify({action:"sync_metrics",force:!!force,...tokenBody()})})}
 if(j.last_synced_at)lastSync=Math.max(0,j.last_synced_at*1000);
 if(j.new_activities&&j.recent){gs.recent=j.recent;gs.msg=j.new_activities+" entreno(s) nuevo(s) detectado(s) en tu reloj.";renderSyncCard()}
-setCached(!!j.cached);live=j.metrics;if(!j.last_synced_at)lastSync=Date.now();upsertDaily(live);mfmt(live);saveCache();applyLinked(j);loadActs();loadPerf();
+setCached(!!j.cached);live=j.metrics;if(!j.last_synced_at)lastSync=Date.now();upsertDaily(live);mfmt(live);saveCache();applyLinked(j);loadActs();loadPerf();loadBody(true);
 setStatus(j.warning?"Garmin no disponible ("+j.warning+"). Mostrando los últimos datos guardados.":j.fresh?"En vivo · Datos guardados, próxima actualización automática en unos minutos":"Sincronizado con Garmin · Última actualización: "+hhmm(new Date()),!!j.warning);
 const pk=live.fecha+"|"+actKey(live.activities&&live.activities[0]);
 await autoLink(live);
@@ -2161,7 +2209,7 @@ async function loadStatus(){
 try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint);if(j.paused_until)showPause(j.paused_until);loadGc()}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts(),loadPerf(),loadGc(),loadRpe(),loadActRpe(),loadKnow(),loadChats()]);flushQueue();autoActs();startAuto();autoSync(false)}
+if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts(),loadPerf(),loadBody(true),loadGc(),loadRpe(),loadActRpe(),loadKnow(),loadChats()]);flushQueue();autoActs();startAuto();autoSync(false)}
 else{onb.hist=false;onb.acts=false;if($("onbCard")){$("onbCard").dataset.on="";$("onbCard").classList.add("hidden")}stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];chats=[];chatId=null;prefs=null;plan=null;planAt=null;logs={};acts={};openKey=null;openAct=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();
@@ -2221,7 +2269,7 @@ let seen=null;try{seen=localStorage.getItem("tutorial_seen")}catch(e){}
 if(!seen)tutOpen(0)}
 $("helpFab").onclick=()=>tutOpen(0);
 $("btnHelp").onclick=()=>tutOpen(0);
-$("kAdd").onclick=addKnow;$("chNew").onclick=newChat;$("chCmp").onclick=compactChat;$("chDel").onclick=delChat;$("chSel").onchange=e=>switchChat(e.target.value);$("sLevel").onchange=saveSettings;$("sSleep").onchange=saveSettings;
+$("kAdd").onclick=addKnow;$("chNew").onclick=newChat;$("chCmp").onclick=compactChat;$("chDel").onclick=delChat;$("chSel").onchange=e=>switchChat(e.target.value);$("sBody").onchange=e=>setBodyEnabled(e.target.checked);$("bodyCard").addEventListener("click",e=>{const t=e.target.closest("[data-body]");if(!t)return;if(t.dataset.body==="save")saveBody();else setBodyEnabled(!(bodyData&&bodyData.enabled))});$("bodyLink").onclick=()=>setBodyEnabled(true);$("sLevel").onchange=saveSettings;$("sSleep").onchange=saveSettings;
 $("tutSkip").onclick=tutClose;
 $("tutX").onclick=tutClose;
 $("tutPrev").onclick=()=>{if(tutI>0){tutI--;tutRender()}};

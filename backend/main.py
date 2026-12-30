@@ -35,6 +35,41 @@ STRENGTH_CATEGORIES = [
 ]
 
 
+BODY_RANGES = {"weight_kg": (30, 250), "body_fat_pct": (3, 65), "muscle_mass_kg": (10, 120), "water_pct": (20, 80)}
+
+
+def body_number(v):
+    if v is None or isinstance(v, bool) or v == "":
+        return None
+    try:
+        x = float(str(v).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def body_from_garmin(data):
+    if not isinstance(data, dict):
+        return None
+    rows = [r for r in (data.get("dateWeightList") or []) if isinstance(r, dict) and body_number(r.get("weight")) is not None]
+    if rows:
+        row = max(rows, key=lambda r: body_number(r.get("timestampGMT") or r.get("date") or 0) or 0)
+    else:
+        row = data.get("totalAverage") if isinstance(data.get("totalAverage"), dict) else {}
+
+    def kg(v):
+        x = body_number(v)
+        return x / 1000 if x is not None and x > 1000 else x
+
+    raw = {"weight_kg": kg(row.get("weight")), "body_fat_pct": body_number(row.get("bodyFat")), "muscle_mass_kg": kg(row.get("muscleMass")), "water_pct": body_number(row.get("bodyWater"))}
+    out = {}
+    for k, v in raw.items():
+        lo, hi = BODY_RANGES[k]
+        if v is not None and lo <= v <= hi:
+            out[k] = round(v, 1)
+    return out if "weight_kg" in out else None
+
+
 FS_TIMEOUT = 20
 
 
@@ -421,7 +456,18 @@ def sync_live(client, today, gap=ACT_GAP):
     return live, [a for a in raw if isinstance(a, dict)][:2]
 
 
-def sync_full(client, today, live=None, gap=CALL_GAP):
+def sync_body(client, t, gap):
+    time.sleep(gap)
+    try:
+        return {"body": body_from_garmin(client.get_body_composition(t))}
+    except Exception as e:
+        f = explain(e)
+        if f.kind in ("rate_limited", "blocked"):
+            return {"body": None, "limited": f}
+        return {"body": None}
+
+
+def sync_full(client, today, live=None, gap=CALL_GAP, body=False):
     t, y = today.isoformat(), (today - datetime.timedelta(days=1)).isoformat()
     out = {}
     time.sleep(gap)
@@ -449,6 +495,8 @@ def sync_full(client, today, live=None, gap=CALL_GAP):
             if v is not None:
                 out["body_battery"] = int(v)
                 break
+    if body:
+        out.update(sync_body(client, t, gap))
     return out
 
 
@@ -1182,7 +1230,15 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                         live, raw = sync_live(client, today)
                         has_today = bool(cached) and cached.get("fecha") == t and cached.get("sleep_hours") is not None and cached.get("hrv") is not None
                         need_full = bool(force) or (not has_today and meta.get("full_day") != t)
-                        full = sync_full(client, today, live) if need_full else {}
+                        want_body = False
+                        if need_full:
+                            try:
+                                want_body = bool(deps.body_wanted(uid))
+                            except Exception:
+                                want_body = False
+                        full = sync_full(client, today, live, body=want_body) if need_full else {}
+                        body_data = full.pop("body", None)
+                        body_limited = full.pop("limited", None)
                         details = collect_details(uid, client, raw)
                         persist(uid, client)
                 except Exception as e:
@@ -1226,6 +1282,13 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                     saved = deps.store_metrics(uid, metrics)
                 except Exception:
                     saved = metrics
+                if body_data:
+                    try:
+                        deps.body_record_auto(uid, t, body_data)
+                    except Exception:
+                        pass
+                if body_limited:
+                    set_pause(body_limited, uid)
                 at = time.time()
                 liveinfo = {"body_battery": live.get("body_battery"), "resting_hr": live.get("resting_hr"), "steps": live.get("steps"), "stress": live.get("stress"), "date": t}
                 newmeta = {"at": at, "live": liveinfo, "full_day": t if need_full else meta.get("full_day")}

@@ -1247,7 +1247,7 @@ def resolve_api_key(profile, supplied=None, bearer=None, bearer_exp=None):
     return key
 
 
-def fetch_metrics_garth(dump):
+def fetch_metrics_garth(dump, body=False):
     from garminconnect import Garmin
 
     client = Garmin()
@@ -1287,24 +1287,26 @@ def fetch_metrics_garth(dump):
         "body_battery": level,
         "activities": acts,
     }
+    if body:
+        metrics["body"] = safe(lambda: body_garmin(client.get_body_composition(today)))
     if all(metrics[k] is None for k in ("sleep_hours", "resting_hr", "hrv", "body_battery")) and not acts:
         raise ApiError("Garmin no ha devuelto datos con el token serializado.")
     return metrics
 
 
-def fetch_metrics(api_key, garth=None):
+def fetch_metrics(api_key, garth=None, body=False):
     if api_key.startswith("garth:"):
-        return fetch_metrics_garth(api_key[6:])
+        return fetch_metrics_garth(api_key[6:], body)
     try:
-        return fetch_metrics_api(api_key)
+        return fetch_metrics_api(api_key, body)
     except ApiError as e:
         if garth and e.kind != "auth":
             print("[garmin] API personal no disponible, usando token garth: " + e.message, flush=True)
-            return fetch_metrics_garth(garth)
+            return fetch_metrics_garth(garth, body)
         raise
 
 
-def fetch_metrics_api(api_key):
+def fetch_metrics_api(api_key, body=False):
     garmin_token(api_key)
     today = today_local().isoformat()
     yesterday = (today_local() - datetime.timedelta(days=1)).isoformat()
@@ -1344,6 +1346,8 @@ def fetch_metrics_api(api_key):
         "body_battery": None,
         "activities": acts or [],
     }
+    if body:
+        metrics["body"] = safe(lambda: body_garmin(garmin_get(api_key, "/weight-service/weight/dayview/" + today)))
     if all(metrics[k] is None for k in ("sleep_hours", "resting_hr", "hrv", "body_battery")) and not metrics["activities"]:
         raise ApiError("Garmin no ha devuelto datos todavía. Sincroniza tu reloj con la app Garmin Connect e inténtalo de nuevo.", kind="nodata")
     return metrics
@@ -1396,14 +1400,217 @@ def store_metrics(uid, metrics):
     return row_to_metrics(merged)
 
 
-def get_metrics(uid, api_key, garth=None):
+BODY_COLLECTION = "body_composition"
+BODY_LABELS = {"weight_kg": "El peso", "body_fat_pct": "El % de grasa", "muscle_mass_kg": "La masa muscular", "water_pct": "El % de agua"}
+BODY_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+BODY_MAX_ENTRIES = 90
+_body_mem = {}
+
+
+def body_garmin(data):
+    from backend.main import body_from_garmin
+    return body_from_garmin(data)
+
+
+def body_number(v):
+    from backend.main import body_number as parse
+    return parse(v)
+
+
+def body_clean(data):
+    from backend.main import BODY_RANGES
+    out = {}
+    for k, (lo, hi) in BODY_RANGES.items():
+        x = body_number(data.get(k))
+        if x is None:
+            if k == "weight_kg":
+                raise ApiError("El peso en kg es obligatorio.", 400)
+            continue
+        if not lo <= x <= hi:
+            raise ApiError(BODY_LABELS[k] + " debe estar entre " + str(lo) + " y " + str(hi) + ".", 400)
+        out[k] = round(x, 1)
+    if out.get("muscle_mass_kg") is not None and out["muscle_mass_kg"] >= out["weight_kg"]:
+        raise ApiError("La masa muscular no puede superar el peso total.", 400)
+    return out
+
+
+def body_date(value):
+    today = today_local()
+    if value in (None, ""):
+        return today.isoformat()
+    text = str(value).strip()
     try:
-        metrics = finite(fetch_metrics(api_key, garth))
+        d = datetime.date.fromisoformat(text) if BODY_DATE_RE.match(text) else None
+    except ValueError:
+        d = None
+    if d is None or d > today or (today - d).days > 730:
+        raise ApiError("Fecha no válida.", 400)
+    return d.isoformat()
+
+
+def body_docs(uid):
+    store = pause_store()
+    if store is not None:
+        docs = list(store.where(BODY_COLLECTION, "uid", uid).values())
+    else:
+        docs = [v for v in _body_mem.values() if v.get("uid") == uid]
+    docs = [d for d in docs if isinstance(d, dict) and d.get("uid") == uid and d.get("date")]
+    return sorted(docs, key=lambda d: str(d["date"]), reverse=True)
+
+
+def body_put(uid, date, fields, source):
+    did = uid + "_" + date
+    doc = {"uid": uid, "date": date, "source": source, "updated_at": now_iso(), **fields}
+    store = pause_store()
+    if store is not None:
+        store.set(BODY_COLLECTION, did, doc)
+    else:
+        _body_mem[did] = doc
+        bound(_body_mem, 5000)
+    return doc
+
+
+def body_record_auto(uid, date, fields):
+    clean = body_clean(fields)
+    if any(d["date"] == date and d.get("source") == "manual" for d in body_docs(uid)):
+        return None
+    return body_put(uid, date, clean, "garmin")
+
+
+def body_enabled(prefs):
+    return isinstance(prefs, dict) and prefs.get("bascula") is True
+
+
+def body_wanted(uid):
+    prefs = (load_profile(uid) or {}).get("preferences") or {}
+    if not body_enabled(prefs):
+        return False
+    today = today_local().isoformat()
+    return not any(d["date"] == today for d in body_docs(uid))
+
+
+def body_public(doc):
+    return {k: doc.get(k) for k in ("date", "source", "weight_kg", "body_fat_pct", "muscle_mass_kg", "water_pct") if doc.get(k) is not None}
+
+
+def body_trend(docs):
+    if len(docs) < 2:
+        return None
+    latest = docs[0]
+    last = datetime.date.fromisoformat(latest["date"])
+    window = [d for d in docs[1:] if (last - datetime.date.fromisoformat(d["date"])).days <= 28 and d.get("weight_kg") is not None]
+    if not window or latest.get("weight_kg") is None:
+        return None
+    ref = window[-1]
+    delta = round(latest["weight_kg"] - ref["weight_kg"], 1)
+    return {"delta_kg": delta, "days": (last - datetime.date.fromisoformat(ref["date"])).days, "direction": "sube" if delta > 0.1 else "baja" if delta < -0.1 else "estable"}
+
+
+def body_wkg(uid, weight, prefs):
+    if not weight:
+        return None
+    ftp = body_number((prefs or {}).get("ftp_w"))
+    if ftp is not None and 50 <= ftp <= 600:
+        return {"watts": round(ftp), "wkg": round(ftp / weight, 2), "source": "FTP"}
+    store = pause_store()
+    docs = store.where("garmin_activities", "uid", uid).values() if store is not None else []
+    cutoff = (today_local() - datetime.timedelta(days=30)).isoformat()
+    best = None
+    for d in docs:
+        if not isinstance(d, dict) or str(d.get("date") or "") < cutoff:
+            continue
+        w = body_number((d.get("metrics") or {}).get("potencia_w"))
+        if w is not None and 30 <= w <= 700 and (best is None or w > best):
+            best = w
+    return {"watts": round(best), "wkg": round(best / weight, 2), "source": "potencia media reciente"} if best else None
+
+
+def body_overview(uid, prefs):
+    docs = body_docs(uid)[:BODY_MAX_ENTRIES]
+    latest = docs[0] if docs else None
+    return {
+        "enabled": body_enabled(prefs),
+        "entries": [body_public(d) for d in docs],
+        "latest": body_public(latest) if latest else None,
+        "trend": body_trend(docs),
+        "wkg": safe(lambda: body_wkg(uid, latest.get("weight_kg"), prefs)) if latest else None,
+    }
+
+
+def with_body(uid, prefs):
+    prefs = prefs if isinstance(prefs, dict) else {}
+    if not body_enabled(prefs):
+        return prefs
+    docs = safe(lambda: body_docs(uid)) or []
+    if not docs:
+        return prefs
+    out = dict(prefs)
+    out["_cuerpo"] = body_public(docs[0])
+    return out
+
+
+def body_line(prefs):
+    c = prefs.get("_cuerpo") if isinstance(prefs, dict) else None
+    if not isinstance(c, dict) or c.get("weight_kg") is None:
+        return ""
+    parts = ["peso " + str(c["weight_kg"]) + " kg"]
+    if c.get("body_fat_pct") is not None:
+        parts.append("grasa " + str(c["body_fat_pct"]) + " %")
+    if c.get("muscle_mass_kg") is not None:
+        parts.append("masa muscular " + str(c["muscle_mass_kg"]) + " kg")
+    if c.get("water_pct") is not None:
+        parts.append("agua " + str(c["water_pct"]) + " %")
+    return "Composición corporal medida (" + str(c.get("date")) + "): " + ", ".join(parts) + ". Úsala para ajustar los gramos de hidratos y proteína por kg y la hidratación en planes nutricionales y para razonar la potencia relativa (W/kg).\n"
+
+
+class BodyIn(BaseModel):
+    weight_kg: Any = None
+    body_fat_pct: Any = None
+    muscle_mass_kg: Any = None
+    water_pct: Any = None
+    date: Optional[str] = Field(None, max_length=10)
+
+
+@app.get("/api/body-composition")
+def body_composition_get(authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        rate_limit(uid, "body_get", 120)
+        prefs = (load_profile(uid) or {}).get("preferences") or {}
+        return body_overview(uid, prefs)
+    except ApiError:
+        raise
+    except Exception as e:
+        return fail(e)
+
+
+@app.post("/api/body-composition")
+def body_composition_post(body: BodyIn, authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        rate_limit(uid, "body_post", 60)
+        fields = body_clean(body.model_dump())
+        body_put(uid, body_date(body.date), fields, "manual")
+        prefs = (load_profile(uid) or {}).get("preferences") or {}
+        return body_overview(uid, prefs)
+    except ApiError:
+        raise
+    except Exception as e:
+        return fail(e)
+
+
+def get_metrics(uid, api_key, garth=None):
+    want_body = bool(safe(lambda: body_wanted(uid)))
+    try:
+        metrics = finite(fetch_metrics(api_key, garth, want_body) if want_body else fetch_metrics(api_key, garth))
     except Exception as e:
         rows = load_daily(uid, 1)
         if not rows:
             raise
         return row_to_metrics(rows[0]), (e.message if isinstance(e, ApiError) else str(e))
+    body_data = metrics.pop("body", None)
+    if body_data:
+        safe(lambda: body_record_auto(uid, metrics["fecha"], body_data))
     safe(lambda: store_activity_summaries(uid, metrics.get("activities")))
     try:
         return store_metrics(uid, metrics), None
@@ -1481,7 +1688,7 @@ def history_summary(history):
 
 
 def prefs_text(prefs):
-    head = "Perfil del atleta: " + athlete_level(prefs) + "; objetivo de sueño: " + str(sleep_target(prefs)) + " h. Ajusta tu margen de tolerancia a la carga a ese perfil (principiante: más conservador; avanzado: tolera más volumen).\n"
+    head = "Perfil del atleta: " + athlete_level(prefs) + "; objetivo de sueño: " + str(sleep_target(prefs)) + " h. Ajusta tu margen de tolerancia a la carga a ese perfil (principiante: más conservador; avanzado: tolera más volumen).\n" + body_line(prefs)
     if isinstance(prefs, dict) and prefs.get("notas"):
         return head + str(prefs["notas"])
     return head + "Sin preferencias guardadas."
@@ -2733,7 +2940,7 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
         workout = DEMO_WORKOUT
     else:
         try:
-            workout = with_twin(twin, generate_workout, gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, (profile or {}).get("preferences"), daily, safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: rpe_list(uid)) or []), knowledge=safe(lambda: knowledge_block(uid, None, science_context_for("routine", sport, goal, level, minutes, "plan semana"), "routine")) or "")
+            workout = with_twin(twin, generate_workout, gemini_key, build_prompt(metrics, sport, goal, level, minutes, history, with_body(uid, (profile or {}).get("preferences")), daily, safe(lambda: (load_plan(uid) or {}).get("plan")), safe(lambda: rpe_list(uid)) or []), knowledge=safe(lambda: knowledge_block(uid, None, science_context_for("routine", sport, goal, level, minutes, "plan semana"), "routine")) or "")
             if bad_analysis(workout):
                 raise GeminiUnavailable("respuesta no válida")
         except GeminiUnavailable:
@@ -3375,7 +3582,7 @@ def chat_run(uid: str, body: ChatIn, started: float, sink=None) -> tuple:
     summary = (safe(lambda: chat_context(uid, sid)) or "") if sid else ""
     long_plan = wants_long_plan(message, body.history)
     try:
-        prompt = chat_prompt(message[:4000], body.history, record, prefs, current_plan, safe(lambda: logs_text(uid)) or "", safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or [], summary, safe(lambda: chat_dynamics_text(uid)) or "", safe(lambda: act_rpe_text(uid)) or "") + (PLAN_COMPACT_RULE if long_plan else "")
+        prompt = chat_prompt(message[:4000], body.history, record, with_body(uid, prefs), current_plan, safe(lambda: logs_text(uid)) or "", safe(lambda: load_daily(uid, 28)) or [], safe(lambda: rpe_list(uid)) or [], summary, safe(lambda: chat_dynamics_text(uid)) or "", safe(lambda: act_rpe_text(uid)) or "") + (PLAN_COMPACT_RULE if long_plan else "")
         knowledge = safe(lambda: knowledge_block(uid, CHAT_KB_CHARS, science_context_for("chat", message[:600], next((str(t.get("content", ""))[:300] for t in reversed(body.history or []) if t.get("role") == "user"), "")), "chat")) or ""
         gemini_budget(max(10, CHAT_BUDGET_S - (time.time() - started)), CHAT_KEY_S, CHAT_PLAN_READ_S if long_plan else CHAT_READ_S)
         _gk.sink = sink
@@ -3689,6 +3896,7 @@ def get_rpe(authorization: Optional[str] = Header(None)):
 class ProfileSettingsIn(BaseModel):
     perfil_atleta: Optional[str] = Field(None, max_length=20)
     sueno_objetivo_h: Optional[float] = Field(None, ge=5, le=11)
+    bascula: Optional[bool] = None
 
 
 @app.post("/api/profile/settings")
@@ -3704,6 +3912,8 @@ def save_profile_settings(body: ProfileSettingsIn, authorization: Optional[str] 
             prefs["perfil_atleta"] = lv
         if body.sueno_objetivo_h is not None:
             prefs["sueno_objetivo_h"] = round(body.sueno_objetivo_h * 4) / 4
+        if body.bascula is not None:
+            prefs["bascula"] = body.bascula
         sb().table("user_profiles").upsert({"user_id": uid, "preferences": prefs, "updated_at": now_iso()}, on_conflict="user_id").execute()
         cache_delete(uid)
         return {"preferences": prefs}
@@ -4625,7 +4835,7 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
         act["dinamica_carrera"] = run_dynamics(act, fs_metrics)
         profile = load_profile(uid)
         gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
-        prefs = (profile or {}).get("preferences") or {}
+        prefs = with_body(uid, (profile or {}).get("preferences") or {})
         daily = safe(lambda: load_daily(uid, 28)) or []
         twin = twin_block_for(uid, profile)
         try:
@@ -5022,6 +5232,6 @@ ROUTER = create_router(SimpleNamespace(
     current_user=current_user, rate_limit=rate_limit, enc=enc, dec=dec, ApiError=ApiError,
     json=lambda body, status: JSONResponse(body, status_code=status),
     planned_day=planned_day, session_date=session_date, workout_items=workout_items, clear_personal_pause=clear_personal_pause,
-    log_routine=log_watch_routine, latest_metrics=latest_metrics, store_metrics=store_metrics, store_activity_summaries=store_activity_summaries, store_laps=store_laps,
+    log_routine=log_watch_routine, body_wanted=body_wanted, body_record_auto=body_record_auto, latest_metrics=latest_metrics, store_metrics=store_metrics, store_activity_summaries=store_activity_summaries, store_laps=store_laps,
 ))
 app.include_router(ROUTER)
