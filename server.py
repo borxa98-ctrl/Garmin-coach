@@ -310,7 +310,11 @@ def pause_until(ident):
     if fs:
         try:
             doc = fs.get("garmin_meta", pid)
-            until = max(until, float((doc or {}).get("until") or 0))
+            du = float((doc or {}).get("until") or 0)
+            if du and (du - time.time() > BACKOFF_MAX + 5 or du - float((doc or {}).get("set_at") or 0) > BACKOFF_MAX + 5):
+                fs.delete("garmin_meta", pid)
+                du = 0
+            until = max(until, du)
         except Exception as e:
             print("[garmin] no se pudo leer la pausa: " + str(e)[:120], flush=True)
     _pause_cache[pid] = (until, time.time())
@@ -358,9 +362,8 @@ def mirror_token(uid, raw, garth, token, exp):
 
 
 def pause_message(until):
-    when = datetime.datetime.fromtimestamp(until, ZoneInfo("Europe/Madrid"))
-    mins = max(1, int((until - time.time()) / 60))
-    return "Garmin ha limitado las peticiones. No se enviarán más hasta las " + when.strftime("%H:%M") + " (en " + str(mins // 60) + " h " + str(mins % 60) + " min)."
+    secs = max(1, int(until - time.time()))
+    return "Garmin pide una pausa breve. Se reintenta solo en " + str(secs) + " s."
 
 
 def pause_error(until):
@@ -375,8 +378,8 @@ def pause_check(ident):
         raise pause_error(until)
 
 
-BACKOFF_STEPS = (600, 900, 1200)
-BACKOFF_MAX = 1200
+BACKOFF_STEPS = (60, 90, 120)
+BACKOFF_MAX = 120
 BACKOFF_RESET_S = 3600
 _backoff = {}
 

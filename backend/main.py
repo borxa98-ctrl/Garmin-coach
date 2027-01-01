@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 MFA_TTL = 300
 MFA_MAX_TRIES = 3
 AUTH_MAX_FAILS = 5
-AUTH_LOCK_S = 900
+AUTH_LOCK_S = 120
 UNSUPPORTED = {"Senderismo", "Caminata", "Andar", "Caminar", "Hiking", "Walking"}
 KINDS = {"Running": "running", "Triatlón": "running", "Ciclismo": "cycling", "Natación": "swimming", "Fuerza": "strength"}
 SPORT_IDS = {
@@ -313,8 +313,8 @@ class SyncIn(BaseModel):
     tz: Optional[str] = Field(None, max_length=64)
 
 
-BACKOFF_STEPS = (600, 900, 1200)
-BACKOFF_MAX = 1200
+BACKOFF_STEPS = (60, 90, 120)
+BACKOFF_MAX = 120
 BACKOFF_RESET_S = 3600
 
 
@@ -710,7 +710,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         for i in ids:
             until = float((safe_get("garmin_meta", i) or {}).get("until") or 0)
             if until > now():
-                raise Failure("Demasiados intentos fallidos. Inténtalo de nuevo en " + str(max(1, math.ceil((until - now()) / 60))) + " min.", 429, "locked", int(until - now()))
+                raise Failure("Demasiados intentos fallidos. Inténtalo de nuevo en " + str(max(1, math.ceil(until - now()))) + " s.", 429, "locked", int(until - now()))
 
     def lock_fail(ids):
         for i in ids:
@@ -785,6 +785,19 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             return datetime.datetime.fromisoformat(d["until_iso"]).timestamp()
         return float(d.get("until") or 0)
 
+    def legacy_pause(d):
+        u = pause_until_ts(d)
+        return bool(u) and (u - now() > BACKOFF_MAX + 5 or u - float(d.get("set_at") or 0) > BACKOFF_MAX + 5)
+
+    def purge_legacy(uid, d):
+        if d and legacy_pause(d):
+            try:
+                store().delete("garmin_meta", pause_key(uid))
+            except Exception:
+                pass
+            return None
+        return d
+
     def drop_legacy_pause():
         try:
             if store().get("garmin_meta", "pause"):
@@ -805,16 +818,16 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
 
     def check_pause(uid):
         drop_legacy_pause()
-        d = store().get("garmin_meta", pause_key(uid))
+        d = purge_legacy(uid, store().get("garmin_meta", pause_key(uid)))
         until = pause_until_ts(d)
         if now() >= until:
             expire_pause(uid, d)
             return
-        mins = max(1, math.ceil((until - now()) / 60))
-        raise Failure("Garmin pidió esperar (429). Tus peticiones a Garmin se reanudan en " + str(mins // 60) + " h " + str(mins % 60) + " min; mientras, la app sigue funcionando.", 429, "rate_limited", int(until - now()))
+        secs = max(1, math.ceil(until - now()))
+        raise Failure("Garmin pide una pausa breve. Se reanuda en " + str(secs) + " s; mientras, la app sigue funcionando.", 429, "rate_limited", int(until - now()))
 
     def pause_info(uid):
-        d = store().get("garmin_meta", pause_key(uid))
+        d = purge_legacy(uid, store().get("garmin_meta", pause_key(uid)))
         until = pause_until_ts(d)
         if until > now():
             return until
@@ -1337,6 +1350,8 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         return parse_laps(splits) or []
 
     router.fetch_splits = fetch_splits
+    router.check_pause = check_pause
+    router.pause_info = pause_info
 
     def save_acts(uid, acts):
         new = []
