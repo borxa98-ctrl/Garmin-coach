@@ -134,6 +134,29 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 .xt b{display:block;font-size:12.5px}
 .xt span{display:block;font-size:11.5px;color:var(--dim);overflow-wrap:anywhere}
 .xd{margin:6px 2px 2px;font-size:11.5px;line-height:1.35;color:#cbd5e1;overflow-wrap:anywhere}
+.navg{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;max-width:28rem;margin:0 auto;padding:.5rem .25rem}
+.navg .tb svg{display:block;margin:0 auto .25rem}
+.navg .tb{font-size:11px;font-weight:600;border:0;background:none;min-width:0;padding-left:0;padding-right:0;white-space:nowrap;overflow:hidden;text-overflow:clip}
+.nx,.nx *{box-sizing:border-box}
+.nx{max-width:100%;overflow-x:hidden}
+.nx-f{display:block;margin-top:.7rem;min-width:0}
+.nx-f:first-child{margin-top:0}
+.nx-r{display:flex;gap:.5rem;min-width:0}
+.nx-r>*{min-width:0}
+.nx-r .field{flex:1 1 0}
+.nx-r .btn{flex:0 0 auto;width:auto;max-width:45%;padding:.6rem .8rem;font-size:.8rem;white-space:nowrap}
+.nx-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin-top:.7rem}
+.nx-s{background:#0d0e12;border:1px solid var(--bd);border-radius:.75rem;padding:.6rem .7rem;min-width:0}
+.nx-s b{display:block;font-size:1.25rem;line-height:1.2;overflow-wrap:anywhere}
+.nx-s span{display:block;font-size:.7rem;color:var(--dim);overflow-wrap:anywhere}
+.nx-c{background:var(--card);border:1px solid var(--bd);border-radius:1rem;padding:1rem;margin-bottom:.75rem;min-width:0}
+.nx-h{display:flex;align-items:center;justify-content:space-between;gap:.5rem;min-width:0}
+.nx-h h3{font-weight:700;font-size:1rem;min-width:0;overflow-wrap:anywhere}
+.nx-b{flex:0 0 auto;font-size:.75rem;font-weight:700;color:#38bdf8;background:rgba(56,189,248,.12);border-radius:.6rem;padding:.2rem .5rem;white-space:nowrap}
+.nx-c ul{margin:.5rem 0 0;padding-left:1.1rem;list-style:disc}
+.nx-c li{font-size:.875rem;line-height:1.4;overflow-wrap:anywhere;margin-top:.2rem}
+.nx-n{font-size:.75rem;color:var(--dim);line-height:1.4;overflow-wrap:anywhere}
+.nx-w{border:1px solid #f59e0b;background:rgba(245,158,11,.12);border-radius:1rem;padding:1rem;font-size:.875rem;line-height:1.45;overflow-wrap:anywhere}
 </style>
 </head>
 <body class="antialiased">
@@ -278,6 +301,21 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <div id="planActs" class="grid grid-cols-2 gap-2 mt-4 hidden"><button id="planAsk" class="btn btn-ghost !text-slate-200 text-sm">Pedir actualización al Coach IA</button><button id="planClear" class="btn btn-ghost !text-slate-300 text-sm">Limpiar tabla</button></div>
 <div class="h-20"></div>
 </section>
+<section id="tab-nut" class="hidden nx">
+<h2 class="text-[28px] font-semibold mb-1">Nutrición</h2>
+<p class="nx-n mb-3">Pauta orientativa basada en ACSM/ISSN para atletas sanos. No sustituye a un dietista-nutricionista deportivo ni a tu médico.</p>
+<div class="nx-c">
+<label class="nx-f"><span class="lbl">Peso (kg)</span><span class="nx-r mt-1" style="display:flex"><input id="nW" class="field" inputmode="decimal" autocomplete="off" placeholder="Ej. 70" aria-label="Peso en kg"><button type="button" id="nSaveW" class="btn btn-ghost !text-slate-200">Guardar</button></span></label>
+<label class="nx-f"><span class="lbl">Contexto del día</span><select id="nCtx" class="field mt-1"><option value="descanso">Descanso / Carga HC</option><option value="suave" selected>Rodaje suave</option><option value="series">Series / Umbral</option><option value="larga">Tirada larga</option><option value="carrera">Día de carrera</option></select></label>
+<label class="nx-f"><span class="lbl">Temperatura (°C)</span><span class="nx-r mt-1" style="display:flex"><input id="nT" class="field" inputmode="decimal" autocomplete="off" placeholder="Opcional" aria-label="Temperatura en grados"><button type="button" id="nWx" class="btn btn-ghost !text-slate-200">Clima local</button></span></label>
+<label class="nx-f"><span class="lbl">Preferencias o intolerancias</span><input id="nNotas" class="field mt-1" maxlength="200" autocomplete="off" placeholder="Opcional: sin lactosa, vegetariano…"></label>
+<p id="nMsg" class="nx-n mt-2 min-h-[1rem]" style="color:#fca5a5"></p>
+</div>
+<div id="nCalc" class="nx-c"></div>
+<button type="button" id="nGo" class="btn btn-grad w-full mb-3" style="width:100%">Generar menú del día con el Coach IA</button>
+<div id="nOut"></div>
+<p class="nx-n mt-2 mb-4">Pauta orientativa. Si tienes una patología, estás embarazada, tomas medicación o has tenido un trastorno de la conducta alimentaria, consulta con un dietista-nutricionista o con tu médico.</p>
+</section>
 <section id="tab-chat" class="hidden">
 <h2 class="text-[28px] font-light mb-3">Coach IA</h2>
 <div class="flex gap-2 mb-3 items-center">
@@ -376,10 +414,11 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 </main>
 
 <nav id="nav" class="hidden fixed bottom-0 inset-x-0 z-20 border-t border-[#262932] bg-black">
-<div class="max-w-md mx-auto grid grid-cols-5 gap-1 px-2 pt-2 pb-2">
+<div class="navg">
 <button data-tab="hoy" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Hoy</button>
 <button data-tab="met" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Métricas</button>
 <button data-tab="plan" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 10h18M8 2v4M16 2v4M9 15h6"/></svg>Plan</button>
+<button data-tab="nut" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7c-2-2-6-1.5-7 2-1 3.5 1 9 4 11 1 .6 2 .2 3-.3 1 .5 2 .9 3 .3 3-2 5-7.500 4-11-1-3.500-5-4-7-2z"/><path d="M12 7c0-2 1-3.500 3-4"/></svg>Nutrición</button>
 <button data-tab="chat" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z"/></svg>Coach IA</button>
 <button data-tab="set" class="tb py-2 text-[11px] font-semibold"><svg class="mx-auto mb-1" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Ajustes</button>
 </div>
@@ -781,7 +820,7 @@ window.setInterval=function(fn,ms){const id=++n,rec={fn,ms,h:null};reg.set(id,re
 window.clearInterval=function(id){const r=reg.get(id);if(r){if(r.h!=null)_ci(r.h);reg.delete(id)}};
 document.addEventListener("visibilitychange",()=>{document.body.classList.toggle("bg",document.hidden);reg.forEach(r=>{if(document.hidden){if(r.h!=null){_ci(r.h);r.h=null}}else if(r.h==null){r.h=_si(r.fn,r.ms);try{r.fn()}catch(e){}}})})})();
 const $=id=>document.getElementById(id);
-const TABS=["hoy","met","plan","chat","set"];
+const TABS=["hoy","met","plan","nut","chat","set"];
 let plan=null,planAt=null;
 let connected=false,gcConn=false;
 let daily=[],live=null,lastSync=0,syncing=false,timer=null;
@@ -1002,6 +1041,75 @@ if(m!=null&&(m<10||m>120))return bad("La masa muscular debe estar entre 10 y 120
 if(a!=null&&(a<20||a>80))return bad("El % de agua debe estar entre 20 y 80.");
 const body={weight_kg:w};if(f!=null)body.body_fat_pct=f;if(m!=null)body.muscle_mass_kg=m;if(a!=null)body.water_pct=a;
 try{bodyData=await api("/api/body-composition",{method:"POST",body:JSON.stringify(body)});bodyAt=Date.now();renderBody();toast("Medición guardada.")}catch(e){bad(e.message)}}
+const NUTC={descanso:{l:"Descanso / Carga HC",c:5,h:0,n:0,p:0},suave:{l:"Rodaje suave",c:6,h:400,n:300,p:0},series:{l:"Series / Umbral",c:7,h:500,n:400,p:0},larga:{l:"Tirada larga",c:9,h:600,n:500,p:1},carrera:{l:"Día de carrera",c:10,h:600,n:600,p:1}};
+const NUT_SAFE=/diabet|insulin|celiac|renal|rinon|insuficiencia|hipertens|hipotens|cardiac|corazon|embaraz|gestaci|lactancia|lactando|cancer|tumor|crohn|colitis|ulcera|hipotiroid|hipertiroid|\bgota\b|hepat|cirrosis|epilep|anorexi|bulimi|atracon|\btca\b|trastorno.{0,20}aliment|purg|vomit|medicaci|medicament|farmaco|anticoag|metformina|colesterol alto|trigliceridos|\bpatolog|enfermedad|\benferm[oa]\b|cirugia|fenilceton|alergia grave|anafil/i;
+const nr=x=>Math.floor(x+.5);
+function nutSafe(t){return NUT_SAFE.test(String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,""))}
+function nutCalc(w,ctx,t){
+const c=NUTC[ctx];if(!c||!Number.isFinite(w)||w<30||w>250)return null;
+if(t!=null&&(!Number.isFinite(t)||t<-30||t>50))return null;
+const carb=nr(c.c*w),prot=nr(1.6*w),fat=nr(w);let hyd=c.h,na=c.n;
+if(hyd){if(t!=null){if(t>20){hyd+=nr((t-20)*15/10)*10;na+=nr((t-20)*20/50)*50}else if(t<8)hyd-=50}hyd=Math.max(300,Math.min(hyd,1000));na=Math.max(200,Math.min(na,1000))}
+const ex=c.p?{Pre:nr(w),Intra:ctx==="carrera"?60:40,Post:nr(w)}:{};
+const rem=carb-(ex.Pre||0)-(ex.Post||0),sh=[.25,.1,.3,.1,.25],meals=sh.map(s=>nr(rem*s));meals[2]+=rem-meals.reduce((a,b)=>a+b,0);
+return{label:c.l,kcal:carb*4+prot*4+fat*9,carb,prot,fat,carbK:carb/w,protK:prot/w,fatK:fat/w,hyd,na,water:nr(w*35/50)*50,meals,ex}}
+let nutMenu=null,nutTouched=false,nutBusy=false;
+function nutNum(id){const v=$(id).value.trim();if(v==="")return null;const x=parseFloat(v.replace(",","."));return Number.isFinite(x)?x:NaN}
+function nutState(){const w=nutNum("nW"),t=nutNum("nT");return{w,t,ctx:$("nCtx").value,calc:nutCalc(w,$("nCtx").value,Number.isNaN(t)?undefined:t)}}
+function renderNutCalc(){
+const o=$("nCalc"),s=nutState(),c=s.calc;
+if(!c){o.innerHTML='<p class="nx-n">Indica tu peso (30-250 kg) para calcular tus requerimientos.</p>';return}
+const box=(v,l)=>'<div class="nx-s"><b>'+esc(v)+'</b><span>'+esc(l)+'</span></div>';
+o.innerHTML='<div class="nx-h"><span class="lbl">Requerimientos · '+esc(c.label)+'</span></div><div class="nx-g">'
++box(c.kcal+" kcal","Objetivo diario")+box(c.carb+" g","Hidratos · "+c.carbK.toFixed(1)+" g/kg")
++box(c.prot+" g","Proteína · "+c.protK.toFixed(1)+" g/kg")+box(c.fat+" g","Grasas · "+c.fatK.toFixed(1)+" g/kg")
++box(c.hyd?c.hyd+" ml/h":"—","Hidratación en sesión")+box(c.na?c.na+" mg/h":"—","Sodio en sesión")+'</div>'
++'<p class="nx-n mt-2">Agua total del día: ~'+esc(c.water)+' ml.'+(s.t!=null&&!Number.isNaN(s.t)&&c.hyd?" Ajustado a "+esc(s.t)+" °C.":"")+(c.ex.Pre?" Pre ~"+c.ex.Pre+" g · Intra "+c.ex.Intra+" g/h · Post ~"+c.ex.Post+" g de hidratos.":"")+'</p>'}
+async function openNut(){
+renderNutCalc();
+await loadBody();
+const l=bodyData&&bodyData.latest;
+if(l&&l.weight_kg&&!nutTouched&&!$("nW").value){$("nW").value=l.weight_kg;renderNutCalc()}}
+function nutText(r){
+const m=r.menu,lines=["Menú del día · "+r.calc.context_label+" · "+r.calc.weight_kg+" kg",""];
+m.tomas.forEach(t=>{lines.push(t.nombre+" — Hidratos ~"+t.hidratos_g+" g");t.menu.forEach(i=>lines.push("- "+i));lines.push("")});
+lines.push("Total hidratos: ~"+m.total_hidratos_g+" g (objetivo "+m.objetivo_hidratos_g+" g)");
+if(m.hidratacion)lines.push("Hidratación: "+m.hidratacion);
+lines.push(r.note);return lines.join("\n")}
+function renderNutMenu(r){
+const o=$("nOut");
+if(!r){o.innerHTML="";return}
+if(r.safety){o.innerHTML='<div class="nx-w">'+esc(r.message)+'</div><p class="nx-n mt-2">'+esc(r.note)+'</p>';return}
+const m=r.menu;
+o.innerHTML=m.tomas.map(t=>'<div class="nx-c"><div class="nx-h"><h3>'+esc(t.nombre)+'</h3><span class="nx-b">Hidratos ~'+esc(t.hidratos_g)+' g</span></div><ul>'+t.menu.map(i=>"<li>"+esc(i)+"</li>").join("")+'</ul></div>').join("")
++'<div class="nx-c"><p class="text-sm font-semibold">Total: ~'+esc(m.total_hidratos_g)+' g de hidratos <span class="nx-n">(objetivo '+esc(m.objetivo_hidratos_g)+' g)</span></p>'+(m.hidratacion?'<p class="nx-n mt-2">'+esc(m.hidratacion)+'</p>':"")+'</div>'
++'<button type="button" id="nCopy" class="btn btn-ghost !text-slate-200 w-full mb-3" style="width:100%">Copiar / Compartir</button><p class="nx-n mb-2">'+esc(r.note)+'</p>'}
+async function nutShare(){
+if(!nutMenu||!nutMenu.menu)return;const text=nutText(nutMenu);
+try{if(navigator.share){await navigator.share({text});return}}catch(e){if(e&&e.name==="AbortError")return}
+try{await navigator.clipboard.writeText(text);toast("Menú copiado.")}catch(e){const a=document.createElement("textarea");a.value=text;a.style.position="fixed";a.style.opacity="0";document.body.appendChild(a);a.select();try{document.execCommand("copy");toast("Menú copiado.")}catch(x){toast("No se pudo copiar.")}a.remove()}}
+async function nutGenerate(){
+if(nutBusy)return;const s=nutState(),msg=$("nMsg");msg.textContent="";
+if(!s.calc){msg.textContent=Number.isNaN(s.t)?"La temperatura no es válida.":"Indica un peso entre 30 y 250 kg.";return}
+const notas=$("nNotas").value.trim();
+if(nutSafe(notas)){nutMenu=null;renderNutMenu({safety:true,message:"Has mencionado una condición de salud, medicación, embarazo o un posible trastorno de la conducta alimentaria. Por seguridad no genero pautas en estos casos: consulta con un dietista-nutricionista o con tu médico, que podrán adaptar la alimentación a tu situación.",note:"Pauta orientativa basada en ACSM/ISSN para atletas sanos. No sustituye a un dietista-nutricionista deportivo ni a tu médico."});return}
+nutBusy=true;const b=$("nGo");b.disabled=true;b.textContent="Generando menú…";
+try{const body={weight_kg:s.w,context:s.ctx,notas:notas||undefined};if(s.t!=null)body.temp_c=s.t;
+const j=await api("/api/nutrition/menu",{method:"POST",body:JSON.stringify(body)});
+if(j.error){msg.textContent=j.error}else{nutMenu=j;renderNutMenu(j)}}
+catch(e){msg.textContent=e.message}
+finally{nutBusy=false;b.disabled=false;b.textContent="Generar menú del día con el Coach IA"}}
+async function nutWeather(){
+const msg=$("nMsg");msg.textContent="";
+if(!navigator.geolocation){msg.textContent="Este dispositivo no admite ubicación. Escribe la temperatura a mano.";return}
+navigator.geolocation.getCurrentPosition(async p=>{
+try{const j=await api("/api/nutrition/weather?lat="+p.coords.latitude.toFixed(2)+"&lon="+p.coords.longitude.toFixed(2));
+if(j&&j.available){$("nT").value=j.temp_c;renderNutCalc()}else msg.textContent="No se pudo obtener el clima. Escribe la temperatura a mano."}catch(e){msg.textContent="No se pudo obtener el clima."}},
+()=>{msg.textContent="Permiso de ubicación denegado. Escribe la temperatura a mano."},{timeout:8000,maximumAge:600000})}
+async function nutSaveWeight(){
+const w=nutNum("nW"),msg=$("nMsg");
+if(w==null||Number.isNaN(w)||w<30||w>250){msg.textContent="Indica un peso entre 30 y 250 kg.";return}
+try{bodyData=await api("/api/body-composition",{method:"POST",body:JSON.stringify({weight_kg:w})});bodyAt=Date.now();renderBody();msg.textContent="";toast("Peso guardado.")}catch(e){msg.textContent=e.message}}
 async function loadPerf(){try{perf=await api("/api/performance");renderPerf()}catch(e){}loadTrends()}
 const QK="pending_sync_queue";
 function qGet(){try{return JSON.parse(localStorage.getItem(QK)||"[]")}catch(e){return[]}}
@@ -1028,14 +1136,14 @@ b.disabled=false});
 const DEFAULT_KEY="et7-cdKjeCwTE5zX_vPGNnWK7FZfwZpY";
 const appKey=()=>{try{return localStorage.getItem("api_key")||localStorage.getItem("gc_appkey")||DEFAULT_KEY}catch(e){return DEFAULT_KEY}};
 let wakeN=0;
-const AI_API=/^\/api\/(chat|activity\/analysis|sync-and-plan|knowledge\/upload|knowledge\/[^/]+\/resynthesize)/;
+const AI_API=/^\/api\/(chat|nutrition\/menu|activity\/analysis|sync-and-plan|knowledge\/upload|knowledge\/[^/]+\/resynthesize)/;
 function showAiBusy(on){const b=$("aiBusyBar");if(b)b.classList.toggle("hidden",!on)}
 function isAiBusy(path,status,j){return(status===429||status===503)&&AI_API.test(path)&&!j.retry_at&&!j.blocked_until&&j.kind!=="auth"&&j.kind!=="needs_login"&&!j.key_invalid}
 function gotoGeminiKey(){showAiBusy(false);const t=document.querySelector('[data-tab="set"]');if(t)t.click();setTimeout(()=>{try{$("sGemini").focus();$("sGemini").scrollIntoView({block:"center"})}catch(e){}},300)}
 function showReauth(on,msg){const b=$("reauthBar");if(!b)return;b.classList.toggle("hidden",!on);if(on&&msg)$("reauthMsg").textContent=msg}
 
 const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"Europe/Madrid"}catch(e){return"Europe/Madrid"}})();
-const LONG_API=/^\/api\/(activity\/(analysis|refresh)|metrics\/sync|activities\/sync|workouts\/sync|sync-and-plan|chat|knowledge\/upload|auth\/(login|mfa|import-token))/;
+const LONG_API=/^\/api\/(nutrition\/menu|activity\/(analysis|refresh)|metrics\/sync|activities\/sync|workouts\/sync|sync-and-plan|chat|knowledge\/upload|auth\/(login|mfa|import-token))/;
 async function api(path,opts={}){
 let shown=false;const wt=setTimeout(()=>{shown=true;wakeN++;$("wakeBar").classList.remove("hidden")},3000);
 const ac=new AbortController(),to=setTimeout(()=>ac.abort(),opts.timeoutMs||(path==="/api/chat"?110000:LONG_API.test(path)?170000:80000));
@@ -1066,6 +1174,7 @@ document.querySelectorAll(".tb").forEach(b=>b.classList.toggle("on",b.dataset.ta
 $("chatForm").classList.toggle("hidden",tab!=="chat");
 if(tab==="met"){renderWeek();renderFis();renderMetrics();refreshHistory();loadBody()}
 if(tab==="plan")renderPlan();
+if(tab==="nut")openNut();
 if(tab==="chat")renderChat();
 if(tab==="set"){renderPrefs();loadGc();try{$("userMail").textContent=session&&session.user?"Sesión iniciada como "+session.user.email:""}catch(e){}}
 PlanUI.sync();
@@ -2269,7 +2378,7 @@ let seen=null;try{seen=localStorage.getItem("tutorial_seen")}catch(e){}
 if(!seen)tutOpen(0)}
 $("helpFab").onclick=()=>tutOpen(0);
 $("btnHelp").onclick=()=>tutOpen(0);
-$("kAdd").onclick=addKnow;$("chNew").onclick=newChat;$("chCmp").onclick=compactChat;$("chDel").onclick=delChat;$("chSel").onchange=e=>switchChat(e.target.value);$("sBody").onchange=e=>setBodyEnabled(e.target.checked);$("bodyCard").addEventListener("click",e=>{const t=e.target.closest("[data-body]");if(!t)return;if(t.dataset.body==="save")saveBody();else setBodyEnabled(!(bodyData&&bodyData.enabled))});$("bodyLink").onclick=()=>setBodyEnabled(true);$("sLevel").onchange=saveSettings;$("sSleep").onchange=saveSettings;
+$("kAdd").onclick=addKnow;$("chNew").onclick=newChat;$("chCmp").onclick=compactChat;$("chDel").onclick=delChat;$("chSel").onchange=e=>switchChat(e.target.value);$("nW").oninput=()=>{nutTouched=true;renderNutCalc()};$("nT").oninput=renderNutCalc;$("nCtx").onchange=renderNutCalc;$("nGo").onclick=nutGenerate;$("nWx").onclick=nutWeather;$("nSaveW").onclick=nutSaveWeight;$("nOut").addEventListener("click",e=>{if(e.target.closest("#nCopy"))nutShare()});$("sBody").onchange=e=>setBodyEnabled(e.target.checked);$("bodyCard").addEventListener("click",e=>{const t=e.target.closest("[data-body]");if(!t)return;if(t.dataset.body==="save")saveBody();else setBodyEnabled(!(bodyData&&bodyData.enabled))});$("bodyLink").onclick=()=>setBodyEnabled(true);$("sLevel").onchange=saveSettings;$("sSleep").onchange=saveSettings;
 $("tutSkip").onclick=tutClose;
 $("tutX").onclick=tutClose;
 $("tutPrev").onclick=()=>{if(tutI>0){tutI--;tutRender()}};

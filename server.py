@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Literal, Optional
 import requests
 from requests.adapters import HTTPAdapter
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import FastAPI, Header, Path as PathParam, Request
+from fastapi import FastAPI, Header, Path as PathParam, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
@@ -4859,6 +4859,79 @@ def activity_analysis(body: AnalysisIn, authorization: Optional[str] = Header(No
         if slot is not None:
             with _ana_lock:
                 _ana_inflight.discard(slot)
+
+
+class NutritionIn(BaseModel):
+    weight_kg: Any = None
+    context: str = Field("suave", max_length=20)
+    temp_c: Any = None
+    notas: Optional[str] = Field(None, max_length=200)
+
+
+def nutrition_inputs(uid, body):
+    from backend.main import nut_calc
+    weight = body.weight_kg
+    if body_number(weight) is None:
+        docs = safe(lambda: body_docs(uid)) or []
+        weight = docs[0].get("weight_kg") if docs else None
+    try:
+        return nut_calc(weight, body.context, body.temp_c)
+    except ValueError as e:
+        msgs = {"weight": "Indica un peso válido entre 30 y 250 kg.", "context": "Contexto del día no válido.", "temp": "Temperatura no válida."}
+        raise ApiError(msgs.get(str(e), "Datos no válidos."), 400)
+
+
+@app.get("/api/nutrition/weather")
+def nutrition_weather(lat: float = Query(..., ge=-90, le=90), lon: float = Query(..., ge=-180, le=180), authorization: Optional[str] = Header(None)):
+    try:
+        uid = current_user(authorization)
+        rate_limit(uid, "nut_weather", 60)
+        try:
+            r = requests.get("https://api.open-meteo.com/v1/forecast", params={"latitude": round(lat, 2), "longitude": round(lon, 2), "current": "temperature_2m,relative_humidity_2m,apparent_temperature"}, timeout=6)
+            cur = r.json().get("current") or {}
+            temp = body_number(cur.get("apparent_temperature"))
+            if temp is None:
+                temp = body_number(cur.get("temperature_2m"))
+            if not r.ok or temp is None or not -30 <= temp <= 50:
+                return {"available": False}
+            return {"available": True, "temp_c": round(temp, 1), "humidity": body_number(cur.get("relative_humidity_2m"))}
+        except Exception:
+            return {"available": False}
+    except ApiError:
+        raise
+    except Exception as e:
+        return fail(e)
+
+
+@app.post("/api/nutrition/menu")
+def nutrition_menu(body: NutritionIn, authorization: Optional[str] = Header(None)):
+    from backend.main import NUT_NOTE, NUT_SAFETY_TEXT, NUT_SYSTEM, nut_parse_menu, nut_prompt, nut_safety_flag
+    try:
+        uid = current_user(authorization)
+        rate_limit(uid, "nut_menu", 20)
+        calc = nutrition_inputs(uid, body)
+        if nut_safety_flag(body.notas):
+            return {"calc": calc, "safety": True, "message": NUT_SAFETY_TEXT, "note": NUT_NOTE}
+        profile = load_profile(uid)
+        gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
+        try:
+            text = call_gemini_resilient(nut_prompt(calc, body.notas), gemini_key, True, "", NUT_SYSTEM, 3000, 0.4)
+        except GeminiUnavailable as e:
+            print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
+            bad = drop_bad_user_key(uid)
+            if getattr(e, "quota", False):
+                return JSONResponse({"error": QUOTA_TEXT, "retry_after": 60, "key_reset": bad}, status_code=503, headers={"Retry-After": "60"})
+            return JSONResponse({"error": AI_DOWN_TEXT, "key_invalid": bad or is_key_error(e), "key_reset": bad}, status_code=503)
+        menu = nut_parse_menu(text, calc)
+        if menu is None:
+            return JSONResponse({"error": "El menú no se generó correctamente. Inténtalo de nuevo."}, status_code=503)
+        if menu.get("derivar"):
+            return {"calc": calc, "safety": True, "message": NUT_SAFETY_TEXT, "note": NUT_NOTE}
+        return {"calc": calc, "safety": False, "menu": menu, "note": NUT_NOTE, "key_reset": drop_bad_user_key(uid)}
+    except ApiError:
+        raise
+    except Exception as e:
+        return fail(e, "NUTRITION_ERROR")
 
 
 @app.delete("/api/session/{week}/{day}")
