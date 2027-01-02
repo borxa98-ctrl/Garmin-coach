@@ -160,6 +160,35 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 #topStack{position:sticky;top:0;z-index:65;display:flex;flex-direction:column;width:100%}
 #topStack>*{width:100%;box-sizing:border-box;padding-right:3.5rem;overflow-wrap:anywhere}
 #topStack>.hidden{display:none}
+
+#app{padding-left:1.1rem;padding-right:1.1rem}
+#app .card,#app .glass{background:#101216;border:1px solid rgba(255,255,255,.05);border-radius:1.25rem;padding:1.25rem;margin-bottom:1.1rem}
+#app h2{font-weight:600;letter-spacing:-.02em}
+.lbl{letter-spacing:.06em;font-weight:600}
+.hcta{display:grid;gap:.65rem;margin:1.4rem 0 1.6rem}
+.hcta .btn{width:100%;padding:.95rem 1.1rem}
+.acs{margin-top:1.4rem}
+.acc{background:#101216;border:1px solid rgba(255,255,255,.05);border-radius:1.25rem;margin-bottom:.8rem}
+.acc-h{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t c" "s c";column-gap:.75rem;row-gap:.2rem;align-items:center;width:100%;min-height:58px;padding:.95rem 1.25rem;background:none;border:0;color:#fff;text-align:left;cursor:pointer;border-radius:1.25rem}
+.acc-t{grid-area:t;min-width:0;font-size:.95rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acc-s{grid-area:s;min-width:0;text-align:left;font-size:.78rem;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.acc-s:empty{display:none}
+.acc-c{grid-area:c;color:var(--dim);transition:transform .25s}
+.acc.open .acc-c{transform:rotate(180deg)}
+.acc-b{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .3s ease,visibility 0s linear .3s}
+.acc.open>.acc-b{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .3s ease,visibility 0s}
+.acc-b>div{min-height:0;overflow:hidden;padding:0 1.25rem;min-width:0}
+.acc.open>.acc-b>div{padding-bottom:1.25rem}
+.acc-n{font-size:.75rem;color:var(--dim);margin-bottom:1rem;min-height:0}
+.acc-n:empty{display:none}
+#app .acc .card{background:#0b0c0f;border-color:rgba(255,255,255,.04);padding:.9rem .5rem;margin-bottom:0}
+#app .acc .hg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem;margin-bottom:0}
+#app .mlist .mcard{background:none;border:0;border-top:1px solid rgba(255,255,255,.06);border-radius:0;padding:1rem 0;margin:0}
+#app .mlist .mcard:first-child{border-top:0;padding-top:.25rem}
+.flat,.flat2{background:none;border:0;padding:0;margin:0}
+.wv{white-space:nowrap;font-size:1.5rem;font-weight:500;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.wd{font-size:.7rem;color:var(--dim);margin-top:.2rem;min-height:1em}
+@media(prefers-reduced-motion:reduce){.acc-b,.acc-c{transition:none}}
 </style>
 </head>
 <body class="antialiased">
@@ -191,27 +220,11 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <div><p class="lbl" id="today"></p><h2 class="text-[28px] font-semibold mt-1">Mi Día</h2></div>
 <div class="relative" style="width:54px;height:54px;margin-right:46px" title="Sincronización con Garmin"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="9"/><circle id="rSync" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="9" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><svg id="syncIco" class="absolute inset-0 m-auto" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16M3 12a9 9 0 0 1 15.5-6.3L21 8M21 3v5h-5M3 21v-5h5"/></svg></div>
 </div>
-<p id="syncStatus" class="text-xs mt-2 mb-4 min-h-[1rem]" style="color:var(--dim)"></p>
+<p id="syncStatus" class="text-xs mt-2 mb-5 min-h-[1rem]" style="color:var(--dim)"></p>
 <div id="onbCard" class="card p-4 mb-3 hidden"></div>
-<div class="grid grid-cols-2 gap-3 mb-3">
-<div class="card p-3"><div class="flex items-center gap-1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span class="lbl">Sueño</span></div><div class="relative mx-auto mt-2" style="width:92px;height:92px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="hrSl" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="hvSl" class="big absolute inset-0 flex items-center justify-center text-[28px]">--</span></div><p id="hsSl" class="sec text-center mt-2">--</p></div><div class="card p-3"><div class="flex items-center gap-1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M10 9l-2 3h4l-2 3"/></svg><span class="lbl !text-[10px] !tracking-normal whitespace-nowrap">Body Battery<button type="button" class="ib" data-info="bb" aria-label="Información: Body Battery" aria-expanded="false">i</button></span></div><div class="relative mx-auto mt-2" style="width:92px;height:92px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="hrBB" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#10b981" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="hvBB" class="big absolute inset-0 flex items-center justify-center text-[28px]">--</span></div><p id="hsBB" class="sec text-center mt-2">de 100</p></div><div class="card p-3"><div class="flex items-center gap-1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="lbl">VFC<button type="button" class="ib" data-info="hrv" aria-label="Información: VFC / HRV" aria-expanded="false">i</button></span></div><div class="relative mx-auto mt-2" style="width:92px;height:92px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="hrHRV" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="hvHRV" class="big absolute inset-0 flex items-center justify-center text-[28px]">--</span></div><p id="hsHRV" class="sec text-center mt-2">ms</p></div><div class="card p-3"><div class="flex items-center gap-1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><span class="lbl !text-[10px] !tracking-normal whitespace-nowrap">Pulso</span></div><div class="relative mx-auto mt-2" style="width:92px;height:92px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="hrRHR" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#ef4444" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="hvRHR" class="big absolute inset-0 flex items-center justify-center text-[28px]">--</span></div><p id="hsRHR" class="sec text-center mt-2">ppm</p></div></div>
-<div id="perfCard" class="card p-4 mb-3 hidden"></div>
-<div id="goalCard" class="card p-4 mb-3"></div>
-<div id="syncCard" class="card p-4 mb-3"></div>
-<div class="glass p-4">
-<div class="grid grid-cols-2 gap-3">
-<label class="lbl">Deporte
-<select id="sport" class="field mt-1 text-sm font-medium"><option>Running</option><option>Ciclismo</option><option>Natación</option><option>Fuerza</option><option>Triatlón</option><option>Senderismo</option></select></label>
-<label class="lbl">Objetivo
-<select id="goal" class="field mt-1 text-sm font-medium"><option>Mejorar resistencia</option><option>Ganar velocidad</option><option>Perder grasa</option><option>Ganar fuerza</option><option>Preparar competición</option><option>Recuperación activa</option></select></label>
-<label class="lbl">Nivel
-<select id="level" class="field mt-1 text-sm font-medium"><option>Principiante</option><option selected>Intermedio</option><option>Avanzado</option></select></label>
-<label class="lbl">Minutos
-<select id="minutes" class="field mt-1 text-sm font-medium"><option>30</option><option>45</option><option selected>60</option><option>75</option><option>90</option><option>120</option></select></label>
-</div>
-<button id="btnReal" class="btn btn-grad mt-4">Sincronizar y Crear Rutina</button>
-<button id="btnDemo" class="btn btn-ghost mt-2">Modo Demo</button>
-</div>
+<div id="perfCard" class="card hidden"></div>
+<div id="goalCard" class="card"></div>
+<div class="hcta"><button id="btnReal" class="btn btn-grad">Sincronizar y Crear Rutina</button><button id="btnDemo" class="btn btn-ghost">Modo Demo</button></div>
 <p id="err" class="hidden mt-3 rounded-2xl border border-red-400/30 bg-red-500/10 text-red-200 text-sm p-3"></p>
 <div id="loader" class="hidden mt-4 glass p-5 flex items-center gap-3 text-slate-200">
 <svg class="spin w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="url(#ng)" stroke-width="3"><path d="M12 3a9 9 0 1 0 9 9" stroke-linecap="round"/></svg>
@@ -230,15 +243,28 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <p id="fbMsg" class="text-xs mt-2 min-h-[1rem]" style="color:var(--ok)"></p>
 <button id="btnIcs" class="btn btn-ghost mt-3">Descargar .ICS</button>
 </article>
+<div class="acs"><div class="acc" id="accRec"><button type="button" class="acc-h" aria-expanded="false"><span class="acc-t">Recuperación</span><span id="recSum" class="acc-s"></span><svg class="acc-c" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="acc-b"><div><div id="perfAcwr" class="hidden"></div><div class="hg grid grid-cols-2 gap-3 mb-3">
+<div class="card p-3"><div class="flex items-center gap-1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span class="lbl">Sueño</span></div><div class="relative mx-auto mt-2" style="width:92px;height:92px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="hrSl" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="hvSl" class="big absolute inset-0 flex items-center justify-center text-[28px]">--</span></div><p id="hsSl" class="sec text-center mt-2">--</p></div><div class="card p-3"><div class="flex items-center gap-1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M10 9l-2 3h4l-2 3"/></svg><span class="lbl !text-[10px] !tracking-normal whitespace-nowrap">Body Battery<button type="button" class="ib" data-info="bb" aria-label="Información: Body Battery" aria-expanded="false">i</button></span></div><div class="relative mx-auto mt-2" style="width:92px;height:92px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="hrBB" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#10b981" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="hvBB" class="big absolute inset-0 flex items-center justify-center text-[28px]">--</span></div><p id="hsBB" class="sec text-center mt-2">de 100</p></div><div class="card p-3"><div class="flex items-center gap-1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="lbl">VFC<button type="button" class="ib" data-info="hrv" aria-label="Información: VFC / HRV" aria-expanded="false">i</button></span></div><div class="relative mx-auto mt-2" style="width:92px;height:92px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="hrHRV" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="hvHRV" class="big absolute inset-0 flex items-center justify-center text-[28px]">--</span></div><p id="hsHRV" class="sec text-center mt-2">ms</p></div><div class="card p-3"><div class="flex items-center gap-1.5"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><span class="lbl !text-[10px] !tracking-normal whitespace-nowrap">Pulso</span></div><div class="relative mx-auto mt-2" style="width:92px;height:92px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="hrRHR" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#ef4444" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="hvRHR" class="big absolute inset-0 flex items-center justify-center text-[28px]">--</span></div><p id="hsRHR" class="sec text-center mt-2">ppm</p></div></div></div></div></div>
+<div class="acc" id="accSync"><button type="button" class="acc-h" aria-expanded="false"><span class="acc-t">Sincronización Garmin</span><span id="syncSum" class="acc-s"></span><svg class="acc-c" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="acc-b"><div><div id="syncCard" class="flat"></div></div></div></div>
+<div class="acc" id="accCfg"><button type="button" class="acc-h" aria-expanded="false"><span class="acc-t">Ajustar rutina</span><span id="cfgSum" class="acc-s"></span><svg class="acc-c" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="acc-b"><div><div class="grid grid-cols-2 gap-3">
+<label class="lbl">Deporte
+<select id="sport" class="field mt-1 text-sm font-medium"><option>Running</option><option>Ciclismo</option><option>Natación</option><option>Fuerza</option><option>Triatlón</option><option>Senderismo</option></select></label>
+<label class="lbl">Objetivo
+<select id="goal" class="field mt-1 text-sm font-medium"><option>Mejorar resistencia</option><option>Ganar velocidad</option><option>Perder grasa</option><option>Ganar fuerza</option><option>Preparar competición</option><option>Recuperación activa</option></select></label>
+<label class="lbl">Nivel
+<select id="level" class="field mt-1 text-sm font-medium"><option>Principiante</option><option selected>Intermedio</option><option>Avanzado</option></select></label>
+<label class="lbl">Minutos
+<select id="minutes" class="field mt-1 text-sm font-medium"><option>30</option><option>45</option><option selected>60</option><option>75</option><option>90</option><option>120</option></select></label>
+</div></div></div></div>
+</div>
 </section>
 
 <section id="tab-met" class="hidden">
-<h2 class="text-[28px] font-semibold mb-4">Métricas</h2>
-<div id="wkCard" class="card p-4 mb-3"></div>
-<div id="fisCard" class="card p-4 mb-3">
-<div class="flex items-center justify-between gap-2"><span class="lbl">Fisiología y Rendimiento</span><span id="fisSrc" class="text-[11px] text-right min-w-0 break-words" style="color:var(--dim)"></span></div>
-<div id="fisOut" class="mt-3"></div>
-<details class="mt-3"><summary class="text-xs font-semibold cursor-pointer" style="color:var(--dim)">Marca manual</summary>
+<h2 class="text-[28px] font-semibold mb-5">Métricas</h2>
+<div id="wkCard" class="card"></div>
+<div class="card"><p class="lbl mb-3">Carga semanal<button type="button" class="ib" data-info="acwr" aria-label="Información: ACWR" aria-expanded="false">i</button></p><div class="relative h-48 w-full min-w-0 overflow-hidden"><canvas id="perfChart" style="max-width:100%"></canvas></div></div>
+<div class="acs">
+<div class="acc" id="accFis"><button type="button" class="acc-h" aria-expanded="false"><span class="acc-t">Fisiología y Rendimiento</span><span id="fisSum" class="acc-s"></span><svg class="acc-c" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="acc-b"><div><p id="fisSrc" class="acc-n"></p><div id="fisOut"></div><details class="mt-4"><summary class="text-xs font-semibold cursor-pointer" style="color:var(--dim)">Marca manual</summary>
 <div class="grid grid-cols-2 gap-2 mt-2">
 <select id="fisDist" class="field text-sm min-w-0"><option value="1500">1500 m</option><option value="3000">3000 m</option><option value="5000" selected>5K</option><option value="10000">10K</option><option value="21097.5">21,1K</option><option value="42195">42,2K</option><option value="0">Otra (m)</option></select>
 <input id="fisTime" class="field text-sm min-w-0" inputmode="text" autocomplete="off" placeholder="mm:ss o h:mm:ss">
@@ -247,39 +273,32 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <div class="grid grid-cols-2 gap-2 mt-2"><button type="button" id="fisGo" class="btn btn-grad text-sm !px-2">Calcular</button><button type="button" id="fisClr" class="btn btn-ghost text-sm !px-2">Usar historial</button></div>
 <p id="fisMsg" class="text-xs mt-2 min-h-[1rem] break-words" style="color:#fca5a5"></p>
 </details>
-<button type="button" id="fisAsk" class="btn btn-ghost text-sm mt-3 hidden">Prescribir sesión con zonas</button>
-</div>
-<div id="bodyCard" class="card p-4 mb-3 hidden"></div>
-<div class="space-y-3">
+</div></div></div>
+<div class="acc" id="accZon"><button type="button" class="acc-h" aria-expanded="false"><span class="acc-t">Zonas y Parciales</span><span id="zonSum" class="acc-s"></span><svg class="acc-c" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="acc-b"><div><div id="zonOut"></div><button type="button" id="fisAsk" class="btn btn-ghost text-sm mt-4 hidden">Prescribir sesión con zonas</button></div></div></div>
+<div class="acc" id="accEf"><button type="button" class="acc-h" aria-expanded="false"><span class="acc-t">Eficiencia Aeróbica EF</span><span id="efSum" class="acc-s"></span><svg class="acc-c" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="acc-b"><div><div id="efOut"></div></div></div></div>
+<div class="acc hidden" id="bodyAcc"><button type="button" class="acc-h" aria-expanded="false"><span class="acc-t">Composición Corporal</span><span id="bodySum" class="acc-s"></span><svg class="acc-c" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="acc-b"><div><div id="bodyCard" class="flat"></div></div></div></div>
+<div class="acc" id="accRecM"><button type="button" class="acc-h" aria-expanded="false"><span class="acc-t">Recuperación</span><span id="mrecSum" class="acc-s"></span><svg class="acc-c" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="acc-b"><div><div class="mlist">
 <div class="card mcard" data-m="sleep"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span class="lbl">Sueño</span></div><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="rSl" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mSleepS" class="big absolute inset-0 flex items-center justify-center text-[36px]">--</span></div><div class="min-w-0 space-y-1"><div id="mSleep" class="text-xl font-semibold">--</div><div class="sec">Duración<br>Puntuación sobre 100</div></div></div><div class="mchart hidden mt-3"><div class="relative h-40 w-full min-w-0 overflow-hidden"><canvas id="mcv-sleep" style="max-width:100%"></canvas></div><p class="mempty hidden text-sm text-center py-6" style="color:var(--dim)">Sin datos todavía.</p></div></div><div class="card mcard" data-m="bb"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M10 9l-2 3h4l-2 3"/></svg><span class="lbl">Body Battery<button type="button" class="ib" data-info="bb" aria-label="Información: Body Battery" aria-expanded="false">i</button></span></div><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="rBB" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#10b981" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mBB" class="big absolute inset-0 flex items-center justify-center text-[36px]">--</span></div><div class="min-w-0 space-y-1"><div class="text-xl font-semibold">Energía</div><div class="sec">Nivel actual<br>de 100</div></div></div><div class="mchart hidden mt-3"><div class="relative h-40 w-full min-w-0 overflow-hidden"><canvas id="mcv-bb" style="max-width:100%"></canvas></div><p class="mempty hidden text-sm text-center py-6" style="color:var(--dim)">Sin datos todavía.</p></div></div><div class="card mcard" data-m="hrv"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="lbl">VFC<button type="button" class="ib" data-info="hrv" aria-label="Información: VFC / HRV" aria-expanded="false">i</button></span></div><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="rHRV" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#0099ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mHRV" class="big absolute inset-0 flex items-center justify-center text-[36px]">--</span></div><div class="min-w-0 space-y-1"><div id="mHRVS" class="text-base font-semibold sec"><b>ms</b></div><div class="sec">Variabilidad de la FC<br>durante el sueño</div></div></div><div class="mchart hidden mt-3"><div class="relative h-40 w-full min-w-0 overflow-hidden"><canvas id="mcv-hrv" style="max-width:100%"></canvas></div><p class="mempty hidden text-sm text-center py-6" style="color:var(--dim)">Sin datos todavía.</p></div></div><div class="card mcard" data-m="rhr"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><span class="lbl">Pulso en reposo</span></div><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></div><div class="flex items-center gap-4 mt-2"><div class="relative shrink-0" style="width:112px;height:112px"><svg viewBox="0 0 100 100" class="absolute inset-0"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="8"/><circle id="rRHR" class="ring" cx="50" cy="50" r="42" fill="none" stroke="#ef4444" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><span id="mRHR" class="big absolute inset-0 flex items-center justify-center text-[36px]">--</span></div><div class="min-w-0 space-y-1"><div class="text-xl font-semibold">ppm</div><div class="sec">Frecuencia cardíaca<br>en reposo</div></div></div><div class="mchart hidden mt-3"><div class="relative h-40 w-full min-w-0 overflow-hidden"><canvas id="mcv-rhr" style="max-width:100%"></canvas></div><p class="mempty hidden text-sm text-center py-6" style="color:var(--dim)">Sin datos todavía.</p></div></div></div>
-<div class="glass p-4 mt-3">
-<p class="text-sm font-semibold mb-1">Carga semanal y ACWR<button type="button" class="ib" data-info="acwr" aria-label="Información: ACWR" aria-expanded="false">i</button></p>
-<p id="perfNote" class="text-xs mb-2" style="color:var(--dim)">Sin actividades suficientes todavía.</p>
-<div class="relative h-48 w-full min-w-0 overflow-hidden"><canvas id="perfChart" style="max-width:100%"></canvas></div>
-</div>
-<div class="glass p-4 mt-3">
-<p class="text-sm font-semibold">Tendencias 28 días</p>
-<p id="trendNote" class="text-xs mb-2" style="color:var(--dim)">Sin datos todavía.</p>
+</div></div></div>
+<div class="acc" id="accTr"><button type="button" class="acc-h" aria-expanded="false"><span class="acc-t">Tendencias</span><span id="trendNote" class="acc-s"></span><svg class="acc-c" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="acc-b"><div><div class="flat2">
+<p class="lbl mb-2">Tendencias 28 días</p>
+
 <div class="relative h-56 w-full min-w-0 overflow-hidden"><canvas id="trendChart" style="max-width:100%"></canvas></div>
 </div>
-<div class="glass p-4 mt-3">
-<p class="text-sm font-semibold mb-2">Evolución 14 días</p>
+<div class="flat2">
+<p class="lbl mb-2 mt-5">Evolución 14 días</p>
 <div class="relative h-56 w-full min-w-0 overflow-hidden"><canvas id="chart" style="max-width:100%"></canvas></div>
 <p id="chartEmpty" class="hidden text-sm text-center py-8" style="color:var(--dim)">Sin datos. Sincroniza tu Garmin.</p>
 </div>
-<div class="glass p-4 mt-3">
-<p class="text-sm font-semibold mb-2">Sesiones completadas</p>
+<div class="flat2">
+<p class="lbl mb-2 mt-5">Sesiones completadas</p>
 <div class="relative h-48 w-full min-w-0 overflow-hidden"><canvas id="sessChart" style="max-width:100%"></canvas></div>
 <p id="sessEmpty" class="hidden text-sm text-center py-6" style="color:var(--dim)">Completa sesiones en Plan para verlas aquí.</p>
 </div>
-<div class="glass p-4 mt-3">
-<p class="text-sm font-semibold mb-1">Actividades recientes</p>
-<div id="actList"></div>
+</div></div></div>
+<div class="acc" id="accAct"><button type="button" class="acc-h" aria-expanded="false"><span class="acc-t">Actividades recientes</span><span id="actSum" class="acc-s"></span><svg class="acc-c" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="acc-b"><div><div id="actList"></div></div></div></div>
+<div class="acc" id="accHis"><button type="button" class="acc-h" aria-expanded="false"><span class="acc-t">Historial de rutinas</span><span id="hisSum" class="acc-s"></span><svg class="acc-c" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="acc-b"><div><div id="hist" class="space-y-2"></div></div></div></div>
 </div>
-<details class="glass p-4 mt-3">
-<summary class="font-semibold cursor-pointer">Historial de rutinas</summary>
-<div id="hist" class="mt-3 space-y-2"></div>
-</details>
 <button type="button" id="bodyLink" class="hidden block mx-auto text-xs underline mt-4 mb-2" style="color:var(--dim)">Vincular báscula / Composición corporal (opcional)</button>
 </section>
 
@@ -441,6 +460,15 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 </div>
 </div>
 </div>
+<script>
+(function(){
+function setO(a,o){a.classList.toggle("open",o);var b=a.querySelector(".acc-h");if(b)b.setAttribute("aria-expanded",o?"true":"false")}
+document.addEventListener("click",function(e){var b=e.target.closest(".acc-h");if(!b)return;var a=b.closest(".acc");if(a)setO(a,!a.classList.contains("open"))});
+window.openAcc=function(id,o){var a=document.getElementById(id);if(a)setO(a,o!==false)};
+function cfg(){var s=document.getElementById("sport"),m=document.getElementById("minutes"),g=document.getElementById("goal"),t=document.getElementById("cfgSum");if(s&&m&&t)t.textContent=s.value+" · "+m.value+" min"}
+document.addEventListener("change",function(e){if(e.target&&(e.target.id==="sport"||e.target.id==="minutes"||e.target.id==="goal"||e.target.id==="level"))cfg()});
+setInterval(cfg,1500);cfg()})();
+</script>
 <script>
 window.PlanUI=(function(){
 var TC={Rodaje:"#0099ff",Series:"#ef4444",Tempo:"#f59e0b",Largo:"#06b6d4",Fuerza:"#10b981",Descanso:"#64748b"};
@@ -1030,16 +1058,18 @@ function ringSvg(pct,col,txt){const c=263.9,v=Math.max(0,Math.min(100,pct||0));
 return'<svg viewBox="0 0 100 100" width="84" height="84"><circle cx="50" cy="50" r="42" fill="none" stroke="#262932" stroke-width="9"/><circle cx="50" cy="50" r="42" fill="none" stroke="'+col+'" stroke-width="9" stroke-linecap="round" stroke-dasharray="'+(v*c/100)+' '+c+'" transform="rotate(-90 50 50)"/><text x="50" y="57" text-anchor="middle" font-size="24" font-weight="600" fill="#fff">'+txt+'</text></svg>'}
 function renderPerf(){
 const card=$("perfCard");if(!card)return;closeInfo();
-if(!perf||(perf.readiness==null&&perf.acwr==null)){card.classList.add("hidden");return}
+const pa=$("perfAcwr");
+if(!perf||(perf.readiness==null&&perf.acwr==null)){card.classList.add("hidden");if(pa)pa.classList.add("hidden");return}
 const thr=perf.threshold||1.3,ac=perf.acwr,acCol=ac==null?"#64748b":ac<.8?"#38bdf8":ac<=thr?"#34d399":ac<=thr+.2?"#f59e0b":"#ef4444";
 let h='<div class="flex items-center gap-3">'+(perf.readiness!=null?ringSvg(perf.readiness,perf.color,perf.readiness):"")
 +'<div class="min-w-0"><p class="lbl">Preparación'+ib("ready")+'</p><p class="text-base font-semibold" style="color:'+(perf.color||"#fff")+'">'+esc(perf.label||"Sin datos")+'</p>'
-+(perf.sleep_24h?'<p class="text-xs" style="color:'+(perf.sleep_24h.delta_min<0?"#fbbf24":"#34d399")+'">'+esc(perf.sleep_24h.label)+(perf.sleep_24h.stale?" · dato de ayer":"")+'</p>':"")+'</div></div>';
++'</div></div>';
 if(perf.alert&&perf.alert.level!=="ok"){const c=perf.alert.level==="red"?"#ef4444":"#f59e0b";h+='<div class="mt-3 rounded-xl p-3 text-sm" style="background:'+c+'22;border:1px solid '+c+'"><p class="font-semibold" style="color:'+c+'">'+esc(perf.alert.title)+'</p><p class="text-xs mt-1 text-slate-200 leading-relaxed">'+esc(perf.alert.message)+'</p></div>'}
-else if(perf.alert)h+='<p class="text-xs mt-2" style="color:#34d399">'+esc(perf.alert.message)+'</p>';
-if(ac!=null)h+='<div class="flex items-center gap-3 mt-3 pt-3" style="border-top:1px solid #262932">'+ringSvg(Math.min(100,ac/2*100),acCol,ac.toFixed(2))+'<div><p class="lbl">Carga aguda / tu media (ACWR · umbral '+thr.toFixed(2)+')'+ib("acwr")+'</p><p class="text-base font-semibold" style="color:'+acCol+'">'+esc(perf.acwr_label)+'</p><p class="text-xs" style="color:var(--dim)">Esta semana '+perf.weeks[3].min+' min · media 4 sem '+perf.chronic_min+' min'+(perf.partial?" · datos parciales":"")+'</p></div></div>';
-card.innerHTML=h;card.classList.remove("hidden");
-const n=$("perfNote");if(n)n.textContent=ac!=null?"ACWR "+ac.toFixed(2)+" · "+perf.acwr_label+(perf.partial?" (datos parciales)":""):"Sin actividades suficientes todavía.";
+
+let ah='';if(ac!=null)ah='<div class="flex items-center gap-3 pb-4">'+ringSvg(Math.min(100,ac/2*100),acCol,ac.toFixed(2))+'<div><p class="lbl">ACWR'+ib("acwr")+'</p><p class="text-base font-semibold" style="color:'+acCol+'">'+esc(perf.acwr_label)+'</p></div></div>';
+
+card.innerHTML=h;card.classList.remove("hidden");if(pa){pa.innerHTML=ah;pa.classList.toggle("hidden",!ah)}
+
 const cv=$("perfChart");if(cv&&window.Chart){const sig=JSON.stringify(perf.weeks||[]);if(perfCh&&perfSig===sig&&perfCh.canvas===cv)return;perfSig=sig;if(perfCh){perfCh.destroy();perfCh=null}
 const w=perf.weeks||[];perfCh=new Chart(cv,{data:{labels:["Hace 3 sem","Hace 2 sem","Hace 1 sem","Esta semana"],datasets:[{type:"bar",label:"Minutos",data:w.map(x=>x.min),backgroundColor:"rgba(0,153,255,.55)",borderRadius:6,yAxisID:"y"},{type:"line",label:"Media crónica",data:w.map(()=>perf.chronic_min),borderColor:"#f59e0b",borderDash:[5,4],pointRadius:0,yAxisID:"y"},{type:"line",label:"km",data:w.map(x=>x.km),borderColor:"#34d399",backgroundColor:"#34d399",yAxisID:"y1"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#94a3b8",boxWidth:10}}},scales:{x:{ticks:{color:"#94a3b8"},grid:{display:false}},y:{ticks:{color:"#94a3b8"},grid:{color:"#1e222b"}},y1:{position:"right",ticks:{color:"#34d399"},grid:{display:false}}}}})}}
 let kdocs=[];
@@ -1096,8 +1126,9 @@ const c=$("bodyCard"),set=$("sBody");if(!c)return;
 const b=bodyData,has=!!(b&&b.entries&&b.entries.length),on=!!(b&&b.enabled);
 if(set)set.checked=on;
 const link=$("bodyLink");if(link)link.classList.toggle("hidden",!b||on||has);
-if(!b||(!on&&!has)){c.classList.add("hidden");c.innerHTML="";return}
-c.classList.remove("hidden");
+const ba=$("bodyAcc");
+if(!b||(!on&&!has)){c.classList.add("hidden");c.innerHTML="";if(ba)ba.classList.add("hidden");return}
+c.classList.remove("hidden");if(ba)ba.classList.remove("hidden");
 const l=b.latest,tr=b.trend,wk=b.wkg;
 const chip=(t,v)=>v==null?"":'<span class="text-xs rounded-lg px-2 py-1" style="background:#0d0e12;border:1px solid var(--bd)">'+esc(t)+" <b>"+esc(v)+"</b></span>";
 let main='<p class="text-sm mt-3" style="color:var(--dim)">Sin mediciones todavía. '+(on?"Si tu báscula está vinculada en Garmin Connect, se importará al sincronizar. ":"")+"Puedes registrar tu peso abajo.</p>";
@@ -1107,7 +1138,8 @@ main='<div class="flex items-end justify-between gap-3 mt-3"><div class="min-w-0
 +'<div class="flex flex-wrap gap-2 mt-3">'+chip("Grasa",l.body_fat_pct!=null?l.body_fat_pct+" %":null)+chip("Músculo",l.muscle_mass_kg!=null?l.muscle_mass_kg+" kg":null)+chip("Agua",l.water_pct!=null?l.water_pct+" %":null)+(wk?chip("W/kg",wk.wkg):"")+"</div>"
 +(wk?'<p class="text-xs mt-2" style="color:var(--dim)">'+esc(String(wk.watts))+" W ("+esc(wk.source)+") ÷ "+esc(String(l.weight_kg))+" kg</p>":"")
 +bodySpark(b.entries)}
-c.innerHTML='<div class="flex items-center justify-between gap-2"><span class="lbl">Composición corporal / Báscula</span><button type="button" data-body="off" class="text-xs underline shrink-0" style="color:var(--dim)">'+(on?"Desactivar":"Activar")+"</button></div>"+main
+const bs=$("bodySum");if(bs)bs.textContent=l?String(l.weight_kg)+" kg"+(l.body_fat_pct!=null?" · "+l.body_fat_pct+" % grasa":""):"Sin datos";
+c.innerHTML='<div class="flex items-center justify-end gap-2"><button type="button" data-body="off" class="text-xs underline shrink-0" style="color:var(--dim)">'+(on?"Desactivar":"Activar")+"</button></div>"+main
 +'<div class="grid grid-cols-2 gap-2 mt-3"><input id="bW" class="field text-sm min-w-0" inputmode="decimal" autocomplete="off" placeholder="Peso (kg)" aria-label="Peso en kg"><input id="bF" class="field text-sm min-w-0" inputmode="decimal" autocomplete="off" placeholder="% grasa (opc.)" aria-label="Porcentaje de grasa"></div>'
 +'<details class="mt-2"><summary class="text-xs font-semibold cursor-pointer" style="color:var(--dim)">Más datos (opcional)</summary><div class="grid grid-cols-2 gap-2 mt-2"><input id="bM" class="field text-sm min-w-0" inputmode="decimal" autocomplete="off" placeholder="Músculo (kg)" aria-label="Masa muscular en kg"><input id="bA" class="field text-sm min-w-0" inputmode="decimal" autocomplete="off" placeholder="% agua" aria-label="Porcentaje de agua"></div></details>'
 +'<button type="button" data-body="save" class="btn btn-grad text-sm w-full mt-3">Guardar medición</button><p id="bMsg" class="text-xs mt-2 min-h-[1rem] break-words" style="color:#fca5a5"></p>'}
@@ -1293,7 +1325,9 @@ $("mHRV").textContent=has("hrv")?m.hrv:"--";
 ring("rHRV",has("hrv")?m.hrv/100:0);
 $("mHRVS").textContent=m&&m.hrv_status?m.hrv_status+" · ms":"ms";
 $("mRHR").textContent=has("resting_hr")?m.resting_hr:"--";
-ring("rRHR",has("resting_hr")?(80-m.resting_hr)/40:0);hoyFmt(m)}
+ring("rRHR",has("resting_hr")?(80-m.resting_hr)/40:0);
+const rs=[has("sleep_score")?"Sueño "+m.sleep_score:"",has("body_battery")?"BB "+m.body_battery:"",has("hrv")?"VFC "+m.hrv:""].filter(Boolean).join(" · ")||"Sin datos";
+["recSum","mrecSum"].forEach(id=>{const e=$(id);if(e)e.textContent=rs});hoyFmt(m)}
 function renderMetrics(){
 renderTrends();
 mfmt(live||daily[0]||(cur&&cur.metrics));
@@ -1610,20 +1644,14 @@ function fmtDelta(d,hasPrev,cur){if(d==null)return cur>0&&!hasPrev?'<span style=
 function renderWeek(){
 const el=$("wkCard");if(!el)return;
 const st=weekStats(weekRows(),Date.now());
-const km=st.km.toFixed(1).replace(/\.0$/,""),pk=st.prevKm.toFixed(1).replace(/\.0$/,"");
-let msg;
-if(!st.total)msg="Todavía no hay actividades. Sincroniza con Garmin o crea tu primera rutina: ¡el primer paso es el más importante!";
-else if(!st.sessions)msg=st.prevSessions?"Esta semana aún no has entrenado. Una sesión suave basta para retomar la racha.":"Sin sesiones en los últimos 7 días. Cuando quieras, vuelve con una rutina corta.";
-else if(st.streak>=4)msg="¡Constancia de campeón! "+st.streak+" semanas seguidas entrenando.";
-else if(st.streak>=2)msg="Buen ritmo: "+st.streak+" semanas seguidas. Sigue así.";
-else msg="Buen comienzo. Repite la semana que viene para encender tu racha.";
-const cell=(lbl,val,sub)=>'<div class="min-w-0"><div class="lbl">'+lbl+'</div><div class="text-lg font-semibold mt-0.5 break-words">'+val+'</div><div class="text-[11px] mt-0.5 break-words" style="color:var(--dim)">'+sub+'</div></div>';
-el.innerHTML='<div class="flex items-center justify-between gap-2"><span class="lbl">Progreso semanal</span><span class="badge-soft whitespace-nowrap">Racha: '+st.streak+(st.streak===1?" semana":" semanas")+'</span></div>'
-+'<div class="grid grid-cols-3 gap-3 mt-3">'
-+cell("Distancia",km+' <span class="text-xs font-medium" style="color:var(--dim)">km</span>',fmtDelta(st.dKm,st.prevKm>0,st.km)+" vs "+pk+" km")
-+cell("Tiempo",fmtDur(st.min),fmtDelta(st.dMin,st.prevMin>0,st.min)+" vs "+fmtDur(st.prevMin))
-+cell("Sesiones",String(st.sessions),"Antes: "+st.prevSessions)
-+'</div><p class="text-xs mt-3 break-words" style="color:var(--dim)">'+esc(msg)+'</p>'}
+const km=st.km.toFixed(1).replace(/\.0$/,"");
+const cell=(lbl,val,sub)=>'<div class="min-w-0"><div class="wv break-words">'+val+'</div><div class="lbl mt-1">'+lbl+'</div><div class="wd">'+sub+'</div></div>';
+el.innerHTML='<div class="flex items-center justify-between gap-2 mb-4"><span class="lbl">Esta semana</span>'+(st.streak>0?'<span class="badge-soft whitespace-nowrap">Racha '+st.streak+(st.streak===1?" sem":" sem")+'</span>':'')+'</div>'
++'<div class="grid grid-cols-3 gap-3">'
++cell("km",km,fmtDelta(st.dKm,st.prevKm>0,st.km))
++cell("Tiempo",st.min>=60?Math.floor(Math.round(st.min)/60)+"h "+String(Math.round(st.min)%60).padStart(2,"0")+"m":Math.round(st.min)+" min",fmtDelta(st.dMin,st.prevMin>0,st.min))
++cell("Sesiones",String(st.sessions),st.prevSessions?"antes "+st.prevSessions:"&nbsp;")
++'</div>'}
 const INFO={
 vdot:["VDOT","Índice de forma de Daniels: equivale a tu VO2max efectivo según una marca reciente y sirve para fijar ritmos y predecir distancias.","Orientativo: <40 iniciación · 40–50 entrenado · 50–60 avanzado · >60 élite."],
 lt1:["Umbral aeróbico (LT1)","Ritmo hasta el que el lactato apenas sube. Es el techo del trabajo aeróbico fácil y de los rodajes largos.","Aprox. 74 % del VO2max. Por debajo puedes hablar con fluidez."],
@@ -1729,25 +1757,28 @@ const src=man||auto,model=src?fisModel(src.dm,src.ts):null;
 fisState=null;
 $("fisSrc").textContent=model?(man?"Marca manual · "+distLabel(src.dm)+" "+fmtT(src.ts):"Auto · "+distLabel(src.dm)+" "+fmtT(src.ts)):"";
 $("fisAsk").classList.toggle("hidden",!model);
-const ef=efSeries(list);
-let h="";
-if(!model){h='<p class="text-sm" style="color:var(--dim)">Sin marcas todavía. Introduce una marca reciente en "Marca manual" o sincroniza una carrera de al menos 1,5 km.</p>'}
+const ef=efSeries(list),zo=$("zonOut"),eo=$("efOut");
+let h="",zh="",eh="";
+const dm="text-sm";
+if(!model){h='<p class="text-sm" style="color:var(--dim)">Sin marcas todavía. Introduce una marca reciente en "Marca manual" o sincroniza una carrera de al menos 1,5 km.</p>';zh='<p class="text-sm" style="color:var(--dim)">Necesitas una marca para calcular zonas.</p>'}
 else{
 const m=model;
-h+='<div class="grid grid-cols-2 gap-x-3 gap-y-2"><div class="min-w-0"><div class="lbl">VDOT'+ib("vdot")+'</div><div class="text-xl font-semibold">'+dec(m.vdot,1)+'</div></div>'
-+'<div class="min-w-0"><div class="lbl">LT2 / Ritmo crítico'+ib("lt2")+'</div><div class="text-xl font-semibold">'+fmtV(m.cv)+'</div></div>'
-+'<div class="min-w-0"><div class="lbl">LT1'+ib("lt1")+'</div><div class="text-xl font-semibold">'+fmtV(m.lt1)+'</div></div>'
-+'<div class="min-w-0"><div class="lbl">vVO2max'+ib("vmax")+'</div><div class="text-xl font-semibold">'+fmtV(m.vmax)+'</div></div></div>'
-+'<p class="lbl mt-3">Zonas fisiológicas'+ib("zonas")+'</p><p class="text-[11px]" style="color:var(--dim)">Ritmos en min/km</p>'
-+'<div class="mt-1">'+m.zones.map(z=>'<div class="py-1.5 border-t border-white/10 min-w-0"><div class="flex justify-between gap-2 text-sm"><span class="font-semibold min-w-0 break-words">'+z.z+' '+esc(z.n)+'</span><span class="whitespace-nowrap">'+fmtV(z.hi)+'–'+fmtV(z.lo)+'</span></div><div class="text-[11px] break-words" style="color:var(--dim)">400 m '+fmtSplit(z.hi,400)+'–'+fmtSplit(z.lo,400)+' · 1000 m '+fmtSplit(z.hi,1000)+'–'+fmtSplit(z.lo,1000)+'</div></div>').join("")+'</div>'
-+'<p class="lbl mt-3">Proyección de marcas</p><div class="grid grid-cols-2 gap-x-3 gap-y-1 mt-1">'+m.pred.map(x=>'<div class="flex justify-between gap-2 text-sm min-w-0"><span style="color:var(--dim)">'+distLabel(x.d)+'</span><span class="font-semibold whitespace-nowrap">'+fmtT(x.t)+'</span></div>').join("")+'</div>';
+h+='<div class="grid grid-cols-2 gap-x-4 gap-y-4"><div class="min-w-0"><div class="lbl">VDOT'+ib("vdot")+'</div><div class="text-2xl font-semibold mt-1">'+dec(m.vdot,1)+'</div></div>'
++'<div class="min-w-0"><div class="lbl">LT2 / Ritmo crítico'+ib("lt2")+'</div><div class="text-2xl font-semibold mt-1">'+fmtV(m.cv)+'</div></div>'
++'<div class="min-w-0"><div class="lbl">LT1'+ib("lt1")+'</div><div class="text-xl font-semibold mt-1">'+fmtV(m.lt1)+'</div></div>'
++'<div class="min-w-0"><div class="lbl">vVO2max'+ib("vmax")+'</div><div class="text-xl font-semibold mt-1">'+fmtV(m.vmax)+'</div></div></div>'
++'<p class="lbl mt-5">Proyección de marcas</p><div class="grid grid-cols-2 gap-x-4 gap-y-2 mt-2">'+m.pred.map(x=>'<div class="flex justify-between gap-2 text-sm min-w-0"><span style="color:var(--dim)">'+distLabel(x.d)+'</span><span class="font-semibold whitespace-nowrap">'+fmtT(x.t)+'</span></div>').join("")+'</div>';
+zh='<p class="lbl">min/km'+ib("zonas")+'</p><div class="mt-2">'+m.zones.map(z=>'<div class="py-2.5 border-t border-white/5 min-w-0"><div class="flex justify-between gap-2 text-sm"><span class="font-semibold min-w-0 break-words">'+z.z+' '+esc(z.n)+'</span><span class="whitespace-nowrap">'+fmtV(z.hi)+'–'+fmtV(z.lo)+'</span></div><div class="text-[11px] mt-0.5 break-words" style="color:var(--dim)">400 m '+fmtSplit(z.hi,400)+'–'+fmtSplit(z.lo,400)+' · 1000 m '+fmtSplit(z.hi,1000)+'–'+fmtSplit(z.lo,1000)+'</div></div>').join("")+'</div>';
 fisState={m:m,src:src,man:!!man}}
-h+='<p class="lbl mt-3">Eficiencia aeróbica (EF)'+ib("ef")+'</p>';
-if(!ef)h+='<p class="text-xs mt-1" style="color:var(--dim)">Sin carreras recientes con FC válida (mín. 15 min).</p>';
+if(!ef)eh='<p class="text-sm" style="color:var(--dim)">Sin carreras recientes con FC válida (mín. 15 min).</p>';
 else{const c=ef.pct==null?"var(--dim)":ef.pct>=0?"#34d399":"#f59e0b";
-h+='<div class="flex items-baseline justify-between gap-2 mt-1"><span class="text-lg font-semibold">'+dec(ef.last,ef.unit==="W/bpm"?2:3)+' <span class="text-xs font-medium" style="color:var(--dim)">'+ef.unit+'</span></span><span class="text-sm font-semibold" style="color:'+c+'">'+(ef.pct==null?"—":(ef.pct>0?"+":"")+dec(ef.pct,1)+"%")+'</span></div><div class="mt-1">'+fisSpark(ef.series)+'</div><p class="text-[11px]" style="color:var(--dim)">Último vs media de las '+Math.max(0,Math.min(4,ef.series.length-1))+' anteriores · '+ef.series.length+' sesiones</p>';
+eh='<p class="lbl">EF'+ib("ef")+'</p><div class="flex items-baseline justify-between gap-2 mt-2"><span class="text-2xl font-semibold">'+dec(ef.last,ef.unit==="W/bpm"?2:3)+' <span class="text-xs font-medium" style="color:var(--dim)">'+ef.unit+'</span></span><span class="text-sm font-semibold" style="color:'+c+'">'+(ef.pct==null?"—":(ef.pct>0?"+":"")+dec(ef.pct,1)+"%")+'</span></div><div class="mt-3">'+fisSpark(ef.series)+'</div>';
 if(fisState)fisState.ef=ef}
-out.innerHTML=h}
+out.innerHTML=h;if(zo)zo.innerHTML=zh;if(eo)eo.innerHTML=eh;
+const set=(id,t)=>{const e=$(id);if(e)e.textContent=t};
+set("fisSum",model?"VDOT "+dec(model.vdot,1)+" · LT2 "+fmtV(model.cv)+"/km":"Sin marca");
+set("zonSum",model?"Z2 "+fmtV(model.zones[1].hi)+"–"+fmtV(model.zones[1].lo):"—");
+set("efSum",ef?"EF "+dec(ef.last,ef.unit==="W/bpm"?2:3)+(ef.pct==null?"":" · "+(ef.pct>0?"+":"")+dec(ef.pct,1)+"%"):"Sin datos")}
 function fisPrompt(){
 if(!fisState)return"";
 const m=fisState.m,ef=fisState.ef;
@@ -1775,7 +1806,7 @@ $("fisAsk").onclick=prescribeZones}
 function renderActs(){
 renderWeek();renderFis();
 killCharts(metCharts);
-const box=$("actList"),rows=actList();
+const box=$("actList"),rows=actList();const asum=$("actSum");if(asum)asum.textContent=rows.length?String(rows.length):"";
 if(!rows.length){box.innerHTML='<p class="text-sm py-4 text-center" style="color:var(--dim)">Aún no hay actividades. Sincroniza con Garmin.</p>';return}
 box.innerHTML=rows.map(x=>{
 const a=merged(x.id,x.r.summary||{}),open=openAct===x.id;
@@ -1886,6 +1917,7 @@ h+='<div class="mt-2 pt-2" style="border-top:1px solid #262932"><div class="text
 +'<div class="sec">'+esc(m.distancia_km)+" km · "+esc(re)+" min · "+esc(m.ritmo_velocidad)+" · FC "+esc(m.fc_media)+"/"+esc(m.fc_max)+" · "+esc(m.calorias)+" kcal · +"+esc(m.desnivel_m)+" m · "+esc(m.potencia_w)+" W · cad "+esc(m.cadencia)+'</div>'
 +anaHtml(null,String(a.activityId||""))+(pd?'<div class="text-xs" style="color:#06b6d4">Planificado '+(pl||"N/D")+" min · Realizado "+re+" min"+(typeof re==="number"&&pl?" ("+(re>=pl?"+":"")+Math.round(re-pl)+")":"")+'</div>':'')+'</div>'}
 el.innerHTML=h;
+const ssum=$("syncSum");if(ssum)ssum.textContent=last?t[1].replace(/^✅\s*/,"").slice(0,28):"";
 $("gsConn").onclick=gotoGarmin;
 el.onclick=async e=>{const b=e.target.closest("[data-act=analyze]");if(b)await analyzeAct(b.dataset.aid,b.dataset.force==="1")};
 $("gsChk").onclick=()=>checkActs(false)}
