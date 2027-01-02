@@ -370,7 +370,7 @@ _gate = threading.Lock()
 
 
 CACHE_TTL = 7200
-CALL_GAP = 0.7
+CALL_GAP = 5.0
 
 
 def _num(v):
@@ -400,7 +400,7 @@ def _bb_last(data):
     return level
 
 
-GLOBAL_GAP = 3.5
+GLOBAL_GAP = 5.0
 GAP_JITTER = (0.5, 1.5)
 _gate_lock = threading.Lock()
 _gate_last = [0.0]
@@ -421,8 +421,8 @@ def global_garmin_lock():
 
 
 LIVE_INTERVAL = 900
-FORCE_MIN_INTERVAL = 120
-ACT_GAP = 0.8
+FORCE_MIN_INTERVAL = 2700
+ACT_GAP = 5.0
 
 
 def summarize_acts(raw):
@@ -580,22 +580,6 @@ def parse_laps(splits, limit=100):
     return out if out and any(x.get("pace") or x.get("hr") for x in out) else None
 
 
-DETAIL_MAX = 2
-
-
-def sync_details(client, items, gap=ACT_GAP):
-    out = {}
-    for a in (items or [])[:DETAIL_MAX]:
-        aid = a.get("activityId") if isinstance(a, dict) else None
-        if aid is None:
-            continue
-        time.sleep(gap)
-        splits = _guard(client.get_activity_splits, aid)
-        if splits is not None:
-            out[str(aid)] = parse_laps(splits) or []
-    return out
-
-
 def _guard(fn, *a):
     try:
         return fn(*a)
@@ -633,7 +617,7 @@ def sync_body(client, t, gap):
 
 
 def sync_full(client, today, live=None, gap=CALL_GAP, body=False):
-    t, y = today.isoformat(), (today - datetime.timedelta(days=1)).isoformat()
+    t = today.isoformat()
     out = {}
     time.sleep(gap)
     sleep = _guard(client.get_sleep_data, t) or {}
@@ -641,25 +625,8 @@ def sync_full(client, today, live=None, gap=CALL_GAP, body=False):
     seconds = _num(dto.get("sleepTimeSeconds"))
     out["sleep_hours"] = round(seconds / 3600, 1) if seconds else None
     out["sleep_score"] = _num(((dto.get("sleepScores") or {}).get("overall") or {}).get("value"))
-    time.sleep(gap)
-    summ = (_guard(client.get_hrv_data, t) or {}).get("hrvSummary") or {}
-    out["hrv"] = _num(summ.get("lastNightAvg"))
-    out["hrv_status"] = summ.get("status")
-    live = live or {}
-    if live.get("resting_hr") is None:
-        for d in (t, y):
-            time.sleep(gap)
-            v = _find(_guard(client.get_rhr_day, d), ["restingHeartRate", "value"])
-            if _num(v) is not None:
-                out["resting_hr"] = int(v)
-                break
-    if live.get("body_battery") is None:
-        for d in (t, y):
-            time.sleep(gap)
-            v = _bb_last(_guard(client.get_body_battery, d, d))
-            if v is not None:
-                out["body_battery"] = int(v)
-                break
+    out["hrv"] = _num(sleep.get("avgOvernightHrv"))
+    out["hrv_status"] = sleep.get("hrvStatus")
     if body:
         out.update(sync_body(client, t, gap))
     return out
@@ -1144,7 +1111,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
         return bool(re.search(r"(workout/FIT/|metaDataId\"?: ?)" + re.escape(str(wid)) + r"\b", dump))
 
     @router.get("/api/workouts/status")
-    def workouts_status(authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+    def workouts_status(check: int = 0, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
         uid = who(authorization, x_api_key)
 
         def go():
@@ -1153,7 +1120,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                 if d.get("status") == "enviando" and now() - d.get("updated_at", 0) > 300:
                     d.update(status="error", error="El envío no terminó (el servidor se reinició). Pulsa reintentar.", updated_at=now())
                     store().set("garmin_workouts", k, d)
-            pend = {k: d for k, d in docs.items() if d.get("status") == "envio_solicitado_reloj" and d.get("workoutId")}
+            pend = {k: d for k, d in docs.items() if d.get("status") == "envio_solicitado_reloj" and d.get("workoutId")} if check else {}
             if pend:
                 try:
                     check_pause(uid)
@@ -1302,41 +1269,6 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
     def recent_acts(uid):
         return sorted(store().where("garmin_activities", "uid", uid).values(), key=lambda d: d.get("start", ""), reverse=True)[:10]
 
-    def pending_details(uid, acts):
-        out = []
-        for a in acts or []:
-            aid = a.get("activityId") if isinstance(a, dict) else None
-            if aid is None:
-                continue
-            doc = store().get("garmin_activities", uid + "_" + str(aid))
-            if not doc or not doc.get("laps_checked"):
-                out.append(a)
-        return out
-
-    def collect_details(uid, client, acts):
-        try:
-            pend = pending_details(uid, acts)
-            return sync_details(client, pend) if pend else {}
-        except Failure as f:
-            set_pause(f, uid)
-            return {}
-        except Exception:
-            return {}
-
-    def apply_details(uid, details):
-        for aid, laps in (details or {}).items():
-            try:
-                doc = store().get("garmin_activities", uid + "_" + aid)
-                if doc:
-                    doc["laps_checked"] = True
-                    if laps:
-                        doc["laps"] = laps
-                    store().set("garmin_activities", uid + "_" + aid, doc)
-                if laps:
-                    deps.store_laps(uid, aid, laps)
-            except Exception:
-                pass
-
     def fetch_splits(uid, aid):
         if not str(aid).isdigit():
             return None
@@ -1380,7 +1312,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             return locks.setdefault(uid, threading.Lock())
 
     @router.get("/api/metrics/sync")
-    def metrics_sync(tz: Optional[str] = None, force: int = 0, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
+    def metrics_sync(tz: Optional[str] = None, force: int = 0, cache_only: int = 0, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
         uid = who(authorization, x_api_key)
         deps.rate_limit(uid, "garmin_metrics", 60, 3600)
 
@@ -1393,8 +1325,10 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             cached, ts = deps.latest_metrics(uid)
             meta = store().get("garmin_meta", "live_" + uid) or {}
             age = time.time() - float(meta.get("at") or 0)
-            if cached and (age < FORCE_MIN_INTERVAL or (not force and age < LIVE_INTERVAL)):
-                return stored_reply(cached, meta, fresh=True, cached=False)
+            if cache_only or not force:
+                return stored_reply(cached, meta, fresh=True, cached=False, cache_only=True)
+            if cached and age < FORCE_MIN_INTERVAL:
+                return stored_reply(cached, meta, fresh=True, cached=False, throttled=True)
             lock = user_lock(uid)
             if not lock.acquire(blocking=False):
                 if cached:
@@ -1409,7 +1343,7 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                         t = today.isoformat()
                         live, raw = sync_live(client, today)
                         has_today = bool(cached) and cached.get("fecha") == t and cached.get("sleep_hours") is not None and cached.get("hrv") is not None
-                        need_full = bool(force) or (not has_today and meta.get("full_day") != t)
+                        need_full = True
                         want_body = False
                         if need_full:
                             try:
@@ -1419,17 +1353,11 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                         full = sync_full(client, today, live, body=want_body) if need_full else {}
                         body_data = full.pop("body", None)
                         body_limited = full.pop("limited", None)
-                        details = collect_details(uid, client, raw)
                         persist(uid, client)
                 except Exception as e:
                     f = e if isinstance(e, Failure) else explain(e)
                     if f.kind == "auth":
                         mark_expired(uid, f.message, store().get("garmin_auth", uid))
-                    try:
-                        if f.kind not in ("rate_limited", "blocked", "needs_login"):
-                            store().set("garmin_meta", "live_" + uid, {**meta, "at": time.time() - LIVE_INTERVAL + 120})
-                    except Exception:
-                        pass
                     if not cached:
                         raise f
                     set_pause(f, uid)
@@ -1457,7 +1385,6 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
                     deps.store_activity_summaries(uid, summary)
                 except Exception:
                     pass
-                apply_details(uid, details)
                 try:
                     saved = deps.store_metrics(uid, metrics)
                 except Exception:
@@ -1489,13 +1416,14 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
     def activities_sync(tz: Optional[str] = None, force: int = 0, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
         uid = who(authorization, x_api_key)
         deps.rate_limit(uid, "garmin_acts", 30, 3600)
+        try:
+            meta = store().get("garmin_meta", "acts_" + uid) or {}
+        except Exception:
+            meta = {}
         if not force:
-            try:
-                meta = store().get("garmin_meta", "acts_" + uid) or {}
-                if time.time() - float(meta.get("at") or 0) < CACHE_TTL:
-                    return {"new": 0, "recent": recent_acts(uid), "checked_at": meta.get("checked_at"), "fresh": True}
-            except Exception:
-                pass
+            return {"new": 0, "recent": recent_acts(uid), "checked_at": meta.get("checked_at"), "fresh": True, "cache_only": True}
+        if time.time() - float(meta.get("at") or 0) < FORCE_MIN_INTERVAL:
+            return {"new": 0, "recent": recent_acts(uid), "checked_at": meta.get("checked_at"), "fresh": True, "throttled": True}
 
         def go():
             lock = user_lock(uid)
@@ -1515,8 +1443,6 @@ def create_router(deps, store_factory: Optional[Callable[[], Any]] = None, garmi
             today = local_today(tz)
             acts = client.get_activities_by_date((today - datetime.timedelta(days=2)).isoformat(), today.isoformat())
             new = save_acts(uid, acts)
-            ordered = sorted([x for x in (acts or []) if isinstance(x, dict)], key=lambda x: str(x.get("startTimeLocal") or ""), reverse=True)
-            apply_details(uid, collect_details(uid, client, ordered))
             persist(uid, client)
             try:
                 store().set("garmin_meta", "acts_" + uid, {"at": time.time(), "checked_at": now()})

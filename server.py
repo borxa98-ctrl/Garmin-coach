@@ -1315,13 +1315,25 @@ def fetch_metrics_api(api_key, body=False):
     yesterday = (today_local() - datetime.timedelta(days=1)).isoformat()
     lock = threading.Lock()
     used = [0]
+    stopped = []
 
     def limited(k, path, params=None):
         with lock:
+            if stopped:
+                raise stopped[0]
             if used[0] >= SYNC_CALL_LIMIT:
                 raise RuntimeError("presupuesto de llamadas agotado")
             used[0] += 1
-        return garmin_get(k, path, params)
+        from backend.main import global_garmin_lock
+        with global_garmin_lock():
+            if stopped:
+                raise stopped[0]
+            try:
+                return garmin_get(k, path, params)
+            except ApiError as e:
+                if e.kind in ("rate", "auth"):
+                    stopped.append(e)
+                raise
 
     with ThreadPoolExecutor(max_workers=SYNC_CALL_LIMIT) as pool:
         f_sleep = pool.submit(lambda: get_sleep(api_key, today, yesterday, limited))
@@ -1642,7 +1654,7 @@ def latest_metrics(uid):
     return row_to_metrics(rows[0]), ts
 
 
-FORCE_MIN_INTERVAL = 120
+FORCE_MIN_INTERVAL = 2700
 
 
 def fresh_cache(uid, force):
@@ -2895,9 +2907,15 @@ def run_sync(uid, mode, sport, goal, level, minutes, api_key=None, bearer=None, 
 
     fresh, fresh_ts = fresh_cache(uid, force) if mode != "demo" else (None, None)
 
+    if mode == "sync_metrics" and not force:
+        stored, stored_ts = latest_metrics(uid)
+        if stored:
+            return {"metrics": stored, "fresh": True, "last_synced_at": stored_ts, "cache_only": True}
+        return {"metrics": empty_metrics(), "fresh": True, "empty": True, "cache_only": True}
+
     if mode == "sync_metrics":
         if fresh:
-            return {"metrics": fresh, "fresh": True, "last_synced_at": fresh_ts, "ttl": CACHE_TTL}
+            return {"metrics": fresh, "fresh": True, "throttled": True, "last_synced_at": fresh_ts, "ttl": CACHE_TTL}
         key = resolve_api_key(profile, api_key, bearer, bearer_exp)
         metrics, warning = get_metrics(uid, key, garth)
         if not warning:
@@ -3114,6 +3132,8 @@ def feedback(body: FeedbackIn, authorization: Optional[str] = Header(None)):
 @app.get("/api/cron-sync")
 def cron_sync(x_cron_secret: Optional[str] = Header(None)):
     expected = os.environ.get("CRON_SECRET")
+    if os.environ.get("CRON_GARMIN_SYNC") != "1":
+        return JSONResponse({"synced": 0, "skipped": 0, "errors": [], "disabled": True})
     if not expected or not x_cron_secret or not secrets.compare_digest(x_cron_secret, expected):
         return JSONResponse({"error": "No autorizado."}, status_code=401)
     try:
@@ -3245,7 +3265,7 @@ def det_samples(key, aid):
     return out if any(x["hr"] or x["pace"] for x in out) else None
 
 
-def build_actual(key, a, with_samples=False):
+def build_actual(key, a, with_samples=False, light=False):
     distance, duration = num(a.get("distance")), num(a.get("duration"))
     km = distance / 1000 if distance else None
     pace = (duration / 60) / km if km and duration else None
@@ -3293,7 +3313,7 @@ def build_actual(key, a, with_samples=False):
     for k, v in extra.items():
         if v is not None:
             actual[k] = round(v / 100, 2) if k == "stride_m" and v > 10 else round(v, 1)
-    if aid is not None:
+    if aid is not None and not light:
         zones = safe(lambda: garmin_get(key, "/activity-service/activity/" + str(aid) + "/hrTimeInZones"))
         if isinstance(zones, list):
             ordered = sorted([z for z in zones if isinstance(z, dict)], key=lambda z: z.get("zoneNumber") or 0)
@@ -5175,7 +5195,7 @@ def link_new_activities(uid, key, summaries):
         raw = next((x for x in items if str(x.get("activityId")) == aid), None)
         if not raw:
             continue
-        actual = build_actual(key, raw, with_samples=True)
+        actual = build_actual(key, raw, light=True)
         safe(lambda: store_activity(uid, actual))
         actual.pop("samples", None)
         record = {
