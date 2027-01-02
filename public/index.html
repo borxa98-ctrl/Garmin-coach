@@ -21,6 +21,7 @@
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>if(/[?&]widget=1(&|$)/.test(location.search))document.documentElement.classList.add("wg")</script>
 <style>
 :root{--bg:#000;--card:#16181d;--bd:#262932;--dim:#8b909c;--blue:#0099ff;--cyan:#06b6d4;--green:#10b981;--red:#ef4444;--orange:#f59e0b;--sky:#0099ff;--ind:#06b6d4;--ok:#10b981}
 html,body{overscroll-behavior-y:none;background:#000;-webkit-tap-highlight-color:transparent}
@@ -189,6 +190,26 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 .wv{white-space:nowrap;font-size:1.5rem;font-weight:500;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
 .wd{font-size:.7rem;color:var(--dim);margin-top:.2rem;min-height:1em}
 @media(prefers-reduced-motion:reduce){.acc-b,.acc-c{transition:none}}
+
+.wxr{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:-.2rem 0 1.1rem;padding:.2rem .25rem;min-width:0}
+.wxt{min-width:0;font-size:.78rem;line-height:1.3;color:var(--dim)}
+.wxb{flex:none;font-size:.78rem;font-weight:600;color:#cbd5e1;background:transparent;border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:.5rem .9rem;min-height:38px;cursor:pointer}
+.wxb.hot{color:#0b0c0f;background:#f59e0b;border-color:#f59e0b}
+.wxb:disabled{opacity:.5}
+.wxo{margin-bottom:1.1rem}
+.nxb{display:inline-flex;align-items:center;gap:.4rem;font-size:.72rem;color:var(--dim);background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:999px;padding:.3rem .7rem;margin-bottom:.9rem;min-height:28px}
+button.nxb{cursor:pointer}
+#wgView{display:none}
+html.wg.in #wgView{display:block}
+html.wg #app,html.wg #nav,html.wg #helpFab,html.wg #topStack{display:none!important}
+.wgc{max-width:24rem;margin:0 auto;padding:1.5rem 1.25rem}
+.wgc .wgi{background:#101216;border:1px solid rgba(255,255,255,.06);border-radius:1.5rem;padding:1.25rem;margin-bottom:.8rem;min-width:0}
+.wgc .wgr{display:flex;align-items:center;gap:1rem;min-width:0}
+.wgc .wgb{font-size:1.15rem;font-weight:600;overflow-wrap:anywhere}
+.wgc .wgs{font-size:.8rem;color:var(--dim);margin-top:.2rem;overflow-wrap:anywhere}
+.wgc .wgo{display:block;width:100%;margin-top:.4rem}
+.setw ol{margin:.5rem 0 0;padding-left:1.1rem;list-style:decimal;font-size:.82rem;line-height:1.5;color:#cbd5e1}
+.setw h4{font-size:.8rem;font-weight:700;margin-top:1rem}
 </style>
 </head>
 <body class="antialiased">
@@ -214,6 +235,7 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <div id="aiBusyBar" class="hidden px-4 py-2 flex items-center justify-between gap-3 text-sm" style="background:#b45309;color:#fff"><span id="aiBusyMsg">IA ocupada. Añade tu clave de Gemini en Ajustes.</span><span class="shrink-0 flex gap-2"><button id="aiBusyBtn" class="rounded-lg px-3 py-1 font-semibold" style="background:#fff;color:#92400e">Ir a Ajustes</button><button id="aiBusyX" class="rounded-lg px-2 py-1 font-semibold" aria-label="Cerrar" style="background:rgba(255,255,255,.2);color:#fff">&times;</button></span></div>
 <div id="reauthBar" class="hidden px-4 py-2 flex items-center justify-between gap-3 text-sm" style="background:#dc2626;color:#fff"><span id="reauthMsg">Sesión de Garmin caducada. Reconecta en Ajustes.</span><button id="reauthBtn" class="shrink-0 rounded-lg px-3 py-1 font-semibold" style="background:#fff;color:#b91c1c">Reconectar</button></div>
 </div>
+<div id="wgView"><div class="wgc"><div class="wgi"><div class="wgr"><div id="wgRing"></div><div class="min-w-0"><div class="lbl">Preparación</div><div id="wgLab" class="wgb">--</div></div></div></div><div class="wgi"><div class="lbl">Próxima sesión</div><div id="wgSes" class="wgb mt-1">Sin sesión</div><div id="wgWhen" class="wgs"></div></div><div class="wgi"><div class="lbl">Clima</div><div id="wgWx" class="wgb mt-1">--</div></div><button type="button" id="wgOpen" class="btn btn-grad wgo">Abrir app</button></div></div>
 <main id="app" class="hidden max-w-md mx-auto px-4 pt-6">
 <section id="tab-hoy">
 <div class="flex items-center justify-between">
@@ -224,6 +246,8 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <div id="onbCard" class="card p-4 mb-3 hidden"></div>
 <div id="perfCard" class="card hidden"></div>
 <div id="goalCard" class="card"></div>
+<div id="wxRow" class="wxr"><span id="wxTxt" class="wxt"></span><button type="button" id="wxAdapt" class="wxb">Adaptar por lluvia/viento</button></div>
+<div id="wxOut" class="card wxo hidden"></div>
 <div class="hcta"><button id="btnReal" class="btn btn-grad">Sincronizar y Crear Rutina</button><button id="btnDemo" class="btn btn-ghost">Modo Demo</button></div>
 <p id="err" class="hidden mt-3 rounded-2xl border border-red-400/30 bg-red-500/10 text-red-200 text-sm p-3"></p>
 <div id="loader" class="hidden mt-4 glass p-5 flex items-center gap-3 text-slate-200">
@@ -327,9 +351,9 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 <h2 class="text-[28px] font-semibold mb-1">Nutrición</h2>
 <p class="nx-n mb-3">Pauta orientativa basada en ACSM/ISSN para atletas sanos. No sustituye a un dietista-nutricionista deportivo ni a tu médico.</p>
 <div class="nx-c">
+<div id="nWxB" class="nxb">Clima…</div>
 <label class="nx-f"><span class="lbl">Peso (kg)</span><span class="nx-r mt-1" style="display:flex"><input id="nW" class="field" inputmode="decimal" autocomplete="off" placeholder="Ej. 70" aria-label="Peso en kg"><button type="button" id="nSaveW" class="btn btn-ghost !text-slate-200">Guardar</button></span></label>
 <label class="nx-f"><span class="lbl">Contexto del día</span><select id="nCtx" class="field mt-1"><option value="descanso">Descanso / Carga HC</option><option value="suave" selected>Rodaje suave</option><option value="series">Series / Umbral</option><option value="larga">Tirada larga</option><option value="carrera">Día de carrera</option></select></label>
-<label class="nx-f"><span class="lbl">Temperatura (°C)</span><span class="nx-r mt-1" style="display:flex"><input id="nT" class="field" inputmode="decimal" autocomplete="off" placeholder="Opcional" aria-label="Temperatura en grados"><button type="button" id="nWx" class="btn btn-ghost !text-slate-200">Clima local</button></span></label>
 <label class="nx-f"><span class="lbl">Preferencias o intolerancias</span><input id="nNotas" class="field mt-1" maxlength="200" autocomplete="off" placeholder="Opcional: sin lactosa, vegetariano…"></label>
 <p id="nMsg" class="nx-n mt-2 min-h-[1rem]" style="color:#fca5a5"></p>
 </div>
@@ -365,6 +389,11 @@ body.bg .spin,body.bg .tut-card{animation-play-state:paused}
 
 <section id="tab-set" class="hidden">
 <h2 class="text-[28px] font-light mb-1">Ajustes</h2>
+<div class="acc setw" id="accWg"><button type="button" class="acc-h" aria-expanded="false"><span class="acc-t">Widgets y accesos directos</span><span class="acc-s">Pantalla de inicio</span><svg class="acc-c" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="acc-b"><div>
+<h4>Android (Chrome)</h4><ol><li>Abre el menú ⋮ y pulsa Instalar app.</li><li>Mantén pulsado el icono: verás Mi Día, Adaptar por clima, Nutrición y Coach IA.</li><li>Para el widget, añade el enlace de la vista widget como acceso directo desde Chrome.</li></ol>
+<h4>iPhone (Safari)</h4><ol><li>Abre el enlace del widget en Safari.</li><li>Pulsa Compartir y Añadir a pantalla de inicio.</li><li>Se abre al instante con Preparación, sesión y clima.</li></ol>
+<div class="grid grid-cols-2 gap-2 mt-4"><button type="button" id="wgCopy" class="btn btn-ghost text-sm !px-2">Copiar enlace</button><button type="button" id="wgTry" class="btn btn-grad text-sm !px-2">Ver widget</button></div>
+</div></div></div>
 <p class="text-sm mb-4" style="color:var(--dim)">Tus credenciales se cifran en el servidor y nunca vuelven al navegador.</p>
 <div id="gBadge" class="glass flex items-center gap-3 px-4 py-3 mb-3"><span id="gDot" class="inline-block h-2.5 w-2.5 rounded-full bg-slate-500"></span><span id="gTxt" class="text-sm font-semibold">Sin conectar</span></div>
 <div class="glass p-4 space-y-3">
@@ -932,6 +961,7 @@ window.setInterval=function(fn,ms){const id=++n,rec={fn,ms,h:null};reg.set(id,re
 window.clearInterval=function(id){const r=reg.get(id);if(r){if(r.h!=null)_ci(r.h);reg.delete(id)}};
 document.addEventListener("visibilitychange",()=>{document.body.classList.toggle("bg",document.hidden);reg.forEach(r=>{if(document.hidden){if(r.h!=null){_ci(r.h);r.h=null}}else if(r.h==null){r.h=_si(r.fn,r.ms);try{r.fn()}catch(e){}}})})})();
 const $=id=>document.getElementById(id);
+const WIDGET=document.documentElement.classList.contains("wg");
 const TABS=["hoy","met","plan","nut","chat","set"];
 let plan=null,planAt=null;
 let connected=false,gcConn=false;
@@ -1172,7 +1202,7 @@ const rem=carb-(ex.Pre||0)-(ex.Post||0),sh=[.25,.1,.3,.1,.25],meals=sh.map(s=>nr
 return{label:c.l,kcal:carb*4+prot*4+fat*9,carb,prot,fat,carbK:carb/w,protK:prot/w,fatK:fat/w,hyd,na,water:nr(w*35/50)*50,meals,ex}}
 let nutMenu=null,nutTouched=false,nutBusy=false;
 function nutNum(id){const v=$(id).value.trim();if(v==="")return null;const x=parseFloat(v.replace(",","."));return Number.isFinite(x)?x:NaN}
-function nutState(){const w=nutNum("nW"),t=nutNum("nT");return{w,t,ctx:$("nCtx").value,calc:nutCalc(w,$("nCtx").value,Number.isNaN(t)?undefined:t)}}
+function nutState(){const w=nutNum("nW"),t=wx&&wx.temp_c!=null?wx.temp_c:null,hu=wx&&wx.humidity!=null?wx.humidity:null;return{w,t,hu,ctx:$("nCtx").value,calc:nutCalc(w,$("nCtx").value,t==null?undefined:t)}}
 function renderNutCalc(){
 const o=$("nCalc"),s=nutState(),c=s.calc;
 if(!c){o.innerHTML='<p class="nx-n">Indica tu peso (30-250 kg) para calcular tus requerimientos.</p>';return}
@@ -1181,9 +1211,9 @@ o.innerHTML='<div class="nx-h"><span class="lbl">Requerimientos · '+esc(c.label
 +box(c.kcal+" kcal","Objetivo diario")+box(c.carb+" g","Hidratos · "+c.carbK.toFixed(1)+" g/kg")
 +box(c.prot+" g","Proteína · "+c.protK.toFixed(1)+" g/kg")+box(c.fat+" g","Grasas · "+c.fatK.toFixed(1)+" g/kg")
 +box(c.hyd?c.hyd+" ml/h":"—","Hidratación en sesión")+box(c.na?c.na+" mg/h":"—","Sodio en sesión")+'</div>'
-+'<p class="nx-n mt-2">Agua total del día: ~'+esc(c.water)+' ml.'+(s.t!=null&&!Number.isNaN(s.t)&&c.hyd?" Ajustado a "+esc(s.t)+" °C.":"")+(c.ex.Pre?" Pre ~"+c.ex.Pre+" g · Intra "+c.ex.Intra+" g/h · Post ~"+c.ex.Post+" g de hidratos.":"")+'</p>'}
++'<p class="nx-n mt-2">Agua total del día: ~'+esc(c.water)+' ml.'+(s.t!=null&&c.hyd?" Ajustado a "+esc(s.t)+" °C.":"")+(c.ex.Pre?" Pre ~"+c.ex.Pre+" g · Intra "+c.ex.Intra+" g/h · Post ~"+c.ex.Post+" g de hidratos.":"")+'</p>'}
 async function openNut(){
-renderNutCalc();
+renderNutCalc();wxLoad(false);
 await loadBody();
 const l=bodyData&&bodyData.latest;
 if(l&&l.weight_kg&&!nutTouched&&!$("nW").value){$("nW").value=l.weight_kg;renderNutCalc()}}
@@ -1207,27 +1237,84 @@ try{if(navigator.share){await navigator.share({text});return}}catch(e){if(e&&e.n
 try{await navigator.clipboard.writeText(text);toast("Menú copiado.")}catch(e){const a=document.createElement("textarea");a.value=text;a.style.position="fixed";a.style.opacity="0";document.body.appendChild(a);a.select();try{document.execCommand("copy");toast("Menú copiado.")}catch(x){toast("No se pudo copiar.")}a.remove()}}
 async function nutGenerate(){
 if(nutBusy)return;const s=nutState(),msg=$("nMsg");msg.textContent="";
-if(!s.calc){msg.textContent=Number.isNaN(s.t)?"La temperatura no es válida.":"Indica un peso entre 30 y 250 kg.";return}
+if(!s.calc){msg.textContent="Indica un peso entre 30 y 250 kg.";return}
 const notas=$("nNotas").value.trim();
 if(nutSafe(notas)){nutMenu=null;renderNutMenu({safety:true,message:"Has mencionado una condición de salud, medicación, embarazo o un posible trastorno de la conducta alimentaria. Por seguridad no genero pautas en estos casos: consulta con un dietista-nutricionista o con tu médico, que podrán adaptar la alimentación a tu situación.",note:"Pauta orientativa basada en ACSM/ISSN para atletas sanos. No sustituye a un dietista-nutricionista deportivo ni a tu médico."});return}
 nutBusy=true;const b=$("nGo");b.disabled=true;b.textContent="Generando menú…";
-try{const body={weight_kg:s.w,context:s.ctx,notas:notas||undefined};if(s.t!=null)body.temp_c=s.t;
+try{const body={weight_kg:s.w,context:s.ctx,notas:notas||undefined};if(s.t!=null)body.temp_c=s.t;if(s.hu!=null)body.humidity=s.hu;
 const j=await api("/api/nutrition/menu",{method:"POST",body:JSON.stringify(body)});
 if(j.error){msg.textContent=j.error}else{nutMenu=j;renderNutMenu(j)}}
 catch(e){msg.textContent=e.message}
 finally{nutBusy=false;b.disabled=false;b.textContent="Generar menú del día con el Coach IA"}}
-async function nutWeather(){
-const msg=$("nMsg");msg.textContent="";
-if(!navigator.geolocation){msg.textContent="Este dispositivo no admite ubicación. Escribe la temperatura a mano.";return}
-navigator.geolocation.getCurrentPosition(async p=>{
-try{const j=await api("/api/nutrition/weather?lat="+p.coords.latitude.toFixed(2)+"&lon="+p.coords.longitude.toFixed(2));
-if(j&&j.available){$("nT").value=j.temp_c;renderNutCalc()}else msg.textContent="No se pudo obtener el clima. Escribe la temperatura a mano."}catch(e){msg.textContent="No se pudo obtener el clima."}},
-()=>{msg.textContent="Permiso de ubicación denegado. Escribe la temperatura a mano."},{timeout:8000,maximumAge:600000})}
+let wx=null;
+try{const c=JSON.parse(localStorage.getItem("gc_wx")||"null");if(c&&c.data&&Date.now()-c.t<6*3600000)wx=c.data}catch(e){}
+let wxBusy=false;
+function wxFlags(w){if(!w)return{rain:false,wind:false,hot:false};return{rain:(w.precipitation||0)>0,wind:(w.wind_speed||0)>=20||(w.wind_gusts||0)>=30}}
+const fx=n=>String(Math.round(n*10)/10).replace(".",",");
+function wxRender(){
+const f=wxFlags(wx),row=$("wxRow");
+const nb=$("nWxB");
+if(nb){if(wx&&wx.temp_c!=null){nb.className="nxb";nb.innerHTML=esc(Math.round(wx.temp_c)+"°C"+(wx.humidity!=null?" · "+Math.round(wx.humidity)+" %":"")+" · Hidratación auto")}else{nb.className="nxb";nb.innerHTML='<button type="button" class="nxb" id="nWxOn" style="border:0;padding:0;background:none;color:inherit">Activar clima para hidratación auto</button>'}}
+if(row){const t=$("wxTxt"),b=$("wxAdapt");
+if(wx&&wx.temp_c!=null){t.textContent=Math.round(wx.temp_c)+"°C · viento "+Math.round(wx.wind_speed||0)+" km/h"+((wx.precipitation||0)>0?" · lluvia "+fx(wx.precipitation)+" mm":"");b.classList.toggle("hot",f.rain||f.wind)}
+else{t.textContent="Clima sin activar";b.classList.remove("hot")}}
+renderNutCalc();renderWidget();wgPush()}
+async function wxLoad(interactive){
+if(wxBusy)return;
+let c=null;try{c=JSON.parse(localStorage.getItem("gc_wx")||"null")}catch(e){}
+if(c&&c.data&&Date.now()-c.t<1800000&&!interactive){wx=c.data;wxRender();return}
+if(!navigator.geolocation){wxRender();return}
+let ok=interactive;
+if(!ok){try{const st=await navigator.permissions.query({name:"geolocation"});ok=st.state==="granted"}catch(e){ok=false}}
+if(!ok){wxRender();return}
+wxBusy=true;
+await new Promise(res=>navigator.geolocation.getCurrentPosition(async p=>{
+try{const j=await api("/api/weather?lat="+p.coords.latitude.toFixed(2)+"&lon="+p.coords.longitude.toFixed(2));
+if(j&&j.available){wx=j;try{localStorage.setItem("gc_wx",JSON.stringify({t:Date.now(),data:j}))}catch(e){}}}catch(e){}
+res()},()=>res(),{timeout:8000,maximumAge:600000}));
+wxBusy=false;wxRender()}
+function todaySession(){
+if(!plan||!plan.weeks)return null;
+const dow=new Date().getDay();
+for(const w of plan.weeks)for(const d of w.days){if(d.type!=="Descanso"&&DAYIDX[normDay(d.day)]===dow)return d}
+return null}
+let adaptTxt="";
+async function wxAdaptRun(){
+const b=$("wxAdapt"),o=$("wxOut");
+if(!wx){await wxLoad(true);if(!wx){toast("Activa la ubicación para adaptar por clima.");return}}
+const d=todaySession();
+if(!d){toast("Hoy no tienes una sesión prevista.");return}
+b.disabled=true;const old=b.textContent;b.textContent="Adaptando…";
+try{const j=await api("/api/weather/adapt",{method:"POST",body:JSON.stringify({session:d,weather:wx,force:true})});
+adaptTxt=j.adapted||j.message||"";
+o.innerHTML='<div class="flex items-center justify-between gap-2 mb-3"><span class="lbl">Sesión adaptada'+(j.mode&&j.mode!=="ok"?" · "+esc(j.mode):"")+'</span><button type="button" id="wxClose" class="text-xs underline" style="color:var(--dim)">Cerrar</button></div><div class="md text-sm leading-relaxed">'+md(adaptTxt)+'</div><div class="grid grid-cols-2 gap-2 mt-4"><button type="button" id="wxCopy" class="btn btn-ghost text-sm !px-2">Copiar</button><button type="button" class="btn btn-grad text-sm !px-2" data-goal="'+(nextSession()?nextSession().k:"")+'">Ver sesión</button></div>';
+o.classList.remove("hidden")}
+catch(e){toast(e.message||"No se pudo adaptar.")}
+b.disabled=false;b.textContent=old}
+function renderWidget(){
+const r=$("wgRing");if(!r)return;
+if(perf&&perf.readiness!=null){r.innerHTML=ringSvg(perf.readiness,perf.color||"#34d399",perf.readiness);$("wgLab").textContent=perf.label||"--"}
+const n=nextSession();
+if(n){$("wgSes").textContent=n.d.session||n.d.type||"Sesión";$("wgWhen").textContent=(n.off===0?"Hoy":n.off===1?"Mañana":n.off==null?"Pendiente":"En "+n.off+" días")+(n.d.duration_min?" · "+n.d.duration_min+" min":"")}
+$("wgWx").textContent=wx&&wx.temp_c!=null?Math.round(wx.temp_c)+"°C · viento "+Math.round(wx.wind_speed||0)+" km/h"+((wx.precipitation||0)>0?" · lluvia":""):"Sin clima"}
+function wgSnap(){
+const n=nextSession();
+return{readiness:perf&&perf.readiness!=null?String(perf.readiness):"--",readiness_label:perf&&perf.label||"Sin datos",session:n?(n.d.session||n.d.type||"Sesión"):"Sin sesión",when:n?(n.off===0?"Hoy":n.off===1?"Mañana":n.off==null?"":"En "+n.off+" días")+(n.d.duration_min?" · "+n.d.duration_min+" min":""):"",weather:wx&&wx.temp_c!=null?Math.round(wx.temp_c)+"°C · viento "+Math.round(wx.wind_speed||0)+" km/h"+((wx.precipitation||0)>0?" · lluvia":""):"Sin datos"}}
+let wgT=null;
+function wgPush(){clearTimeout(wgT);wgT=setTimeout(async()=>{try{if(!window.caches)return;const body=JSON.stringify(wgSnap()),c=await caches.open("gc-widget");await c.put("/widget-data.json",new Response(body,{headers:{"Content-Type":"application/json"}}));const reg=navigator.serviceWorker&&navigator.serviceWorker.controller;if(reg)reg.postMessage({type:"gc-widget"})}catch(e){}},1500)}
+document.addEventListener("click",e=>{
+if(e.target.closest("#wxAdapt")){wxAdaptRun();return}
+if(e.target.closest("#nWxOn")){wxLoad(true);return}
+if(e.target.closest("#wxClose")){$("wxOut").classList.add("hidden");return}
+if(e.target.closest("#wxCopy")){try{navigator.clipboard.writeText(adaptTxt);toast("Copiado.")}catch(x){toast("No se pudo copiar.")}return}
+if(e.target.closest("#wgOpen")){location.href="/";return}
+if(e.target.closest("#wgCopy")){const u=location.origin+"/?widget=1";try{navigator.clipboard.writeText(u);toast("Enlace copiado.")}catch(x){toast(u)}return}
+if(e.target.closest("#wgTry")){location.href="/?widget=1"}});
 async function nutSaveWeight(){
 const w=nutNum("nW"),msg=$("nMsg");
 if(w==null||Number.isNaN(w)||w<30||w>250){msg.textContent="Indica un peso entre 30 y 250 kg.";return}
 try{bodyData=await api("/api/body-composition",{method:"POST",body:JSON.stringify({weight_kg:w})});bodyAt=Date.now();renderBody();msg.textContent="";toast("Peso guardado.")}catch(e){msg.textContent=e.message}}
-async function loadPerf(){try{perf=await api("/api/performance");renderPerf()}catch(e){}loadTrends()}
+async function loadPerf(){try{perf=await api("/api/performance");renderPerf()}catch(e){}renderWidget();wgPush();if(!WIDGET)loadTrends()}
 const QK="pending_sync_queue";
 function qGet(){try{return JSON.parse(localStorage.getItem(QK)||"[]")}catch(e){return[]}}
 function qSet(a){try{localStorage.setItem(QK,JSON.stringify(a))}catch(e){}}
@@ -1302,7 +1389,8 @@ $("auth").classList.toggle("hidden",on);
 $("app").classList.toggle("hidden",!on);
 $("nav").classList.toggle("hidden",!on);
 $("helpFab").classList.toggle("hidden",!on);
-if(on){let t="hoy";try{t=sessionStorage.getItem("gc_tab")||"hoy"}catch(e){}show(TABS.includes(t)?t:"hoy");maybeTutorial()}}
+if(on&&WIDGET)document.documentElement.classList.add("in");
+if(on&&!WIDGET){let t="hoy";try{t=sessionStorage.getItem("gc_tab")||"hoy"}catch(e){}const q=new URLSearchParams(location.search).get("tab");if(q&&TABS.includes(q))t=q;show(TABS.includes(t)?t:"hoy");if(!q)maybeTutorial()}}
 function say(el,msg,ok){el.textContent=msg;el.style.color=ok?"#34d399":"#fca5a5"}
 async function auth(kind){
 const email=$("aEmail").value.trim().toLowerCase(),password=$("aPass").value;
@@ -1861,7 +1949,7 @@ let goalSig="";
 function renderGoal(force){
 const el=$("goalCard");if(!el)return;
 const n=nextSession(),sig=JSON.stringify([n&&n.k,n&&n.off,n&&n.d&&n.d.session,lv&&lv.k,n&&wst[n.k]&&wst[n.k].status]);
-if(sig===goalSig&&!force)return;goalSig=sig;
+if(sig===goalSig&&!force)return;goalSig=sig;renderWidget();wgPush();
 const ico='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/></svg>';
 if(!n){el.innerHTML='<div class="flex items-center gap-2">'+ico+'<span class="lbl">Objetivo</span></div><p class="sec mt-2">Pídele a tu Coach IA un plan en el chat y aquí verás la cuenta atrás hasta tu próxima sesión.</p>';return}
 const run=lv&&lv.k===n.k,off=n.off,frac=off==null?0:1-off/7;
@@ -2425,7 +2513,8 @@ async function loadStatus(){
 try{const j=await api("/api/settings-status");srvExp=j.token_expires_at||0;setGarmin(!!j.connected,j.hint);if(j.paused_until)showPause(j.paused_until);loadGc()}catch(e){setGarmin(false,null)}}
 async function onSession(s){
 session=s;
-if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts(),loadPerf(),loadBody(true),loadGc(),loadRpe(),loadActRpe(),loadKnow(),loadChats()]);flushQueue();autoSync(false)}
+if(s&&WIDGET){setAuthed(true);loadCache();renderWidget();await Promise.all([loadPlan(),loadLogs(),loadPerf()]);await wxLoad(false);renderWidget();return}
+if(s){setAuthed(true);loadCache();await Promise.all([loadHistory(),loadPrefs(),loadStatus(),loadPlan(),loadLogs(),loadActs(),loadWorkouts(),loadPerf(),loadBody(true),loadGc(),loadRpe(),loadActRpe(),loadKnow(),loadChats()]);flushQueue();autoSync(false);wxLoad(false).then(()=>{const a=new URLSearchParams(location.search).get("action");if(a==="adapt"){try{history.replaceState(null,"",location.pathname)}catch(e){}wxAdaptRun()}})}
 else{onb.hist=false;onb.acts=false;if($("onbCard")){$("onbCard").dataset.on="";$("onbCard").classList.add("hidden")}stopAuto();live=null;daily=[];setStatus("");cur=null;history=[];chat=[];chats=[];chatId=null;prefs=null;plan=null;planAt=null;logs={};acts={};openKey=null;openAct=null;updated=false;setGarmin(false,null);$("routine").classList.add("hidden");$("routineBody").innerHTML="";setAuthed(false)}}
 async function init(){
 eyeify();
@@ -2486,7 +2575,7 @@ let seen=null;try{seen=localStorage.getItem("tutorial_seen")}catch(e){}
 if(!seen)tutOpen(0)}
 $("helpFab").onclick=()=>tutOpen(0);
 $("btnHelp").onclick=()=>tutOpen(0);
-$("kAdd").onclick=addKnow;$("chNew").onclick=newChat;$("chCmp").onclick=compactChat;$("chDel").onclick=delChat;$("chSel").onchange=e=>switchChat(e.target.value);$("nW").oninput=()=>{nutTouched=true;renderNutCalc()};$("nT").oninput=renderNutCalc;$("nCtx").onchange=renderNutCalc;$("nGo").onclick=nutGenerate;$("nWx").onclick=nutWeather;$("nSaveW").onclick=nutSaveWeight;$("nOut").addEventListener("click",e=>{if(e.target.closest("#nCopy"))nutShare()});$("sBody").onchange=e=>setBodyEnabled(e.target.checked);$("bodyCard").addEventListener("click",e=>{const t=e.target.closest("[data-body]");if(!t)return;if(t.dataset.body==="save")saveBody();else setBodyEnabled(!(bodyData&&bodyData.enabled))});$("bodyLink").onclick=()=>setBodyEnabled(true);$("sLevel").onchange=saveSettings;$("sSleep").onchange=saveSettings;
+$("kAdd").onclick=addKnow;$("chNew").onclick=newChat;$("chCmp").onclick=compactChat;$("chDel").onclick=delChat;$("chSel").onchange=e=>switchChat(e.target.value);$("nW").oninput=()=>{nutTouched=true;renderNutCalc()};$("nCtx").onchange=renderNutCalc;$("nGo").onclick=nutGenerate;$("nSaveW").onclick=nutSaveWeight;$("nOut").addEventListener("click",e=>{if(e.target.closest("#nCopy"))nutShare()});$("sBody").onchange=e=>setBodyEnabled(e.target.checked);$("bodyCard").addEventListener("click",e=>{const t=e.target.closest("[data-body]");if(!t)return;if(t.dataset.body==="save")saveBody();else setBodyEnabled(!(bodyData&&bodyData.enabled))});$("bodyLink").onclick=()=>setBodyEnabled(true);$("sLevel").onchange=saveSettings;$("sSleep").onchange=saveSettings;
 $("tutSkip").onclick=tutClose;
 $("tutX").onclick=tutClose;
 $("tutPrev").onclick=()=>{if(tutI>0){tutI--;tutRender()}};

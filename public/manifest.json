@@ -18,5 +18,81 @@
   ],
   "display_override": [
     "standalone"
+  ],
+  "id": "/",
+  "shortcuts": [
+    {
+      "name": "Mi Día",
+      "short_name": "Mi Día",
+      "description": "Preparación, sesión y clima de hoy",
+      "url": "/?tab=hoy",
+      "icons": [
+        {
+          "src": "/icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Adaptar por clima",
+      "short_name": "Clima",
+      "description": "Reestructura la sesión por lluvia o viento",
+      "url": "/?tab=hoy&action=adapt",
+      "icons": [
+        {
+          "src": "/icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Nutrición",
+      "short_name": "Nutrición",
+      "description": "Pauta de hidratos e hidratación",
+      "url": "/?tab=nut",
+      "icons": [
+        {
+          "src": "/icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Coach IA",
+      "short_name": "Coach IA",
+      "description": "Habla con tu entrenador",
+      "url": "/?tab=chat",
+      "icons": [
+        {
+          "src": "/icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    }
+  ],
+  "widgets": [
+    {
+      "name": "Mi día",
+      "short_name": "Mi día",
+      "description": "Preparación, próxima sesión y clima",
+      "tag": "gc-today",
+      "template": "gc-today",
+      "ms_ac_template": "/widgets/today.json",
+      "data": "/widgets/data.json",
+      "type": "application/json",
+      "auth": false,
+      "update": 3600,
+      "icons": [
+        {
+          "src": "/icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    }
   ]
 }

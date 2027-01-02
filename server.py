@@ -4888,6 +4888,7 @@ class NutritionIn(BaseModel):
     weight_kg: Any = None
     context: str = Field("suave", max_length=20)
     temp_c: Any = None
+    humidity: Any = None
     notas: Optional[str] = Field(None, max_length=200)
 
 
@@ -4904,26 +4905,76 @@ def nutrition_inputs(uid, body):
         raise ApiError(msgs.get(str(e), "Datos no válidos."), 400)
 
 
+def weather_fetch(lat, lon):
+    try:
+        r = requests.get("https://api.open-meteo.com/v1/forecast", params={"latitude": round(lat, 2), "longitude": round(lon, 2), "current": "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m,wind_gusts_10m"}, timeout=6)
+        cur = r.json().get("current") or {}
+        temp = body_number(cur.get("apparent_temperature"))
+        if temp is None:
+            temp = body_number(cur.get("temperature_2m"))
+        if not r.ok or temp is None or not -30 <= temp <= 50:
+            return {"available": False}
+        return {"available": True, "temp_c": round(temp, 1), "humidity": body_number(cur.get("relative_humidity_2m")), "precipitation": body_number(cur.get("precipitation")) or 0, "wind_speed": body_number(cur.get("wind_speed_10m")) or 0, "wind_gusts": body_number(cur.get("wind_gusts_10m")) or 0}
+    except Exception:
+        return {"available": False}
+
+
+@app.get("/api/weather")
 @app.get("/api/nutrition/weather")
 def nutrition_weather(lat: float = Query(..., ge=-90, le=90), lon: float = Query(..., ge=-180, le=180), authorization: Optional[str] = Header(None)):
     try:
         uid = current_user(authorization)
         rate_limit(uid, "nut_weather", 60)
-        try:
-            r = requests.get("https://api.open-meteo.com/v1/forecast", params={"latitude": round(lat, 2), "longitude": round(lon, 2), "current": "temperature_2m,relative_humidity_2m,apparent_temperature"}, timeout=6)
-            cur = r.json().get("current") or {}
-            temp = body_number(cur.get("apparent_temperature"))
-            if temp is None:
-                temp = body_number(cur.get("temperature_2m"))
-            if not r.ok or temp is None or not -30 <= temp <= 50:
-                return {"available": False}
-            return {"available": True, "temp_c": round(temp, 1), "humidity": body_number(cur.get("relative_humidity_2m"))}
-        except Exception:
-            return {"available": False}
+        from backend.main import weather_flags
+        out = weather_fetch(lat, lon)
+        if out.get("available"):
+            out["flags"] = weather_flags(out)
+        return out
     except ApiError:
         raise
     except Exception as e:
         return fail(e)
+
+
+class WxAdaptIn(BaseModel):
+    session: Optional[dict] = None
+    weather: Optional[dict] = None
+    force: bool = False
+
+
+@app.post("/api/weather/adapt")
+def weather_adapt(body: WxAdaptIn, authorization: Optional[str] = Header(None)):
+    from backend.main import ADAPT_SYSTEM, adapt_fallback, adapt_prompt, weather_clean, weather_flags
+    try:
+        uid = current_user(authorization)
+        rate_limit(uid, "wx_adapt", 10)
+        wx = weather_clean(body.weather)
+        if all(v is None for v in wx.values()):
+            raise ApiError("No hay parte meteorológico. Activa la ubicación del dispositivo.", 400)
+        session = body.session if isinstance(body.session, dict) else {}
+        if not session:
+            raise ApiError("Hoy no tienes una sesión prevista que adaptar.", 400)
+        flags = weather_flags(wx)
+        mode = flags["mode"]
+        if mode == "ok" and not body.force:
+            return {"mode": "ok", "adapted": None, "source": None, "weather": wx, "message": "Sin lluvia ni viento relevantes: mantén tu sesión."}
+        use = mode if mode != "ok" else "ok"
+        profile = load_profile(uid)
+        gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
+        try:
+            text = call_gemini_resilient(adapt_prompt(session, wx, use), gemini_key, False, "", ADAPT_SYSTEM, 1500, 0.4)
+            if bad_analysis(text):
+                raise GeminiUnavailable("respuesta no válida")
+            source = "ia"
+        except GeminiUnavailable as e:
+            print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
+            drop_bad_user_key(uid)
+            text, source = adapt_fallback(session, wx, use), "reglas"
+        return {"mode": mode, "adapted": text, "source": source, "weather": wx}
+    except ApiError:
+        raise
+    except Exception as e:
+        return fail(e, "WX_ADAPT_ERROR")
 
 
 @app.post("/api/nutrition/menu")
@@ -4938,7 +4989,7 @@ def nutrition_menu(body: NutritionIn, authorization: Optional[str] = Header(None
         profile = load_profile(uid)
         gemini_key = (safe(lambda: dec(profile.get("gemini_key_enc"))) or "").strip() if profile else ""
         try:
-            text = call_gemini_resilient(nut_prompt(calc, body.notas), gemini_key, True, "", NUT_SYSTEM, 3000, 0.4)
+            text = call_gemini_resilient(nut_prompt(calc, body.notas, body_number(body.humidity) if body_number(body.humidity) is not None and 0 <= body_number(body.humidity) <= 100 else None), gemini_key, True, "", NUT_SYSTEM, 3000, 0.4)
         except GeminiUnavailable as e:
             print(f"[GEMINI_CHAT_ERROR] {type(e).__name__}: {redact(e)[:400]}", flush=True)
             bad = drop_bad_user_key(uid)
@@ -5243,8 +5294,9 @@ ICON_SVG = (
 
 SW_TEMPLATE = (
     'var CACHE="gc-__BUILD__";\n'
+    'var WG="gc-widget";\n'
     'self.addEventListener("install",function(e){self.skipWaiting()});\n'
-    'self.addEventListener("activate",function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==CACHE}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});\n'
+    'self.addEventListener("activate",function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==CACHE&&k!==WG}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});\n'
     'function put(key,res){if(res&&(res.ok||res.type==="opaque")){var c=res.clone();caches.open(CACHE).then(function(x){return x.put(key,c)}).catch(function(){})}}\n'
     'function net(url,key,ms){return new Promise(function(ok,ko){\n'
     '  var done=false,t=setTimeout(function(){caches.match(key).then(function(h){if(h&&!done){done=true;ok(h)}})},ms);\n'
@@ -5253,6 +5305,12 @@ SW_TEMPLATE = (
     '    if(res.ok){ok(res)}else{caches.match(key).then(function(h){ok(h||res)})}\n'
     '  }).catch(function(err){clearTimeout(t);if(done)return;done=true;caches.match(key).then(function(h){if(h){ok(h)}else{ko(err)}})})\n'
     '})}\n'
+    'function wgData(){return caches.open(WG).then(function(c){return c.match("/widget-data.json")}).then(function(r){return r?r.text():"{}"})}\n'
+    'function wgUpdate(tag){if(!self.widgets||!self.widgets.updateByTag){return Promise.resolve()}return Promise.all([caches.match("/widgets/today.json").then(function(r){return r||fetch("/widgets/today.json")}).then(function(r){return r.text()}),wgData()]).then(function(v){return self.widgets.updateByTag(tag||"gc-today",{template:v[0],data:v[1]})}).catch(function(){})}\n'
+    'self.addEventListener("widgetinstall",function(e){e.waitUntil(wgUpdate(e.widget&&e.widget.definition&&e.widget.definition.tag))});\n'
+    'self.addEventListener("widgetresume",function(e){e.waitUntil(wgUpdate(e.widget&&e.widget.definition&&e.widget.definition.tag))});\n'
+    'self.addEventListener("periodicsync",function(e){if(e.tag==="gc-widget"){e.waitUntil(wgUpdate("gc-today"))}});\n'
+    'self.addEventListener("message",function(e){if(e.data&&e.data.type==="gc-widget"){e.waitUntil(wgUpdate("gc-today"))}});\n'
     'self.addEventListener("fetch",function(e){\n'
     '  var r=e.request;\n'
     '  if(r.method!=="GET"){return}\n'
@@ -5286,6 +5344,58 @@ def build_id():
 SW_JS = SW_TEMPLATE.replace("__BUILD__", build_id())
 
 
+WIDGET_CARD = {
+    "type": "AdaptiveCard",
+    "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+    "version": "1.5",
+    "body": [
+        {"type": "TextBlock", "text": "Preparación ${readiness}", "weight": "Bolder", "size": "Large", "color": "Good"},
+        {"type": "TextBlock", "text": "${readiness_label}", "isSubtle": True, "spacing": "None"},
+        {"type": "TextBlock", "text": "Próxima sesión: ${session}", "wrap": True, "spacing": "Medium"},
+        {"type": "TextBlock", "text": "${when}", "isSubtle": True, "spacing": "None"},
+        {"type": "TextBlock", "text": "Clima: ${weather}", "wrap": True, "spacing": "Medium", "isSubtle": True},
+    ],
+    "actions": [{"type": "Action.Execute", "title": "Abrir", "verb": "open", "data": {"url": "/?widget=1"}}],
+}
+
+
+WIDGET_DATA = {"readiness": "--", "readiness_label": "Abre la app para cargar", "session": "Sin sesión", "when": "", "weather": "Sin datos"}
+
+
+@app.get("/widgets/today.json")
+def widget_template():
+    return JSONResponse(WIDGET_CARD, media_type="application/json", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/widgets/data.json")
+def widget_data():
+    return JSONResponse(WIDGET_DATA, headers={"Cache-Control": "no-store"})
+
+
+MANIFEST_SHORTCUTS = [
+    {"name": "Mi Día", "short_name": "Mi Día", "description": "Preparación, sesión y clima de hoy", "url": "/?tab=hoy"},
+    {"name": "Adaptar por clima", "short_name": "Clima", "description": "Reestructura la sesión por lluvia o viento", "url": "/?tab=hoy&action=adapt"},
+    {"name": "Nutrición", "short_name": "Nutrición", "description": "Pauta de hidratos e hidratación", "url": "/?tab=nut"},
+    {"name": "Coach IA", "short_name": "Coach IA", "description": "Habla con tu entrenador", "url": "/?tab=chat"},
+]
+
+MANIFEST_WIDGETS = [
+    {
+        "name": "Mi día",
+        "short_name": "Mi día",
+        "description": "Preparación, próxima sesión y clima",
+        "tag": "gc-today",
+        "template": "gc-today",
+        "ms_ac_template": "/widgets/today.json",
+        "data": "/widgets/data.json",
+        "type": "application/json",
+        "auth": False,
+        "update": 3600,
+        "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}],
+    }
+]
+
+
 @app.get("/manifest.json")
 def manifest():
     return JSONResponse(
@@ -5304,6 +5414,8 @@ def manifest():
                 {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
                 {"src": "/icon.svg", "sizes": "512x512", "type": "image/svg+xml", "purpose": "maskable"},
             ],
+            "shortcuts": [{**x, "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}]} for x in MANIFEST_SHORTCUTS],
+            "widgets": MANIFEST_WIDGETS,
         },
         media_type="application/manifest+json",
         headers={"Cache-Control": "public, max-age=86400"},
